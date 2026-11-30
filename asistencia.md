@@ -4803,3 +4803,19 @@ el retiro en RRHH pase solo a su gente al jefe inmediato (decisión pendiente de
 costo del contrato (`cc.nombre`). Si salen centros que ya no existen (no vigentes desde la 093), es porque esos
 contratos siguen apuntando a ellos en producción. En local, del árbol de Geraldin solo 1 contrato tiene centro no
 vigente (Operación Claro). Se corrige reasignando el centro en la ficha o con un SQL como la 093b.
+
+## 96. El Director de Formación asigna horario a todo Formación (2026-11-30)
+
+**Caso.** Giovanny Ospina (DIRECTOR DE FORMACION) no podía asignar horario a Julissa Díaz (TEAM LEADER OPERACIONES).
+Él es su jefe inmediato, pero el jefe de área de ella es Nuncira y no tenía gestor de asistencia. Por eso Horarios,
+horas extra y la malla, que son escritura y usan `COALESCE(gestor_asistencia_id, jefe_area_id)`, se la daban a Nuncira.
+
+**Migración 113** (`113_formacion_gestionada_por_director_de_formacion.sql`; solo datos, sin cédulas, idempotente,
+**pendiente en producción**, no depende del código). Busca al Director de Formación vigente por cargo. Los contratos
+vigentes con cargo FORMADOR o con ese director como jefe inmediato quedan con él como `gestor_asistencia_id`. Trae una
+vista previa. Equipo (consulta, §57) no cambia: Nuncira sigue viendo a Julissa por ser su jefe de área. En local solo
+cambió Julissa: los formadores ya lo tenían como gestor. Giovanny pasó a gestionar 10, y la segunda corrida no cambia
+nada.
+
+Un formador nuevo no queda con él solo: hay que volver a correr la 113 o ponerle el gestor en la ficha. Para que pase
+solo se haría una regla por cargo como la de backoffice (§87).
