@@ -40,8 +40,23 @@ const PERSONAL_BACKOFFICE = `(SELECT cpb.users_company_id FROM contrato cpb
                                JOIN cargo cgpb ON cgpb.idcargo = cpb.cargo_idcargo
                               WHERE UPPER(cgpb.nombre) LIKE '%BACKOFFICE%' AND ecpb.nombre IN ${ACTIVOS_SQL})`;
 
+// Formación (§96): todo el que tenga cargo de formador —FORMADOR, FORMADOR SENIOR…— lo gestiona el Director de
+// Formación (cargo DIRECTOR DE FORMACION): él le asigna el horario, le pide horas extra y le carga la malla. Es regla
+// por cargo, así que un formador nuevo le llega solo, y manda incluso sobre un `gestor_asistencia_id` puesto a mano.
+// Si no hay Director de Formación vigente, sigue la regla general. Quien no es formador pero lo tiene como jefe
+// inmediato (Julissa Díaz) va por `gestor_asistencia_id` (migración 113).
+const CARGOS_FORMADOR = `(SELECT cgf.idcargo FROM cargo cgf WHERE UPPER(cgf.nombre) LIKE '%FORMADOR%')`;
+const ES_FORMADOR = (a) => `${a}.cargo_idcargo IN ${CARGOS_FORMADOR}`;
+const DIRECTOR_FORMACION = `(SELECT MIN(cdf.users_company_id) FROM contrato cdf
+                               JOIN estado_contrato ecdf ON ecdf.idestado_contrato = cdf.estado_contrato_idestado_contrato
+                               JOIN cargo cgdf ON cgdf.idcargo = cdf.cargo_idcargo
+                              WHERE UPPER(cgdf.nombre) LIKE '%DIRECTOR%FORMACI%' AND ecdf.nombre IN ${ACTIVOS_SQL}
+                                AND cdf.idcontrato = (SELECT MAX(cvdf.idcontrato) FROM contrato cvdf WHERE cvdf.users_company_id = cdf.users_company_id)
+                                AND NOT EXISTS (SELECT 1 FROM retiro rvdf WHERE rvdf.contrato_idcontrato = cdf.idcontrato))`;
+
 // Quién gestiona el contrato con alias `a`.
-const gestorDe = (a) => `COALESCE(${a}.gestor_asistencia_id, CASE WHEN ${ES_BACKOFFICE(a)} THEN ${JEFE_BACKOFFICE} END, ${a}.jefe_area_id)`;
+const gestorDe = (a) => `COALESCE(CASE WHEN ${ES_FORMADOR(a)} THEN ${DIRECTOR_FORMACION} END,
+                                   ${a}.gestor_asistencia_id, CASE WHEN ${ES_BACKOFFICE(a)} THEN ${JEFE_BACKOFFICE} END, ${a}.jefe_area_id)`;
 const GESTOR = gestorDe('c');
 
 // ¿La línea de mando `col` (jefe_inmediato_id o jefe_area_id) del contrato `a` cuenta para ver a la persona? Siempre,
