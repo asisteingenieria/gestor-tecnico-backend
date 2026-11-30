@@ -4817,5 +4817,11 @@ vista previa. Equipo (consulta, §57) no cambia: Nuncira sigue viendo a Julissa 
 cambió Julissa: los formadores ya lo tenían como gestor. Giovanny pasó a gestionar 10, y la segunda corrida no cambia
 nada.
 
-Un formador nuevo no queda con él solo: hay que volver a correr la 113 o ponerle el gestor en la ficha. Para que pase
-solo se haría una regla por cargo como la de backoffice (§87).
+**Regla por cargo (§96.1, código).** `gestorDe` (`equipoRepository`) pone primero: si el cargo contiene FORMADOR, lo
+gestiona el Director de Formación vigente (cargo que contiene DIRECTOR y FORMACI). Así los formadores actuales y los
+que entren le llegan solos a Horarios, horas extra y malla, aunque tengan otro `gestor_asistencia_id` o jefe de área.
+Si no hay Director de Formación vigente, sigue la regla general (gestor, backoffice, jefe de área). Equipo (consulta)
+no cambia. Quien no es formador pero lo tiene como jefe inmediato (Julissa) sigue necesitando la 113. Se probó en
+local poniéndole a un formador otro gestor y otro jefe de área: siguió con Giovanny. 511 tests.
+
+**Despliegue:** backend (sin frontend) y la 113, en cualquier orden.
