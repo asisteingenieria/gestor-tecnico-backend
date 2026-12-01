@@ -1,3 +1,4 @@
+const { enviarExcel } = require('./excel');
 const cambioTurnoService = require('../../services/asistencia/cambioTurnoService');
 const { autorDe } = require('./autor');
 
@@ -75,4 +76,9 @@ async function todas(req, res) {
     res.json(await cambioTurnoService.todas({ estado: req.query.estado, desde: req.query.desde, hasta: req.query.hasta }));
 }
 
-module.exports = { permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, rechazar, todas };
+async function todasExcel(req, res) {
+    const { nombre, buffer } = await cambioTurnoService.excelTodas({ estado: req.query.estado, desde: req.query.desde, hasta: req.query.hasta });
+    enviarExcel(res, nombre, buffer);
+}
+
+module.exports = { permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, rechazar, todas, todasExcel };

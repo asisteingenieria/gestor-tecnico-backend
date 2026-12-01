@@ -1,4 +1,7 @@
 const db = require('../../config/db');
+const XLSX = require('xlsx');
+const reportesExcel = require('../../domain/asistencia/reportesExcel');
+const { fechasReales } = require('../../utils/excelFechas');
 const solicitudRepo = require('../../repositories/asistencia/solicitudCambioTurnoRepository');
 const notificacionRepo = require('../../repositories/asistencia/notificacionAsistenciaRepository');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
@@ -241,6 +244,28 @@ async function todas({ estado, desde, hasta }) {
     return conDias(await solicitudRepo.findListado({ estado, desde, hasta }));
 }
 
+// Las mismas solicitudes en Excel, una fila por empleado y día (financiera y Workforce, recursoshumanos §65).
+async function excelTodas({ estado, desde, hasta }) {
+    const filas = reportesExcel.filasCambiosTurno(await todas({ estado, desde, hasta }));
+    const ws = XLSX.utils.json_to_sheet(filas, { header: reportesExcel.ENCABEZADOS_CAMBIOS_TURNO });
+    ws['!cols'] = reportesExcel.ENCABEZADOS_CAMBIOS_TURNO.map((h) => ({ wch: ['Solicitante', 'Aprobador', 'Empleado', 'Resuelta por'].includes(h) ? 32 : h === 'Motivo' ? 40 : 16 }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    fechasReales(ws, XLSX);
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, ws, 'Novedades asistencia');
+    const resumen = XLSX.utils.aoa_to_sheet([
+        ['Estado', estado || 'Todos'], ['Desde', desde || '—'], ['Hasta', hasta || '—'], ['Filas', filas.length],
+        ['Nota', 'Se listan hasta 500 solicitudes, las pendientes primero y luego las más recientes']
+    ]);
+    resumen['!cols'] = [{ wch: 10 }, { wch: 80 }];
+    XLSX.utils.book_append_sheet(libro, resumen, 'Filtros');
+    const sufijo = [estado, desde && `desde_${desde}`, hasta && `hasta_${hasta}`].filter(Boolean).join('_');
+    return {
+        nombre: `novedades_asistencia${sufijo ? `_${sufijo}` : ''}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
 // Bloquea la solicitud y comprueba que sea del jefe y siga pendiente. La de otro jefe responde 404.
 async function solicitudParaResolver(id, directorUsersCompanyId, conn) {
     const bloqueada = await solicitudRepo.findByIdParaActualizar(id, conn);
@@ -349,5 +374,4 @@ async function rechazar({ directorUsersCompanyId, id, motivoRechazo, resueltoPor
 
 module.exports = {
     puedeSolicitar, permisos, empleadosSolicitables, plantillasPara, horariosDe,
-    solicitar, misSolicitudes, bandeja, todas, aprobar, rechazar
-};
+    solicitar, misSolicitudes, bandeja, todas, aprobar, rechazar, excelTodas };

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken, canRegistrarAsistencia, canDirigirEquipo, canVerEquipo, canSolicitarCambioTurno, isFinanciera } = require('../middleware/auth');
+const { verifyToken, canRegistrarAsistencia, canDirigirEquipo, canVerEquipo, canSolicitarCambioTurno, isFinanciera, isFinancieraOWorkforce } = require('../middleware/auth');
 const validar = require('../middleware/validar');
 const asyncHandler = require('../middleware/asyncHandler');
 const uploadExcel = require('../middleware/uploadEmpleados');
@@ -155,17 +155,20 @@ router.put('/horas-extra/:id/rechazar', canDirigirEquipo, validar(rechazarHoraEx
 router.get('/reporte-horas-extra', canDirigirEquipo, validar(periodoQuerySchema), asyncHandler(reporteHorasExtraController.miReporte));
 
 // --- Financiera (§32): reportes de horas extras y trazabilidad de todos por campaña ---
-router.get('/financiera/reporte-horas-extra', isFinanciera, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.reporte));
+// Workforce (migración 114, recursoshumanos §65) consulta y descarga el reporte en horas, sin dinero.
+router.get('/financiera/reporte-horas-extra', isFinancieraOWorkforce, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.reporte));
+router.get('/financiera/reporte-horas-extra/excel', isFinancieraOWorkforce, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.reporteExcel));
 router.get('/financiera/resumen-mensual', isFinanciera, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.resumenMensual));
 // Home de financiera/admin (§37): RRHH, asistencia, horas extra y costos del mes en una respuesta.
 router.get('/financiera/home', isFinanciera, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.home));
-router.get('/financiera/campanias', isFinanciera, asyncHandler(financieraController.campanias));
+router.get('/financiera/campanias', isFinancieraOWorkforce, asyncHandler(financieraController.campanias));
 // Asistencia en vivo de todos o de una campaña (§47); el histórico es el resumen mensual y la trazabilidad.
 router.get('/financiera/en-vivo', isFinanciera, validar(empleadosFinancieraQuerySchema), asyncHandler(financieraController.enVivo));
 router.get('/financiera/empleados', isFinanciera, validar(empleadosFinancieraQuerySchema), asyncHandler(financieraController.empleados));
 router.get('/financiera/empleados/:empleadoId/jornadas', isFinanciera, validar(jornadasEmpleadoSchema), asyncHandler(financieraController.jornadasDe));
 router.get('/financiera/empleados/:empleadoId/jornada/:fecha/trazabilidad', isFinanciera, validar(trazabilidadEquipoParamsSchema), asyncHandler(financieraController.trazabilidadDe));
 // Todas las solicitudes de cambio de turno y su estado, solo lectura (§50).
-router.get('/financiera/cambios-turno', isFinanciera, validar(financieraCambiosTurnoQuerySchema), asyncHandler(cambioTurnoController.todas));
+router.get('/financiera/cambios-turno', isFinancieraOWorkforce, validar(financieraCambiosTurnoQuerySchema), asyncHandler(cambioTurnoController.todas));
+router.get('/financiera/cambios-turno/excel', isFinancieraOWorkforce, validar(financieraCambiosTurnoQuerySchema), asyncHandler(cambioTurnoController.todasExcel));
 
 module.exports = router;

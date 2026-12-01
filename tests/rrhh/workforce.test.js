@@ -1,0 +1,117 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const XLSX = require('xlsx');
+const workforce = require('../../utils/workforce');
+const reporteTraspasos = require('../../utils/reporteTraspasos');
+const reporteNovedades = require('../../utils/reporteNovedades');
+const { filasHorasExtra, encabezadosHorasExtra, filasCambiosTurno } = require('../../domain/asistencia/reportesExcel');
+
+// Fila como la devuelve UserCompany.getParaExportar(), con datos personales y de nómina.
+const fichaCompleta = {
+    id: 7, numero_identificacion: '9000000001', primer_nombre: 'Marta', segundo_nombre: null,
+    primer_apellido: 'Gomez', segundo_apellido: 'Ruiz', estado_contrato: 'activo',
+    cliente: 'CLARO', campania: 'Claro Hogar', area: 'OPERACIONES', cargo: 'AGENTE', centro_costo: 'CLARO',
+    centro_costo_codigo: '101', ciudad_trabajo: 'BOGOTA', modalidad: 'PRESENCIAL', tipo_contrato: 'INDEFINIDO',
+    fecha_ingreso: new Date('2026-01-15T00:00:00Z'), fecha_retiro: null, jefe_area: 'Nelson Acero',
+    // Lo que Workforce no debe ver:
+    salario: 1750905, bono_no_prestacional: 100000, telefono: '3001234567', email: 'marta@correo.com',
+    direccion: 'Calle 1', genero: 'F', grupo_sanguineo: 'O+', eps: 'SANITAS', numero_cuenta: '123',
+    banco: 'BANCOLOMBIA', contacto_nombre: 'Pedro', fecha_nacimiento: '1990-01-01', numero_hijos: 2
+};
+
+test('esWorkforce solo para el rol workforce', () => {
+    assert.equal(workforce.esWorkforce({ role: 'workforce' }), true);
+    assert.equal(workforce.esWorkforce({ role: 'financiera' }), false);
+    assert.equal(workforce.esWorkforce(null), false);
+});
+
+test('personal laboral: trae los datos del cargo y ninguno personal ni de nómina', () => {
+    const e = workforce.empleadoLaboral(fichaCompleta);
+    assert.equal(e.cedula, '9000000001');
+    assert.equal(e.nombre, 'Marta Gomez Ruiz');
+    assert.equal(e.estado, 'Activo');
+    assert.equal(e.cargo, 'AGENTE');
+    assert.equal(e.fecha_ingreso, '2026-01-15');
+    const texto = JSON.stringify(e);
+    for (const prohibido of ['1750905', '100000', '3001234567', 'marta@correo.com', 'Calle 1', 'O+', 'SANITAS', 'BANCOLOMBIA', 'Pedro', '1990-01-01']) {
+        assert.ok(!texto.includes(prohibido), `no debe incluir ${prohibido}`);
+    }
+    for (const clave of ['salario', 'telefono', 'email', 'direccion', 'genero', 'eps', 'numero_cuenta', 'fecha_nacimiento']) {
+        assert.ok(!(clave in e), `no debe tener ${clave}`);
+    }
+});
+
+test('Excel de personal laboral: sin columnas de salario ni datos personales', () => {
+    const buffer = workforce.libroPersonalLaboral([workforce.empleadoLaboral(fichaCompleta)], { estado: 'Todos', rango: 'Sin rango' }, '01/12/2026 10:00');
+    const libro = XLSX.read(buffer, { type: 'buffer' });
+    const [encabezados, fila] = XLSX.utils.sheet_to_json(libro.Sheets.Personal, { header: 1 });
+    assert.deepEqual(encabezados, workforce.ENCABEZADOS_LABORALES);
+    for (const h of encabezados) assert.ok(!/salario|bono|telefono|direcci|banco|eps|genero|rh|nacimiento/i.test(h), h);
+    assert.equal(fila[0], '9000000001');
+});
+
+test('novedad para Workforce sin diagnóstico; el Excel la omite', () => {
+    const n = { idnovedad_rrhh: 1, tipo_novedad_nombre: 'Incapacidad', resumen_diagnostico: 'Gripe', total_dias: 3 };
+    assert.deepEqual(workforce.novedadParaWorkforce(n), { idnovedad_rrhh: 1, tipo_novedad_nombre: 'Incapacidad', total_dias: 3 });
+    const [fila] = reporteNovedades.armarFilas([n], { omitir: ['Diagnóstico'] });
+    assert.ok(!('Diagnóstico' in fila));
+    assert.ok('Diagnóstico' in reporteNovedades.armarFilas([n])[0]);
+});
+
+test('traspaso para Workforce sin salarios ni bonos; el Excel tampoco los trae', () => {
+    const t = { idtraspaso: 1, empleado_nombre: 'Marta', tipo_nombre: 'Cambio de salario', salario_anterior: 1, salario_nuevo: 2, bono_cafeteria_nuevo: 3, fecha_inicio: '2026-11-02' };
+    const limpio = workforce.traspasoParaWorkforce(t);
+    assert.ok(!('salario_anterior' in limpio) && !('salario_nuevo' in limpio) && !('bono_cafeteria_nuevo' in limpio));
+    const [fila] = reporteTraspasos.armarFilas([t], { conSalarios: false });
+    assert.ok(!Object.keys(fila).some((h) => /salario|bono/i.test(h)));
+    const [conSalarios] = reporteTraspasos.armarFilas([t]);
+    assert.equal(conSalarios['Salario Nuevo'], 2);
+});
+
+test('traspasos: filtros de búsqueda y rango por fecha de inicio', () => {
+    const filas = [
+        { empleado_nombre: 'Marta Gómez', tipo_nombre: 'Encargo', fecha_inicio: '2026-11-02' },
+        { empleado_nombre: 'Pedro Ruiz', tipo_nombre: 'Encargo', fecha_inicio: '2026-10-02' }
+    ];
+    assert.equal(reporteTraspasos.filtrar(filas, { q: 'gomez' }).length, 1);
+    assert.equal(reporteTraspasos.filtrar(filas, { desde: '2026-11-01' }).length, 1);
+    assert.equal(reporteTraspasos.filtrar(filas, { hasta: '2026-10-31' })[0].empleado_nombre, 'Pedro Ruiz');
+    assert.ok(reporteTraspasos.parsearFiltros({ desde: '2026-12-01', hasta: '2026-11-01' }).error);
+});
+
+test('reporte de horas extras en Excel: sin dinero no hay pesos ni valor hora', () => {
+    const fila = { documento: '1', nombre: 'Marta', campania: 'Claro', extras_diurnas: 2, total_horas: 2, valor_hora: 7000, total_dinero: 17500, extras_diurnas_dinero: 17500 };
+    const [sin] = filasHorasExtra([fila], { conDinero: false });
+    assert.ok(!Object.keys(sin).some((h) => /\$|valor hora/i.test(h)));
+    assert.equal(sin['Extras diurnas (h)'], 2);
+    assert.ok(!encabezadosHorasExtra({ conDinero: false }).some((h) => h.includes('$')));
+    const [con] = filasHorasExtra([fila], { conDinero: true });
+    assert.equal(con['Total $'], 17500);
+});
+
+test('novedades de asistencia en Excel: una fila por empleado y día, con turno anterior y nuevo', () => {
+    const filas = filasCambiosTurno([{
+        idsolicitud_cambio_turno: 5, tipo: 'libre', estado: 'aprobada', creado_en: new Date('2026-11-26T15:30:00Z'),
+        solicitante: 'Coord', aprobador: 'Jefe', motivo: 'Cita', dias: [
+            { empleado: 'Marta', fecha: '2026-11-27', es_descanso: 1, anterior_es_descanso: 0, anterior_hora_entrada: '08:00:00', anterior_hora_salida: '17:00:00' },
+            { empleado: 'Pedro', fecha: '2026-11-27', es_descanso: 0, hora_entrada: '10:00:00', hora_salida: '19:00:00' }
+        ]
+    }]);
+    assert.equal(filas.length, 2);
+    assert.equal(filas[0].Tipo, 'Libre');
+    assert.equal(filas[0]['Fecha solicitud'], '26/11/2026 10:30');
+    assert.equal(filas[0]['Turno anterior'], '08:00 - 17:00');
+    assert.equal(filas[0]['Turno nuevo'], 'Descanso');
+    assert.equal(filas[1]['Turno nuevo'], '10:00 - 19:00');
+    assert.equal(filas[1].Fecha, '27/11/2026');
+});
+
+test('personal laboral: búsqueda sin tildes y filtro de campaña como en la pantalla', () => {
+    const lista = [
+        { nombre: 'Martha Gómez', cedula: '1', cargo: 'AGENTE', campania: 'Claro Hogar' },
+        { nombre: 'Pedro Ruiz', cedula: '2', cargo: 'COORDINADOR', campania: '' }
+    ];
+    assert.equal(workforce.filtrarLaborales(lista, { q: 'gomez' }).length, 1);
+    assert.equal(workforce.filtrarLaborales(lista, { campanias: ['Sin campaña'] })[0].nombre, 'Pedro Ruiz');
+    assert.deepEqual(workforce.filtrosPantalla({ q: ' ana ', campanias: 'Claro Hogar|Sin campaña' }), { q: 'ana', campanias: ['Claro Hogar', 'Sin campaña'] });
+});

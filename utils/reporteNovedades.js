@@ -158,8 +158,12 @@ const COLUMNAS = [
 
 const ENCABEZADOS = COLUMNAS.map(([h]) => h);
 
-function armarFilas(filas) {
-    return filas.map((n) => Object.fromEntries(COLUMNAS.map(([h, valor]) => [h, valor(n)])));
+// `omitir`: encabezados que no salen (workforce no ve el diagnóstico, recursoshumanos §65).
+const columnasDe = (omitir = []) => COLUMNAS.filter(([h]) => !omitir.includes(h));
+
+function armarFilas(filas, { omitir = [] } = {}) {
+    const columnas = columnasDe(omitir);
+    return filas.map((n) => Object.fromEntries(columnas.map(([h, valor]) => [h, valor(n)])));
 }
 
 /** Filtros en palabras, para la hoja "Filtros". */
@@ -187,10 +191,11 @@ function nombreArchivo({ campoFecha, desde, hasta }, hoy) {
 
 const ANCHOS = { 'Empleado': 36, 'Responsable': 32, 'Tipo De Novedad': 32, 'Diagnóstico': 40, 'Observaciones': 50, 'Fecha De Registro': 18, 'Última Actualización': 18 };
 
-function generarLibro(filasExcel, filtros, generadoEn, XLSX = require('xlsx')) {
+function generarLibro(filasExcel, filtros, generadoEn, XLSX = require('xlsx'), { omitir = [] } = {}) {
     const libro = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(filasExcel, { header: ENCABEZADOS });
-    ws['!cols'] = ENCABEZADOS.map((h) => ({ wch: ANCHOS[h] || Math.max(12, h.length + 2) }));
+    const encabezados = columnasDe(omitir).map(([h]) => h);
+    const ws = XLSX.utils.json_to_sheet(filasExcel, { header: encabezados });
+    ws['!cols'] = encabezados.map((h) => ({ wch: ANCHOS[h] || Math.max(12, h.length + 2) }));
     ws['!autofilter'] = { ref: ws['!ref'] };
     fechasReales(ws, XLSX); // fechas reales: el filtro de Excel las agrupa por año, mes y día (§60)
     XLSX.utils.book_append_sheet(libro, ws, 'Novedades');

@@ -2,6 +2,8 @@ const reporteRepo = require('../../repositories/asistencia/reporteHorasExtraRepo
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
 const { rangoDelMes } = require('../../utils/fechaBogota');
 const { ValidacionError } = require('../../errors/AppError');
+const reportesExcel = require('../../domain/asistencia/reportesExcel');
+const XLSX = require('xlsx');
 
 // Reporte mensual de horas extras (asistencia.md §32). Se calcula en vivo con las horas aprobadas
 // del mes: no hay envío ni aprobación. El jefe ve su equipo; financiera ve a todos (o por campaña)
@@ -24,16 +26,50 @@ async function miReporte({ jefeUsersCompanyId, periodo }) {
  * Reporte para financiera: el mismo que ve el jefe pero de todos los empleados (o de una campaña),
  * con el valor en dinero de cada hora extra, agrupado por campaña y con totales.
  */
-async function reporteFinanciera({ periodo, campaniaId = null }) {
+// `conDinero: false` (Workforce, recursoshumanos §65): solo horas, sin valor hora, pesos ni salario.
+async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true }) {
     assertPeriodo(periodo);
     const { desde, hasta } = rangoDelMes(periodo);
     const crudas = await reporteRepo.reporteDelMes({ campaniaId, desde, hasta });
-    const filas = crudas.map((c) => reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero: true }));
+    const filas = crudas.map((c) => {
+        const fila = reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero });
+        if (!conDinero) delete fila.salario;
+        return fila;
+    });
     return {
         periodo,
+        con_dinero: conDinero,
         filas,
         por_campania: agruparPorCampania(filas),
         totales: reglas.totalesDe(filas)
+    };
+}
+
+/** El mismo reporte en Excel (hoja "Horas extra" y hoja "Resumen"). */
+async function excelFinanciera({ periodo, campaniaId = null, conDinero = true }) {
+    const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero });
+    const libro = XLSX.utils.book_new();
+    const header = reportesExcel.encabezadosHorasExtra({ conDinero });
+    const ws = XLSX.utils.json_to_sheet(reportesExcel.filasHorasExtra(reporte.filas, { conDinero }), { header });
+    ws['!cols'] = header.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, Math.min(h.length + 2, 30)) }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    XLSX.utils.book_append_sheet(libro, ws, 'Horas extra');
+    const t = reporte.totales;
+    const resumen = XLSX.utils.aoa_to_sheet([
+        ['Periodo', periodo],
+        ['Campaña', campaniaId ? (reporte.por_campania[0]?.campania || String(campaniaId)) : 'Todas'],
+        ['Empleados', t.empleados],
+        ['Total horas', t.total_horas],
+        ...(conDinero ? [['Total $', t.total_dinero ?? 0]] : []),
+        [],
+        ['Campaña', 'Empleados', 'Horas', ...(conDinero ? ['Costo $'] : [])],
+        ...reporte.por_campania.map((g) => [g.campania, g.totales.empleados, g.totales.total_horas, ...(conDinero ? [g.totales.total_dinero ?? 0] : [])])
+    ]);
+    resumen['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 12 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(libro, resumen, 'Resumen');
+    return {
+        nombre: `horas_extra_${periodo}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
     };
 }
 
@@ -64,4 +100,4 @@ function agruparPorCampania(filas) {
     }));
 }
 
-module.exports = { miReporte, reporteFinanciera };
+module.exports = { miReporte, reporteFinanciera, excelFinanciera };
