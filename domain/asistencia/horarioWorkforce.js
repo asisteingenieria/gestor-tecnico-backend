@@ -60,7 +60,55 @@ function valoresTurno({ esDescanso, horaEntrada, horaSalida, minutosAlmuerzo }) 
     return { esDescanso: false, horaEntrada: horaCompleta(horaEntrada), horaSalida: horaCompleta(horaSalida), minutosAlmuerzo: Number(minutosAlmuerzo ?? 0) };
 }
 
+/**
+ * Quién no tiene horario en el rango (recursoshumanos §70): por campaña, por centro de costo dentro de cada campaña,
+ * y las personas con al menos un día sin horario. `conteos` = [{ users_company_id, dias }] con los días que sí
+ * tienen horario (turno, descanso o libre); `totalDias` = días del rango.
+ */
+function coberturaHorarios(empleados, conteos, totalDias) {
+    const conHorario = new Map(conteos.map((c) => [Number(c.users_company_id), Number(c.dias)]));
+    const campanias = new Map();
+    const personas = [];
+    const sumar = (g, faltan) => {
+        g.empleados += 1;
+        if (faltan > 0) { g.sin_horario += 1; g.dias_sin_horario += faltan; }
+        if (faltan === totalDias) g.sin_ningun_horario += 1;
+    };
+    const nuevo = (extra) => ({ ...extra, empleados: 0, sin_horario: 0, sin_ningun_horario: 0, dias_sin_horario: 0 });
+    const totales = nuevo({ dias: totalDias });
+    for (const e of empleados) {
+        const dias = Math.min(conHorario.get(Number(e.users_company_id)) || 0, totalDias);
+        const faltan = totalDias - dias;
+        const kc = e.idcampania ?? 'sin';
+        if (!campanias.has(kc)) campanias.set(kc, nuevo({ idcampania: e.idcampania ?? null, campania: e.campania || 'Sin campaña', centros: new Map() }));
+        const c = campanias.get(kc);
+        const kcc = e.centro_costo_id ?? 'sin';
+        if (!c.centros.has(kcc)) c.centros.set(kcc, nuevo({ centro_costo_id: e.centro_costo_id ?? null, centro_costo: e.centro_costo || 'Sin centro de costo' }));
+        sumar(totales, faltan);
+        sumar(c, faltan);
+        sumar(c.centros.get(kcc), faltan);
+        if (faltan > 0) {
+            personas.push({
+                users_company_id: e.users_company_id, nombre_propio: e.nombre_propio, numero_identificacion: e.numero_identificacion,
+                cargo: e.cargo, idcampania: e.idcampania ?? null, campania: e.campania || 'Sin campaña',
+                centro_costo_id: e.centro_costo_id ?? null, centro_costo: e.centro_costo || 'Sin centro de costo',
+                dias_con_horario: dias, dias_sin_horario: faltan
+            });
+        }
+    }
+    const porNombre = (a, b) => String(a).localeCompare(String(b));
+    return {
+        totales,
+        campanias: [...campanias.values()]
+            .map((c) => ({ ...c, centros: [...c.centros.values()].sort((a, b) => porNombre(a.centro_costo, b.centro_costo)) }))
+            .sort((a, b) => porNombre(a.campania, b.campania)),
+        personas: personas.sort((a, b) => b.dias_sin_horario - a.dias_sin_horario || porNombre(a.campania, b.campania)
+            || porNombre(a.centro_costo, b.centro_costo) || porNombre(a.nombre_propio || '', b.nombre_propio || ''))
+    };
+}
+
 module.exports = {
+    coberturaHorarios,
     MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION,
     errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno
 };

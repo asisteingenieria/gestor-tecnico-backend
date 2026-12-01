@@ -178,4 +178,17 @@ async function findConTrazaPorEmpleados(empleadoIds, desde, hasta, conn = db) {
     return filas;
 }
 
-module.exports = { findByEmpleadoYFecha, findRango, findRangoPorEmpleados, findConTrazaPorEmpleados, findById, insertar, insertarVarios, actualizar, eliminar };
+/** Días con horario (turno, descanso o libre) de cada empleado en el rango, para ver quién no tiene (§70). */
+async function contarDiasPorEmpleados(empleadoIds, desde, hasta, conn = db) {
+    if (empleadoIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT users_company_id, COUNT(DISTINCT fecha) AS dias
+         FROM horario_asignado
+         WHERE users_company_id IN (?) AND fecha BETWEEN ? AND ?
+         GROUP BY users_company_id`,
+        [empleadoIds, desde, hasta]
+    );
+    return filas;
+}
+
+module.exports = { findByEmpleadoYFecha, findRango, findRangoPorEmpleados, findConTrazaPorEmpleados, contarDiasPorEmpleados, findById, insertar, insertarVarios, actualizar, eliminar };

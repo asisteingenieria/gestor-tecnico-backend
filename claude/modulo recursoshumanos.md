@@ -3880,3 +3880,39 @@ campaña por defecto y un botón para pasar a la siguiente, por rendimiento.
 Verificado en local: 527 tests; la API devuelve el Excel de todas (2.723 filas en la semana) y de una campaña
 (BACK: 18 personas × 7 días = 126), 400 con más de 31 días y 401 sin sesión; en el navegador, la primera campaña al
 entrar, "Siguiente" y el diálogo de descarga, sin errores de consola. Sin migración.
+
+## 69. Workforce: la malla en Excel se elige por centro de costo, con el listado de personas (2026-12-01)
+
+**Pedido:** al cargar la malla, elegir el centro de costo y el rango desde/hasta, descargar la plantilla y ver el
+listado de personas de ese centro de costo para llenarla.
+
+- En "Cargar malla (Excel)" de `HorariosWorkforce.jsx`, el paso 1 muestra la campaña abierta, un selector de
+  **centro de costo** (arranca en el de la pantalla; "Todos" = toda la campaña), las fechas y **"Personas en la
+  plantilla"**: nombre, cédula, cargo y centro de cada empleado vigente del filtro, con el total. La plantilla se
+  descarga con ese centro.
+- El listado sale de `GET /workforce/horarios` con un solo día —la misma `listaEmpleadosVigentes` que usa la
+  plantilla—, así que coincide con las filas del Excel. `CargarMallaModal` recibe el bloque por la prop
+  `filtroPlantilla`; el jefe no cambia.
+- Solo frontend: sin cambios de backend ni migración. Verificado en local: BACK → CBAT INBOUND lista 3 personas y la
+  plantilla trae esas 3 (21 filas en 7 días), sin errores de consola.
+
+## 70. Workforce: quién no tiene horario, por campaña, centro de costo y persona (2026-12-01)
+
+**Pedido:** filtros para ver qué campañas, centros de costo o personas puntuales no tienen horario.
+
+- **API:** `GET /api/asistencia/workforce/horarios/sin-horario?desde&hasta[&campania_id][&centro_costo_id]` (máx. 31
+  días, `isWorkforce`). Cuenta los días con horario de cada empleado vigente en una consulta
+  (`horarioAsignadoRepository.contarDiasPorEmpleados`) y agrupa en el dominio puro
+  (`horarioWorkforce.coberturaHorarios`, con test): totales, por campaña y por centro de costo dentro de cada una
+  (empleados, con días sin horario, sin ningún horario, días sin horario) y las personas con algún día sin horario
+  (orden: más días faltantes primero). Turno, descanso y libre cuentan como "tiene horario".
+- **Pantalla** (`HorariosWorkforce.jsx`):
+  - Botón **"Sin horario"**: rango (por defecto la semana visible), filtro de campaña y de centro de costo, totales,
+    tabla por campaña (o por centro al elegir una campaña o con "Centros"), y la lista de personas con búsqueda por
+    nombre o cédula y "Solo sin ningún horario". **"Ver"** lleva a la grilla en esa campaña, centro (y persona), en
+    la semana del "desde", con el filtro de abajo prendido.
+  - En la grilla, casilla **"Solo personas sin horario"**: deja solo a quienes tienen algún día de la semana sin horario.
+- Sin migración. Verificado en local: 528 tests; semana 30-nov a 6-dic → 389 vigentes, 215 con días sin horario, 184
+  sin ninguno, 1.390 días; 400 con más de 31 días y 401 sin sesión. En el navegador: por campaña, centros de Back,
+  "Ver" de CBAT INBOUND (6 días sin horario, igual que la grilla) y "Ver" de una persona de Tecnología, sin errores
+  de consola.

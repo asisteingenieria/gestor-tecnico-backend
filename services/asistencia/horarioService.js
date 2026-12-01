@@ -613,6 +613,19 @@ async function horariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
 }
 
 /**
+ * Quién no tiene horario en el rango (recursoshumanos §70): todas las campañas (o la del filtro), por centro de costo,
+ * y las personas con algún día sin horario. Máximo 31 días, como la vista.
+ */
+async function sinHorarioWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
+    assertRegla(reglasWorkforce.errorRangoConsulta(desde, hasta), ValidacionError);
+    const empleados = await equipoRepo.listaEmpleadosVigentes({ campaniaId: idOpcional(campaniaId), centroCostoId: idOpcional(centroCostoId) });
+    const conteos = await horarioAsignadoRepo.contarDiasPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
+    let totalDias = 0;
+    for (let f = desde; f <= hasta; f = sumarDias(f, 1)) totalDias += 1;
+    return { desde, hasta, ...reglasWorkforce.coberturaHorarios(empleados, conteos, totalDias) };
+}
+
+/**
  * Excel de los horarios del filtro (recursoshumanos §68): una fila por empleado y día del rango, con los días sin
  * horario, quién asignó y editó cada día y cuándo. Sin campaña = todas. Máximo 31 días, como la vista.
  */
@@ -736,6 +749,7 @@ async function aplicarMallaWorkforce({ buffer, creadoPor }) {
 
 module.exports = {
     horariosWorkforce,
+    sinHorarioWorkforce,
     excelHorariosWorkforce,
     centrosWorkforce,
     asignarWorkforce,

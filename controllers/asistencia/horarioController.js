@@ -153,6 +153,12 @@ async function excelHorariosWorkforce(req, res) {
     enviarExcel(res, nombre, buffer);
 }
 
+async function sinHorarioWorkforce(req, res) {
+    res.json(await horarioService.sinHorarioWorkforce({
+        campaniaId: req.query.campania_id, centroCostoId: req.query.centro_costo_id, desde: req.query.desde, hasta: req.query.hasta
+    }));
+}
+
 async function centrosWorkforce(req, res) {
     res.json(await horarioService.centrosWorkforce({ campaniaId: req.query.campania_id }));
 }
@@ -202,6 +208,7 @@ async function aplicarMallaWorkforce(req, res) {
 
 module.exports = {
     horariosWorkforce,
+    sinHorarioWorkforce,
     excelHorariosWorkforce,
     centrosWorkforce,
     asignarWorkforce,

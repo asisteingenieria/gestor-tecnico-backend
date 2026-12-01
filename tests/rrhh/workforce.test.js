@@ -168,3 +168,22 @@ test('Excel de horarios: una fila por persona y día, con los días sin horario 
     assert.equal(filas[1]['Asignado por'], 'Sin registro');
     assert.equal(filas[2].Turno, 'Sin horario');
 });
+test('Workforce: quién no tiene horario por campaña, centro y persona (§70)', () => {
+    const { coberturaHorarios } = require('../../domain/asistencia/horarioWorkforce');
+    const empleados = [
+        { users_company_id: 1, nombre_propio: 'Ana', idcampania: 10, campania: 'Claro', centro_costo_id: 5, centro_costo: 'Inbound' },
+        { users_company_id: 2, nombre_propio: 'Beto', idcampania: 10, campania: 'Claro', centro_costo_id: 5, centro_costo: 'Inbound' },
+        { users_company_id: 3, nombre_propio: 'Caro', idcampania: 10, campania: 'Claro', centro_costo_id: 6, centro_costo: 'Outbound' },
+        { users_company_id: 4, nombre_propio: 'Dani', idcampania: null, campania: null, centro_costo_id: null, centro_costo: null }
+    ];
+    const r = coberturaHorarios(empleados, [{ users_company_id: 1, dias: 7 }, { users_company_id: 2, dias: 5 }], 7);
+    assert.deepEqual(
+        { e: r.totales.empleados, s: r.totales.sin_horario, n: r.totales.sin_ningun_horario, d: r.totales.dias_sin_horario },
+        { e: 4, s: 3, n: 2, d: 16 });
+    const claro = r.campanias.find((c) => c.idcampania === 10);
+    assert.equal(claro.sin_horario, 2);
+    assert.deepEqual(claro.centros.map((c) => [c.centro_costo, c.sin_horario, c.dias_sin_horario]), [['Inbound', 1, 2], ['Outbound', 1, 7]]);
+    assert.equal(r.campanias.find((c) => c.idcampania === null).campania, 'Sin campaña');
+    assert.deepEqual(r.personas.map((p) => [p.nombre_propio, p.dias_sin_horario]), [['Caro', 7], ['Dani', 7], ['Beto', 2]]);
+    assert.ok(!r.personas.some((p) => p.users_company_id === 1), 'quien tiene todos los días no aparece');
+});
