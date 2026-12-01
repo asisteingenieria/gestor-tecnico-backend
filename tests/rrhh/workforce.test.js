@@ -130,3 +130,21 @@ test('histórico de asistencia en Excel: empleados y días en horas, sin pesos',
     assert.equal(filasAsistenciaDias([{ fecha: '2026-11-04', estado: 'ausente' }])[0].Turno, 'Sin horario');
     for (const h of [...ENCABEZADOS_ASISTENCIA_EMPLEADOS, ...ENCABEZADOS_ASISTENCIA_DIAS]) assert.ok(!/\$|salario|valor/i.test(h), h);
 });
+
+test('horarios de Workforce: turno, rango y solo de hoy en adelante', () => {
+    const r = require('../../domain/asistencia/horarioWorkforce');
+    const base = { empleados: [1], desde: '2026-12-02', hasta: '2026-12-08', hoy: '2026-12-01', fechas: ['2026-12-02'] };
+    assert.equal(r.errorAsignacion({ ...base, horaEntrada: '08:00', horaSalida: '17:00', minutosAlmuerzo: 60 }), null);
+    assert.equal(r.errorAsignacion({ ...base, esDescanso: true }), null);
+    assert.match(r.errorAsignacion({ ...base, desde: '2026-11-30', horaEntrada: '08:00', horaSalida: '17:00' }), /hoy en adelante/);
+    assert.match(r.errorAsignacion({ ...base, horaEntrada: '22:00', horaSalida: '06:00' }), /medianoche/);
+    assert.match(r.errorAsignacion({ ...base, horaEntrada: '08:00', horaSalida: '09:00', minutosAlmuerzo: 60 }), /almuerzo/i);
+    assert.match(r.errorAsignacion({ ...base, hasta: '2027-03-01', horaEntrada: '08:00', horaSalida: '17:00' }), /máximo/);
+    assert.match(r.errorAsignacion({ ...base, fechas: [], horaEntrada: '08:00', horaSalida: '17:00' }), /días de la semana/);
+    assert.match(r.errorAsignacion({ ...base, empleados: [], horaEntrada: '08:00', horaSalida: '17:00' }), /empleado/);
+    assert.equal(r.editable('2026-12-01', '2026-12-01'), true);
+    assert.equal(r.editable(new Date('2026-11-30T00:00:00Z'), '2026-12-01'), false);
+    assert.deepEqual(r.valoresTurno({ esDescanso: true, horaEntrada: '08:00' }), { esDescanso: true, horaEntrada: '00:00:00', horaSalida: '00:00:00', minutosAlmuerzo: 0 });
+    assert.equal(r.valoresTurno({ horaEntrada: '08:00', horaSalida: '17:00', minutosAlmuerzo: 60 }).horaSalida, '17:00:00');
+    assert.match(r.errorRangoConsulta('2026-12-01', '2027-01-15'), /máximo/);
+});

@@ -3813,3 +3813,50 @@ crea el usuario con rol Workforce desde `/users` (sin sede).
 Verificado en local: 525 tests, 9 comprobaciones con `workforce.prueba` (resumen, detalle, trazabilidad, Excel de
 todas y de una campaña: 389 empleados y 1.828 días en noviembre, sin pesos; en vivo y Home siguen en 403),
 `npm run build` sin errores. Sin migración.
+
+## 67. Workforce: horarios por campaña y centro de costo, con quién y cuándo (2026-12-01)
+
+**Pedido:** que Workforce vea por campaña los horarios asignados a los empleados, con quién los asignó y a qué hora,
+y que pueda asignar horarios a cualquier empleado por campaña y centro de costo —masivo por Excel y manual— y editar
+un horario ya asignado. Es la **única escritura** de Workforce: lo demás del rol sigue en solo lectura.
+
+**Migración 115** (`115_horario_asignado_traza.sql`): `horario_asignado.asignado_en` (cuándo se asignó o se volvió a
+asignar el día, `NOW(3)` del servidor) y `modificado_por_user_id` / `modificado_por_cuenta_id` / `modificado_en` (la
+última edición manual). Quién asignó ya estaba (`creado_por_*`, el último que lo asignó: el upsert lo reemplaza). Una
+nueva asignación limpia la edición. Los horarios anteriores a la 115 quedan sin hora ("sin registro"; los cargados
+por SQL tampoco tienen quién). **Va ANTES del código** —el upsert y la edición nombran las columnas—, idempotente.
+Aplicada en local. La edición del jefe (`PUT /horarios/:id`) también deja ahora quién y cuándo.
+
+**Backend** (`/api/asistencia/workforce/horarios`, middleware `isWorkforce`; `verifyToken` le abre a Workforce solo
+POST y PUT bajo esa ruta, nada de DELETE):
+- `GET /workforce/horarios?desde&hasta[&campania_id][&centro_costo_id]`: empleados vigentes del filtro
+  (`equipoRepository.listaEmpleadosVigentes`) y sus horarios con `asignado_por`, `asignado_en`, `modificado_por`,
+  `modificado_en` (`horarioAsignadoRepository.findConTrazaPorEmpleados`; nombre de `users.full_name` o de la ficha
+  de la cuenta por cédula). Máximo 31 días.
+- `GET /workforce/horarios/centros[?campania_id]`: centros de costo con empleados vigentes, para el filtro.
+- `POST /workforce/horarios`: asignación manual a varias personas y días (días de la semana), turno o descanso,
+  modalidad y nota (queda "Workforce: …"). Todo o nada, reemplaza lo que hubiera esos días.
+- `PUT /workforce/horarios/:id`: edita un horario ya asignado (turno o descanso, almuerzo, modalidad, nota).
+- Malla en Excel: `GET …/malla/plantilla` (los empleados vigentes de la campaña y centro elegidos, prefijo
+  `malla_workforce_`), `POST …/malla/previsualizar` y `…/aplicar`. Mismas reglas que la del jefe (42 h y un descanso
+  por semana, todo o nada, §90 de asistencia); cubre a cualquier empleado vigente del archivo.
+- Reglas (`domain/asistencia/horarioWorkforce.js`, con tests): **solo de hoy en adelante** (un día pasado ya tiene la
+  jornada calculada contra su horario; las correcciones de días pasados siguen por el script de carga retroactiva,
+  asistencia §76), sin turnos que crucen la medianoche, almuerzo de 0 a 180 min y menor que el turno, hasta 62 días y
+  1.000 personas por asignación. **Sin plantillas**: Workforce no tiene ficha, así que sus turnos quedan sin plantilla.
+  Si cambia el turno de hoy, avisa por socket como la malla del jefe.
+- `horarioService`: la malla se generalizó (`planDeMallaCon`, `respuestaPrevia`, `aplicarPlanMalla`,
+  `plantillaMallaDe`) para usarla con el equipo del jefe o con todos los vigentes; el flujo del jefe no cambia.
+
+**Frontend:** opción **Horarios** en el menú de Workforce (`/workforce/horarios`, `components/workforce/HorariosWorkforce.jsx`):
+semana con navegación, filtros de campaña, centro de costo y búsqueda, grilla agrupada por centro de costo; clic en
+un día muestra el turno, quién lo asignó y cuándo, la última edición y la nota, y permite editarlo (o asignar ese día
+si está vacío); "Asignar horario" (varias personas y días) y "Cargar malla (Excel)" (`CargarMallaModal` recibe ahora
+`servicio` y `textos`, el jefe sigue con los suyos). Servicio `workforceHorarioService` en `api.js`.
+
+**Verificado en local:** 526 tests; e2e de asistencia 133 OK (flujo del jefe intacto); 15 comprobaciones de la API con
+`workforce.prueba` (centros, vista, asignación manual y de descanso, traza de quién y cuándo, edición con traza,
+422 en días pasados y en turnos que cruzan la medianoche, 403 en borrar, en las rutas del jefe y en las demás
+escrituras, plantilla de la malla y vista previa sin plantillas nuevas); en el navegador, la grilla, el detalle
+con "Editado por Workforce Prueba el 01/12/2026, 12:01 p. m.", el modal de asignación y el de la malla, sin errores de
+consola. Datos de prueba restaurados.

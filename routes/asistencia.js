@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken, canRegistrarAsistencia, canDirigirEquipo, canVerEquipo, canSolicitarCambioTurno, isFinanciera, isFinancieraOWorkforce } = require('../middleware/auth');
+const { verifyToken, canRegistrarAsistencia, canDirigirEquipo, canVerEquipo, canSolicitarCambioTurno, isFinanciera, isFinancieraOWorkforce, isWorkforce } = require('../middleware/auth');
 const validar = require('../middleware/validar');
 const asyncHandler = require('../middleware/asyncHandler');
 const uploadExcel = require('../middleware/uploadEmpleados');
@@ -40,6 +40,11 @@ const {
     consultarHorariosQuerySchema,
     asignarHorarioSchema,
     actualizarAsignacionSchema,
+    horariosWorkforceQuerySchema,
+    centrosWorkforceQuerySchema,
+    plantillaMallaWorkforceQuerySchema,
+    asignarHorarioWorkforceSchema,
+    actualizarHorarioWorkforceSchema,
     bandejaHorasExtraQuerySchema,
     aprobarHoraExtraSchema,
     aprobarVariasHoraExtraSchema,
@@ -129,6 +134,15 @@ router.delete('/horarios/plantillas/:id', canDirigirEquipo, validar(idParamSchem
 router.get('/horarios/malla/plantilla', canDirigirEquipo, validar(rangoQuerySchema), asyncHandler(horarioController.plantillaMalla));
 router.post('/horarios/malla/previsualizar', canDirigirEquipo, subirMalla, asyncHandler(horarioController.previsualizarMalla));
 router.post('/horarios/malla/aplicar', canDirigirEquipo, subirMalla, asyncHandler(horarioController.aplicarMalla));
+// Horarios de Workforce (recursoshumanos §67): por campaña y centro de costo, con quién y cuándo los asignó;
+// asigna a mano o con la malla en Excel y edita, de hoy en adelante. Únicas escrituras de Workforce (verifyToken).
+router.get('/workforce/horarios', isWorkforce, validar(horariosWorkforceQuerySchema), asyncHandler(horarioController.horariosWorkforce));
+router.get('/workforce/horarios/centros', isWorkforce, validar(centrosWorkforceQuerySchema), asyncHandler(horarioController.centrosWorkforce));
+router.get('/workforce/horarios/malla/plantilla', isWorkforce, validar(plantillaMallaWorkforceQuerySchema), asyncHandler(horarioController.plantillaMallaWorkforce));
+router.post('/workforce/horarios/malla/previsualizar', isWorkforce, subirMalla, asyncHandler(horarioController.previsualizarMallaWorkforce));
+router.post('/workforce/horarios/malla/aplicar', isWorkforce, subirMalla, asyncHandler(horarioController.aplicarMallaWorkforce));
+router.post('/workforce/horarios', isWorkforce, validar(asignarHorarioWorkforceSchema), asyncHandler(horarioController.asignarWorkforce));
+router.put('/workforce/horarios/:id', isWorkforce, validar(actualizarHorarioWorkforceSchema), asyncHandler(horarioController.actualizarWorkforce));
 router.get('/horarios', canDirigirEquipo, validar(consultarHorariosQuerySchema), asyncHandler(horarioController.consultarHorarios));
 router.post('/horarios', canDirigirEquipo, validar(asignarHorarioSchema), asyncHandler(horarioController.asignarMasivo));
 router.put('/horarios/:id', canDirigirEquipo, validar(actualizarAsignacionSchema), asyncHandler(horarioController.actualizarAsignacion));

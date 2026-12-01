@@ -118,6 +118,56 @@ const actualizarAsignacionSchema = {
     }
 };
 
+// Horarios de Workforce (recursoshumanos §67). Las reglas del turno y del rango las valida el dominio.
+const horariosWorkforceQuerySchema = {
+    query: {
+        desde: { requerido: true, tipo: 'fecha' },
+        hasta: { requerido: true, tipo: 'fecha' },
+        campania_id: { tipo: 'entero' },
+        centro_costo_id: { tipo: 'entero' }
+    }
+};
+
+const centrosWorkforceQuerySchema = {
+    query: { campania_id: { tipo: 'entero' } }
+};
+
+const plantillaMallaWorkforceQuerySchema = {
+    query: {
+        desde: { tipo: 'fecha' },
+        hasta: { tipo: 'fecha' },
+        campania_id: { tipo: 'entero' },
+        centro_costo_id: { tipo: 'entero' }
+    }
+};
+
+const asignarHorarioWorkforceSchema = {
+    body: {
+        empleados: { requerido: true, tipo: 'array', minimo: 1 },
+        desde: { requerido: true, tipo: 'fecha' },
+        hasta: { requerido: true, tipo: 'fecha' },
+        dias_semana: { tipo: 'array', valores: [1, 2, 3, 4, 5, 6, 7] },
+        es_descanso: { tipo: 'booleano' },
+        hora_entrada: { tipo: 'hora' },
+        hora_salida: { tipo: 'hora' },
+        minutos_almuerzo: { tipo: 'entero' },
+        modalidad: { enum: ['presencial', 'virtual'] },
+        notas: { tipo: 'texto' }
+    }
+};
+
+const actualizarHorarioWorkforceSchema = {
+    params: { id: { requerido: true, tipo: 'entero' } },
+    body: {
+        es_descanso: { tipo: 'booleano' },
+        hora_entrada: { tipo: 'hora' },
+        hora_salida: { tipo: 'hora' },
+        minutos_almuerzo: { tipo: 'entero' },
+        modalidad: { enum: ['presencial', 'virtual'] },
+        notas: { tipo: 'texto' }
+    }
+};
+
 const bandejaHorasExtraQuerySchema = {
     query: { estado: { enum: ['pendiente', 'aprobada', 'rechazada', 'cancelada'] } }
 };
@@ -289,6 +339,11 @@ module.exports = {
     consultarHorariosQuerySchema,
     asignarHorarioSchema,
     actualizarAsignacionSchema,
+    horariosWorkforceQuerySchema,
+    centrosWorkforceQuerySchema,
+    plantillaMallaWorkforceQuerySchema,
+    asignarHorarioWorkforceSchema,
+    actualizarHorarioWorkforceSchema,
     bandejaHorasExtraQuerySchema,
     aprobarHoraExtraSchema,
     aprobarVariasHoraExtraSchema,
