@@ -1,6 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { veTodasLasCampanias, alcanceDeConsulta, normalizarCargo } = require('../../domain/asistencia/vistaTodasCampanias');
+const { veTodasLasCampanias, alcanceDeConsulta, normalizarCargo, esCoordinador } = require('../../domain/asistencia/vistaTodasCampanias');
+
+test('coordinador por cargo (§98)', () => {
+    assert.equal(esCoordinador('COORDINADOR DE OPERACIONES'), true);
+    assert.equal(esCoordinador('Coordinador Backoffice'), true);
+    assert.equal(esCoordinador('  coordinadora de calidad '), true);
+    assert.equal(esCoordinador('AGENTE CALL CENTER'), false);
+    assert.equal(esCoordinador('JEFE DE OPERACIONES'), false);
+    assert.equal(esCoordinador(null), false);
+});
 
 test('el Director de Tecnología ve todas las campañas, con o sin tildes y mayúsculas', () => {
     assert.equal(veTodasLasCampanias('DIRECTOR DE TECNOLOGIA'), true);

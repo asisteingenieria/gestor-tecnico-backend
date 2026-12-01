@@ -17,6 +17,12 @@ function veTodasLasCampanias(cargo) {
     return normalizado !== '' && CARGOS_VISTA_TODAS_CAMPANIAS.includes(normalizado);
 }
 
+// Coordinadores (§98): además de su equipo consultan, en solo lectura, el resto del personal de su campaña, para
+// cubrir el equipo de un coordinador que faltó. Se reconoce por el cargo (COORDINADOR…), como en §86.
+function esCoordinador(cargo) {
+    return /\bCOORDINADOR/.test(normalizarCargo(cargo));
+}
+
 // Alcance pedido por la pantalla de Equipo: su equipo (por defecto), todas las campañas o una.
 // `alcance` = 'todas' gana sobre `campania_id`.
 function alcanceDeConsulta({ alcance, campaniaId } = {}) {
@@ -25,4 +31,4 @@ function alcanceDeConsulta({ alcance, campaniaId } = {}) {
     return { tipo: 'equipo', campaniaId: null };
 }
 
-module.exports = { CARGOS_VISTA_TODAS_CAMPANIAS, normalizarCargo, veTodasLasCampanias, alcanceDeConsulta };
+module.exports = { CARGOS_VISTA_TODAS_CAMPANIAS, normalizarCargo, veTodasLasCampanias, esCoordinador, alcanceDeConsulta };
