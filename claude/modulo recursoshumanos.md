@@ -3860,3 +3860,23 @@ si está vacío); "Asignar horario" (varias personas y días) y "Cargar malla (E
 escrituras, plantilla de la malla y vista previa sin plantillas nuevas); en el navegador, la grilla, el detalle
 con "Editado por Workforce Prueba el 01/12/2026, 12:01 p. m.", el modal de asignación y el de la malla, sin errores de
 consola. Datos de prueba restaurados.
+
+## 68. Workforce: horarios en Excel y una campaña a la vez (2026-12-01)
+
+**Pedido:** que Workforce descargue los horarios en Excel y que la pantalla no muestre a todos de una vez: la primera
+campaña por defecto y un botón para pasar a la siguiente, por rendimiento.
+
+- **Pantalla** (`HorariosWorkforce.jsx`): al entrar abre la primera campaña (orden alfabético) y se pasa con
+  **Anterior / Siguiente** o eligiéndola en la lista ("Campaña 2 de 17"); ya no existe "Todas las campañas" en la
+  vista. Cada cambio pide solo esa campaña (antes, al entrar, traía los 389 empleados con sus 7 días).
+- **Excel**: `GET /api/asistencia/workforce/horarios/excel?desde&hasta[&campania_id][&centro_costo_id]`
+  (`horarioService.excelHorariosWorkforce`, filas en `reportesExcel.filasHorarios`, con test). Una fila por empleado y
+  día del rango —también los días **sin horario**—: fecha, día, documento, nombre, campaña, centro de costo, cargo,
+  turno (o Descanso/Libre), entrada, salida, almuerzo, modalidad, plantilla, nota, **asignado por / el** y **editado
+  por / el** (hora de Bogotá); hoja **Filtros** con los totales. Sin campaña trae todas; máximo 31 días, como la vista.
+  En la pantalla, "Descargar Excel" abre un diálogo con el rango (por defecto la semana visible) y "esta campaña
+  (y centro de costo elegido)" o "todas las campañas".
+
+Verificado en local: 527 tests; la API devuelve el Excel de todas (2.723 filas en la semana) y de una campaña
+(BACK: 18 personas × 7 días = 126), 400 con más de 31 días y 401 sin sesión; en el navegador, la primera campaña al
+entrar, "Siguiente" y el diálogo de descarga, sin errores de consola. Sin migración.

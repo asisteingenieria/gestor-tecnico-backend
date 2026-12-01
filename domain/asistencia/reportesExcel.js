@@ -202,7 +202,54 @@ function filasAsistenciaDias(jornadas) {
     }));
 }
 
+// ---- Horarios asignados (Workforce, recursoshumanos §68) ----
+
+const DIA_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MODALIDAD = { presencial: 'Presencial', virtual: 'Virtual' };
+
+const ENCABEZADOS_HORARIOS = [
+    'Fecha', 'Día', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo', 'Turno', 'Entrada', 'Salida',
+    'Almuerzo (min)', 'Modalidad', 'Plantilla', 'Nota', 'Asignado por', 'Asignado el', 'Editado por', 'Editado el'
+];
+
+/**
+ * Una fila por empleado y día del rango, también los días sin horario ("Sin horario"), con quién asignó y editó cada
+ * día y cuándo (hora de Bogotá). `horarios` vienen de horarioAsignadoRepository.findConTrazaPorEmpleados.
+ */
+function filasHorarios(empleados, fechas, horarios) {
+    const porDia = new Map(horarios.map((h) => [`${h.users_company_id}|${String(h.fecha instanceof Date ? h.fecha.toISOString() : h.fecha).slice(0, 10)}`, h]));
+    const filas = [];
+    for (const e of empleados) {
+        for (const fecha of fechas) {
+            const h = porDia.get(`${e.users_company_id}|${fecha}`);
+            const trabaja = h && !Number(h.es_descanso);
+            filas.push({
+                Fecha: fechaDia(fecha),
+                'Día': DIA_SEMANA[new Date(`${fecha}T12:00:00Z`).getUTCDay()],
+                Documento: texto(e.numero_identificacion),
+                Nombre: texto(e.nombre_propio),
+                'Campaña': texto(e.campania) || 'Sin campaña',
+                'Centro de costo': texto(e.centro_costo),
+                Cargo: texto(e.cargo),
+                Turno: !h ? 'Sin horario' : Number(h.es_libre) ? 'Libre' : Number(h.es_descanso) ? 'Descanso' : `${hora(h.hora_entrada)} - ${hora(h.hora_salida)}`,
+                Entrada: trabaja ? hora(h.hora_entrada) : '',
+                Salida: trabaja ? hora(h.hora_salida) : '',
+                'Almuerzo (min)': trabaja ? num(h.minutos_almuerzo) : '',
+                Modalidad: h ? (MODALIDAD[h.modalidad] || 'La del contrato') : '',
+                Plantilla: h ? texto(h.plantilla) : '',
+                Nota: h ? texto(h.notas) : '',
+                'Asignado por': h ? (texto(h.asignado_por) || 'Sin registro') : '',
+                'Asignado el': h ? fechaHora(h.asignado_en) : '',
+                'Editado por': h ? texto(h.modificado_por) : '',
+                'Editado el': h ? fechaHora(h.modificado_en) : ''
+            });
+        }
+    }
+    return filas;
+}
+
 module.exports = {
+    ENCABEZADOS_HORARIOS, filasHorarios,
     ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
     ENCABEZADOS_ASISTENCIA_CAMPANIAS, filasAsistenciaCampanias,
     ENCABEZADOS_ASISTENCIA_EMPLEADOS, filasAsistenciaEmpleados,
