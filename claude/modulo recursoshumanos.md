@@ -3733,3 +3733,60 @@ entra con su cédula (`cuenta_empleado`). Sin migración y sin rol nuevo: sale d
 
 **Despliegue:** backend y frontend juntos (pull, `pm2 restart`, `npm install && npm run build`). La directora
 tiene que cerrar sesión y volver a entrar para que su token traiga la marca.
+
+## 65. Rol Workforce: consulta de RRHH y asistencia en solo lectura (2026-12-01)
+
+**Pedido:** un rol `workforce` que consulta, sin escribir nada y con descarga en Excel: personal, novedades, traspasos,
+pasivo vacacional, reporte de horas extras y novedades de asistencia. **Decidido con el usuario:**
+- **Personal:** solo información laboral. Sin datos personales (identificación secundaria, nacimiento, género, RH,
+  dirección, teléfono, correo, hijos, contacto, banco, seguridad social, tallas), **sin salario ni bonos** y sin
+  documentos ni expediente.
+- **Novedades:** sin el resumen del diagnóstico y sin soportes. Ve el estado de los soportes (conteo), no los archivos.
+- **Traspasos:** sin salarios ni bonos y sin soportes.
+- **Pasivo vacacional y horas extras:** solo días y horas, **sin pesos** ni salario.
+
+**Migración 114** (`114_add_workforce_role.sql`): reescribe el ENUM de `users.role` con `workforce`. **Va ANTES del código**,
+idempotente. Aplicada en local. Los cinco lugares del rol (CLAUDE.md "Roles"): migración, `isFinancieraOWorkforce`
+(`middleware/auth.js`), `validRoles` y "sin sede" (`userController.js`), `isWorkforce` (`AuthContext.jsx`) con layout y
+rutas (`App.jsx`, `RecursosHumanosLayout.jsx`) y el selector de `UserManagement.jsx`. No se vincula a ficha.
+
+**Backend:**
+- `verifyToken`: el rol `workforce` solo hace GET/HEAD fuera de `/api/auth/` (bloqueo real de escritura, aunque una ruta
+  lo dejara pasar).
+- `utils/workforce.js` (puro, con tests en `tests/rrhh/workforce.test.js`): lista blanca de campos laborales
+  (`CAMPOS_LABORALES`), libro de personal laboral y los recortes `novedadParaWorkforce` (sin `resumen_diagnostico`),
+  `traspasoParaWorkforce` (sin `salario_*`/`bono_*`).
+- `routes/usersCompany.js`:
+  - `GET /laboral` y `/laboral/export` (`verificarPersonalLaboral`: workforce, RRHH, financiera): lista y Excel de personal
+    laboral con los filtros de §56 (`estados`, `campoFecha`, `desde`, `hasta`); el Excel además aplica `q` y
+    `campanias` (separadas por `|`) como la pantalla. Sale de `UserCompany.getParaExportar` recortado por la lista blanca.
+  - novedades (lista, detalle, export), traspasos (lista, alertas, detalle y el nuevo `GET /traspasos/export`) y
+    `GET /pasivo-vacacional` usan `verificarConsultaRRHHoWorkforce`. Los soportes, la ficha completa (`GET /` con
+    `uc.*`, `/:id`), documentos, expediente y la descarga completa de empleados siguen cerrados para Workforce.
+  - `GET /pasivo-vacacional/export`: financiera (con pesos) y Workforce (en días, `veValores` = false).
+  - `GET /traspasos/export` (`utils/reporteTraspasos.js`): nuevo para todos los que consultan traspasos; búsqueda `q` y
+    rango `desde`/`hasta` sobre la fecha de inicio; con salarios salvo para Workforce.
+  - El Excel de novedades omite la columna "Diagnóstico" para Workforce (`reporteNovedades` acepta `omitir`).
+- `routes/asistencia.js` (`isFinancieraOWorkforce`): `financiera/reporte-horas-extra` (+ `/excel`), `financiera/campanias`,
+  `financiera/cambios-turno` (+ `/excel`). Workforce recibe el reporte con `con_dinero: false`, sin valor hora, pesos ni
+  salario (`reporteHorasExtraService.reporteFinanciera({ conDinero })`). Los Excel los arman
+  `reporteHorasExtraService.excelFinanciera` y `cambioTurnoService.excelTodas` con `domain/asistencia/reportesExcel.js`
+  (una fila por empleado y día; hasta 500 solicitudes, el mismo límite de la pantalla). Home, en vivo, reporte de
+  asistencia y trazabilidad siguen siendo solo de financiera.
+
+**Frontend:** menú propio en `RecursosHumanosLayout` (Personal, Novedades, Traspasos, Pasivo vacacional, Horas extra,
+Novedades de asistencia), rutas `/workforce/...` con `WorkforceRoute`, sin campana ni contadores. Pantalla nueva
+`PersonalLaboral.jsx` (tabla, ficha laboral, filtros de estado/campaña/rango y Excel). `NovedadesRRHH workforce`,
+`Traspasos workforce` (sin columna de salario, BNP ni documentos; botón "Descargar Excel" nuevo para todos),
+`PasivoVacacional workforce` (en días, con descarga), `ReportesHorasExtra` (sin pesos según `con_dinero`; el botón ahora
+descarga el Excel del servidor también para financiera, en vez del CSV del navegador) y `CambiosTurno financiera` (con
+"Descargar Excel"). `utils/descargaExcel.js` guarda las descargas.
+
+**Verificado en local:** 524 tests (`node --test "tests/**/*.test.js"`). Backend de prueba en otro puerto con un usuario
+`workforce.prueba` (clave `Prueba123*`, se quedó en la BD local) y datos temporales de traspaso y cambio de turno (borrados
+al terminar): 43 comprobaciones — lo que ve, los Excel sin columnas personales, salario, diagnóstico ni pesos, los 403 de
+ficha completa, documentos, soportes, home, en vivo, gestión y toda escritura, y que financiera sigue viendo pesos y
+salarios. En el navegador, las seis pantallas sin errores en consola. `npm run build` sin errores.
+
+**Despliegue:** migración 114, luego backend (`pm2 restart`) y frontend (`npm install && npm run build`). Después, el admin
+crea el usuario con rol Workforce desde `/users` (sin sede).

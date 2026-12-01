@@ -28,6 +28,11 @@ const verifyToken = (req, res, next) => {
             && !(req.user.consulta_rrhh && esRutaDeConsultaRrhh(req.method, ruta))) {
             return res.status(403).json({ msg: 'No tienes permisos para realizar esta acción' });
         }
+        // Workforce (migración 114, recursoshumanos §65) es solo consulta: fuera de su sesión
+        // (/api/auth) no escribe nada, aunque un middleware de ruta lo dejara pasar.
+        if (req.user.role === 'workforce' && !['GET', 'HEAD'].includes(req.method) && !ruta.startsWith('/api/auth/')) {
+            return res.status(403).json({ msg: 'Workforce es un rol de solo consulta' });
+        }
         next();
     } catch (err) {
         res.status(401).json({ msg: 'Token no válido' });
@@ -150,6 +155,9 @@ const isRecursosHumanos = verifyRole(['recursosHumanos', 'financiera', 'admin'])
 
 // financiera: recibe y revisa los reportes de horas extras y ve la trazabilidad de todos (§32).
 const isFinanciera = verifyRole(['financiera', 'admin']);
+// Consulta (solo lectura) del reporte de horas extras y de las novedades de asistencia: financiera y
+// workforce (migración 114). Workforce las recibe sin dinero ni salario (recursoshumanos §65).
+const isFinancieraOWorkforce = verifyRole(['financiera', 'admin', 'workforce']);
 
 // SST (migración 089): recibe los candidatos de Hydra y lleva el control de exámenes
 // médicos antes del registro (conexionhydra.md §16). Ve Contratación Hydra junto con RRHH,
@@ -197,6 +205,7 @@ module.exports = {
     canSolicitarCambioTurno,
     canRegistrarAsistencia,
     isFinanciera,
+    isFinancieraOWorkforce,
     // Middleware para contratación desde Hydra
     isRecursosHumanos,
     isConsultaRecursosHumanos,

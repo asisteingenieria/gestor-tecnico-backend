@@ -1,15 +1,30 @@
 const financieraService = require('../../services/asistencia/financieraService');
 const reporteService = require('../../services/asistencia/reporteHorasExtraService');
 const homeService = require('../../services/asistencia/homeFinancieraService');
+const { esWorkforce } = require('../../utils/workforce');
+const { enviarExcel } = require('./excel');
 
 // Reporte de horas extras con dinero y trazabilidad de asistencia por campaña, para financiera
 // (asistencia.md §32).
 
+// Workforce (recursoshumanos §65) consulta el mismo reporte en horas, sin dinero ni salario.
+const conDinero = (req) => !esWorkforce(req.user);
+
 async function reporte(req, res) {
     res.json(await reporteService.reporteFinanciera({
         periodo: req.query.periodo,
-        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
+        conDinero: conDinero(req)
     }));
+}
+
+async function reporteExcel(req, res) {
+    const { nombre, buffer } = await reporteService.excelFinanciera({
+        periodo: req.query.periodo,
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
+        conDinero: conDinero(req)
+    });
+    enviarExcel(res, nombre, buffer);
 }
 
 async function resumenMensual(req, res) {
@@ -47,4 +62,4 @@ async function home(req, res) {
     res.json(await homeService.resumen({ periodo: req.query.periodo }));
 }
 
-module.exports = { reporte, resumenMensual, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };
+module.exports = { reporte, reporteExcel, resumenMensual, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };

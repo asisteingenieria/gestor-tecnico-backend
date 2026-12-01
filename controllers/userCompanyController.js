@@ -21,6 +21,8 @@ const pasivoVacacional = require('../utils/pasivoVacacional');
 const vacacionesNovedad = require('../utils/vacacionesNovedad');
 const camposNovedad = require('../utils/camposNovedad');
 const PasivoVacacional = require('../models/PasivoVacacional');
+const workforce = require('../utils/workforce');
+const reporteTraspasos = require('../utils/reporteTraspasos');
 
 const { prepararTraspaso, ETIQUETAS: ETIQUETAS_TRASPASO } = require('../utils/camposTraspaso');
 
@@ -344,6 +346,44 @@ const userCompanyController = {
         }
     },
 
+    // Personal con solo información laboral (Workforce, §65): mismos filtros que la descarga de empleados (§56),
+    // sin datos personales, salario ni documentos (lista blanca de utils/workforce.js).
+    async getPersonalLaboral(req, res) {
+        try {
+            const { filtros, error } = reporteEmpleados.parsearFiltros(req.query);
+            if (error) return res.status(400).json({ success: false, message: error });
+            const filas = await UserCompany.getParaExportar(filtros);
+            res.json({ success: true, empleados: filas.map(workforce.empleadoLaboral) });
+        } catch (error) {
+            console.error('Error al obtener el personal laboral:', error);
+            res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
+        }
+    },
+
+    async exportarPersonalLaboral(req, res) {
+        try {
+            const { filtros, error } = reporteEmpleados.parsearFiltros(req.query);
+            if (error) return res.status(400).json({ success: false, message: error });
+            const pantalla = workforce.filtrosPantalla(req.query);
+            const empleados = workforce.filtrarLaborales((await UserCompany.getParaExportar(filtros)).map(workforce.empleadoLaboral), pantalla);
+            const ahora = new Date();
+            const hoy = fechaLaboral(ahora);
+            const buffer = workforce.libroPersonalLaboral(
+                empleados,
+                { ...reporteEmpleados.describirFiltros(filtros), busqueda: pantalla.q, campanias: pantalla.campanias },
+                reporteEmpleados.fechaHoraBogota(ahora)
+            );
+            res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            res.setHeader('Content-Disposition', `attachment; filename="${reporteEmpleados.nombreArchivo(filtros, hoy).replace(/^empleados_/, 'personal_laboral_')}"`);
+            res.setHeader('X-Total-Empleados', String(empleados.length));
+            res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Total-Empleados');
+            res.send(buffer);
+        } catch (error) {
+            console.error('Error al exportar el personal laboral:', error);
+            res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
+        }
+    },
+
     async getActivos(req, res) {
         try {
             const { id } = req.params;
@@ -407,7 +447,8 @@ const userCompanyController = {
         try {
             const { contrato_id, tipo_novedad_id, desde, hasta } = req.query;
             const novedades = await NovedadRrhh.getAll({ contrato_id, tipo_novedad_id, desde, hasta });
-            res.json({ novedades });
+            // Workforce no ve el diagnóstico (§65).
+            res.json({ novedades: workforce.esWorkforce(req.user) ? novedades.map(workforce.novedadParaWorkforce) : novedades });
         } catch (error) {
             console.error('Error al obtener novedades:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
@@ -421,8 +462,9 @@ const userCompanyController = {
             if (error) return res.status(400).json({ success: false, message: error });
             const filas = reporteNovedades.filtrar(await NovedadRrhh.getAll(), filtros);
             const ahora = new Date();
+            const opciones = { omitir: workforce.esWorkforce(req.user) ? ['Diagnóstico'] : [] };
             const buffer = reporteNovedades.generarLibro(
-                reporteNovedades.armarFilas(filas), filtros, reporteEmpleados.fechaHoraBogota(ahora)
+                reporteNovedades.armarFilas(filas, opciones), filtros, reporteEmpleados.fechaHoraBogota(ahora), undefined, opciones
             );
             res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             res.setHeader('Content-Disposition', `attachment; filename="${reporteNovedades.nombreArchivo(filtros, fechaLaboral(ahora))}"`);
@@ -522,7 +564,7 @@ const userCompanyController = {
             if (!novedad) {
                 return res.status(404).json({ success: false, message: 'Novedad no encontrada' });
             }
-            res.json({ novedad });
+            res.json({ novedad: workforce.esWorkforce(req.user) ? workforce.novedadParaWorkforce(novedad) : novedad });
         } catch (error) {
             console.error('Error al obtener novedad:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
@@ -858,7 +900,8 @@ const userCompanyController = {
         try {
             const { contrato_id, desde, hasta } = req.query;
             const traspasos = await Traspaso.getAll({ contrato_id, desde, hasta });
-            res.json({ traspasos });
+            // Workforce no ve salarios ni bonos (§65).
+            res.json({ traspasos: workforce.esWorkforce(req.user) ? traspasos.map(workforce.traspasoParaWorkforce) : traspasos });
         } catch (error) {
             console.error('Error al obtener traspasos:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
@@ -871,9 +914,31 @@ const userCompanyController = {
             if (!traspaso) {
                 return res.status(404).json({ success: false, message: 'Traspaso no encontrado' });
             }
-            res.json({ traspaso });
+            res.json({ traspaso: workforce.esWorkforce(req.user) ? workforce.traspasoParaWorkforce(traspaso) : traspaso });
         } catch (error) {
             console.error('Error al obtener traspaso:', error);
+            res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
+        }
+    },
+
+    // Descarga en Excel de los traspasos con la búsqueda y el rango por fecha de inicio (§65). Workforce, sin salarios.
+    async exportarTraspasos(req, res) {
+        try {
+            const { filtros, error } = reporteTraspasos.parsearFiltros(req.query);
+            if (error) return res.status(400).json({ success: false, message: error });
+            const filas = reporteTraspasos.filtrar(await Traspaso.getAll({}), filtros);
+            const ahora = new Date();
+            const opciones = { conSalarios: !workforce.esWorkforce(req.user) };
+            const buffer = reporteTraspasos.generarLibro(
+                reporteTraspasos.armarFilas(filas, opciones), filtros, reporteEmpleados.fechaHoraBogota(ahora), undefined, opciones
+            );
+            res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            res.setHeader('Content-Disposition', `attachment; filename="${reporteTraspasos.nombreArchivo(filtros, fechaLaboral(ahora))}"`);
+            res.setHeader('X-Total-Traspasos', String(filas.length));
+            res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Total-Traspasos');
+            res.send(buffer);
+        } catch (error) {
+            console.error('Error al exportar traspasos:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
         }
     },
