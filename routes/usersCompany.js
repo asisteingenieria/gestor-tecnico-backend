@@ -15,12 +15,25 @@ const { archivoExpediente } = require('../middleware/uploadExpediente');
 // verificarGestionRRHH).
 const verificarRecursosHumanos = (req, res, next) => {
     // financiera administra RRHH igual que recursosHumanos (asistencia.md §32).
-    if (['recursosHumanos', 'financiera', 'admin'].includes(req.user.role) || req.user.ver_empleados_rrhh) {
+    if (['recursosHumanos', 'financiera', 'admin'].includes(req.user.role) || req.user.ver_empleados_rrhh || req.user.consulta_rrhh) {
         return next();
     }
     return res.status(403).json({
         success: false,
         message: 'Acceso denegado. Solo Recursos Humanos puede acceder a esta funcionalidad.'
+    });
+};
+
+// Consulta (solo lectura) de novedades, traspasos, pasivo vacacional y la descarga de empleados: RRHH y
+// financiera, más la Directora de Gestión Humana por su cargo (`consulta_rrhh`, recursoshumanos §64). Las
+// escrituras siguen en verificarGestionRRHH; verifyToken además le cierra todo lo que no sea GET.
+const verificarConsultaRRHH = (req, res, next) => {
+    if (['recursosHumanos', 'financiera'].includes(req.user.role) || req.user.consulta_rrhh) {
+        return next();
+    }
+    return res.status(403).json({
+        success: false,
+        message: 'Acceso denegado. Esta consulta es solo para Recursos Humanos.'
     });
 };
 
@@ -52,7 +65,7 @@ const verificarSoloRecursosHumanos = (req, res, next) => {
 // Lectura del listado de empleados: además de RRHH, gestorActivos la necesita
 // (solo lectura) para el selector de "agente asignado" al crear/editar un activo.
 const verificarLecturaEmpleados = (req, res, next) => {
-    if (['gestorActivos', 'recursosHumanos', 'financiera', 'admin'].includes(req.user.role) || req.user.ver_empleados_rrhh) {
+    if (['gestorActivos', 'recursosHumanos', 'financiera', 'admin'].includes(req.user.role) || req.user.ver_empleados_rrhh || req.user.consulta_rrhh) {
         return next();
     }
     return res.status(403).json({
@@ -92,7 +105,7 @@ router.delete('/cargos/:cargoId',        verificarSoloRecursosHumanos, cargoCont
 // Excel con la jefatura de cada empleado vigente y quién le sube el horario (§51). Antes de '/:id'.
 router.get('/export/jefaturas',          verificarRecursosHumanos, userCompanyController.exportarJefaturas);
 // Excel de empleados con toda su información, por estado y rango de fechas (§56): solo RRHH y financiera.
-router.get('/export/empleados',          verificarGestionRRHH, userCompanyController.exportarEmpleados);
+router.get('/export/empleados',          verificarConsultaRRHH, userCompanyController.exportarEmpleados);
 router.get('/gasto-total',               verificarFinanciera, userCompanyController.getGastoTotal);
 
 // Import masivo de empleados desde Excel (escritura: no admin)
@@ -101,38 +114,38 @@ router.post('/import-excel/commit',      verificarGestionRRHH, uploadEmpleados.s
 
 // Novedades RRHH (deben ir antes de '/:id' para no colisionar con ella). Submódulo cerrado al
 // admin: su solo lectura es sobre empleados y documentos, no sobre novedades.
-router.get('/novedades',                 verificarGestionRRHH, userCompanyController.getNovedades);
-router.get('/novedades/export',          verificarGestionRRHH, userCompanyController.exportarNovedades);
+router.get('/novedades',                 verificarConsultaRRHH, userCompanyController.getNovedades);
+router.get('/novedades/export',          verificarConsultaRRHH, userCompanyController.exportarNovedades);
 router.post('/novedades',                verificarGestionRRHH, userCompanyController.createNovedad);
-router.get('/novedades/:novedadId',      verificarGestionRRHH, userCompanyController.getNovedadById);
+router.get('/novedades/:novedadId',      verificarConsultaRRHH, userCompanyController.getNovedadById);
 router.put('/novedades/:novedadId',      verificarGestionRRHH, userCompanyController.updateNovedad);
 router.delete('/novedades/:novedadId',   verificarGestionRRHH, userCompanyController.deleteNovedad);
 // Soportes documentales (PDF o imagen) de una novedad, uno por tipo de soporte (migración 069)
-router.get('/novedades/:novedadId/soportes',                               verificarGestionRRHH, userCompanyController.getSoportesNovedad);
+router.get('/novedades/:novedadId/soportes',                               verificarConsultaRRHH, userCompanyController.getSoportesNovedad);
 router.post('/novedades/:novedadId/soportes/:tipoSoporteId',               verificarGestionRRHH, soportesNovedad.middleware, userCompanyController.subirSoporteNovedad);
-router.get('/novedades/:novedadId/soportes/:tipoSoporteId/archivo',        verificarGestionRRHH, userCompanyController.descargarSoporteNovedad);
+router.get('/novedades/:novedadId/soportes/:tipoSoporteId/archivo',        verificarConsultaRRHH, userCompanyController.descargarSoporteNovedad);
 router.delete('/novedades/:novedadId/soportes/:tipoSoporteId',             verificarGestionRRHH, userCompanyController.eliminarSoporteNovedad);
 // Documento del expediente enlazado a la novedad (migración 098)
-router.get('/novedades/:novedadId/expediente/:archivoId/archivo',          verificarGestionRRHH, userCompanyController.descargarDocumentoExpedienteNovedad);
+router.get('/novedades/:novedadId/expediente/:archivoId/archivo',          verificarConsultaRRHH, userCompanyController.descargarDocumentoExpedienteNovedad);
 
 // Traspasos (submódulo cerrado al admin)
-router.get('/traspasos',                 verificarGestionRRHH, userCompanyController.getTraspasos);
+router.get('/traspasos',                 verificarConsultaRRHH, userCompanyController.getTraspasos);
 // Alertas de traspasos (evaluación del encargo, retorno del trabajo en casa — migración 070)
-router.get('/traspasos/alertas',         verificarGestionRRHH, userCompanyController.getAlertasTraspasos);
+router.get('/traspasos/alertas',         verificarConsultaRRHH, userCompanyController.getAlertasTraspasos);
 router.post('/traspasos',                verificarGestionRRHH, userCompanyController.createTraspaso);
-router.get('/traspasos/:traspasoId',     verificarGestionRRHH, userCompanyController.getTraspasoById);
+router.get('/traspasos/:traspasoId',     verificarConsultaRRHH, userCompanyController.getTraspasoById);
 router.put('/traspasos/:traspasoId',     verificarGestionRRHH, userCompanyController.updateTraspaso);
 router.delete('/traspasos/:traspasoId',  verificarGestionRRHH, userCompanyController.deleteTraspaso);
 router.post('/traspasos/:traspasoId/alertas/evaluacion',                   verificarGestionRRHH, userCompanyController.reenviarAlertaEvaluacion);
 // Documentos (PDF o imagen) de un traspaso, uno por tipo de documento (migración 070)
-router.get('/traspasos/:traspasoId/soportes',                              verificarGestionRRHH, userCompanyController.getSoportesTraspaso);
+router.get('/traspasos/:traspasoId/soportes',                              verificarConsultaRRHH, userCompanyController.getSoportesTraspaso);
 router.post('/traspasos/:traspasoId/soportes/:tipoSoporteId',              verificarGestionRRHH, soportesTraspaso.middleware, userCompanyController.subirSoporteTraspaso);
-router.get('/traspasos/:traspasoId/soportes/:tipoSoporteId/archivo',       verificarGestionRRHH, userCompanyController.descargarSoporteTraspaso);
+router.get('/traspasos/:traspasoId/soportes/:tipoSoporteId/archivo',       verificarConsultaRRHH, userCompanyController.descargarSoporteTraspaso);
 router.delete('/traspasos/:traspasoId/soportes/:tipoSoporteId',            verificarGestionRRHH, userCompanyController.eliminarSoporteTraspaso);
 
 // Pasivo vacacional (submódulo cerrado al admin)
 // Pasivo vacacional calculado (§58): fórmula del Excel de Gestión Humana + saldo inicial de la migración 106
-router.get('/pasivo-vacacional',                      verificarGestionRRHH, userCompanyController.getPasivoVacacional);
+router.get('/pasivo-vacacional',                      verificarConsultaRRHH, userCompanyController.getPasivoVacacional);
 router.get('/pasivo-vacacional/export',               verificarSoloFinanciera, userCompanyController.exportarPasivoVacacional);
 router.put('/pasivo-vacacional/:empleadoId/saldo',     verificarSoloFinanciera, userCompanyController.ajustarSaldoPasivo);
 router.get('/pasivo-vacacional/:empleadoId/ajustes',   verificarSoloFinanciera, userCompanyController.historialSaldoPasivo);

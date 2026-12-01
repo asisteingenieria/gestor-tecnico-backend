@@ -3687,3 +3687,49 @@ Frontend `094f4e4` en `sebas-branch`, sin push. Es la Ola 3 de `claude/plan redi
 - **Pasivo vacacional** (Ola 2, `4a6f232`): los mosaicos conservan "Según los filtros · N en total". Solo financiera descarga y ajusta, igual que antes.
 
 **Despliegue:** frontend (merge + pull + `npm install && npm run build`).
+
+## 64. La Directora de Gestión Humana consulta RRHH desde su portal (2026-12-01)
+
+**Pedido:** quien tenga el cargo **DIRECTOR DE GESTION HUMANA** conserva lo que ya tiene como directora en asistencia
+y además ve, por defecto, lo que ve un usuario de RRHH: empleados, novedades, traspasos y pasivo vacacional.
+Decisión del usuario: **solo consulta**, sin crear, editar ni eliminar. Hoy es Yessyca Vannesa Casallas Bonilla, que
+entra con su cédula (`cuenta_empleado`). Sin migración y sin rol nuevo: sale del cargo, como §96.1 de `asistencia.md`.
+
+**Backend:**
+- `utils/consultaRrhh.js`:
+  - `esCargoConsultaRrhh(cargo)` usa la lista `CARGOS_CONSULTA_RRHH` y compara sin tildes ni mayúsculas;
+  - `esRutaDeConsultaRrhh(metodo, ruta)` acepta solo GET/HEAD a `/api/users-company…` y a `/api/contratacion-hydra/empleados/…`.
+  - Tests en `tests/rrhh/consultaRrhh.test.js`.
+- `authController`:
+  - al iniciar sesión (y al cambiar contraseña) el token lleva `consulta_rrhh`, calculado del cargo del contrato activo;
+  - la respuesta del login lleva `consultaRrhh` y `/auth/me` lleva `consulta_rrhh`;
+  - un cambio de cargo se nota en la siguiente sesión.
+- `verifyToken`: una cuenta por cédula con `consulta_rrhh` sale de `/api/auth` y `/api/asistencia` solo hacia esas
+  lecturas. Las escrituras siguen cerradas aunque un middleware de ruta las dejara pasar.
+- `routes/usersCompany.js`:
+  - `verificarRecursosHumanos` y `verificarLecturaEmpleados` aceptan `consulta_rrhh`: lista, ficha, catálogos, documentos y expediente;
+  - el nuevo `verificarConsultaRRHH` (RRHH, financiera o `consulta_rrhh`) cubre los GET de novedades (lista, detalle,
+    soportes, export), traspasos (lista, alertas, detalle, soportes), pasivo vacacional y la descarga de empleados;
+  - escrituras, vacaciones, cargos y lo de financiera (export y ajuste del pasivo) no cambian.
+- `routes/contratacionHydra.js`: los documentos de contratación de la ficha usan `isConsultaRecursosHumanos`
+  (`middleware/auth.js`).
+- El pasivo lo ve **en días**, como RRHH: `veValores` sigue siendo solo de financiera.
+
+**Frontend:**
+- `canConsultarRrhh` en `AuthContext`.
+- Opción **"Gestión Humana"** en la barra del portal (`AsistenciaLayout`), con las rutas
+  `/gestion-humana`, `/gestion-humana/novedades`, `/gestion-humana/traspasos` y `/gestion-humana/vacaciones`
+  (`ConsultaRrhhRoute`).
+- `SelectorConsultaRrhh` pasa entre las cuatro vistas.
+- `AgentManagement soloLectura consultaRrhh` es la vista del admin más "Descargar empleados".
+- `NovedadesRRHH soloLectura` y `Traspasos soloLectura` no muestran nuevo, editar ni eliminar.
+- `PasivoVacacional consultaRrhh` muestra el pasivo en días.
+
+**Verificado en local** (backend de prueba en otro puerto y token de su cuenta por cédula):
+- con la marca, los 12 GET de consulta dan 200;
+- POST, PUT, DELETE, la descarga del pasivo, vacaciones, cargos y `/api/users` dan 403;
+- sin la marca, todo da 403;
+- `/auth/me` da `consulta_rrhh = true` para ella y `false` para el Director de Formación.
+
+**Despliegue:** backend y frontend juntos (pull, `pm2 restart`, `npm install && npm run build`). La directora
+tiene que cerrar sesión y volver a entrar para que su token traiga la marca.
