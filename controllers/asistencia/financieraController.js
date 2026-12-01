@@ -34,6 +34,14 @@ async function resumenMensual(req, res) {
     }));
 }
 
+async function resumenMensualExcel(req, res) {
+    const { nombre, buffer } = await financieraService.excelMensual({
+        periodo: req.query.periodo,
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null
+    });
+    enviarExcel(res, nombre, buffer);
+}
+
 async function campanias(req, res) {
     res.json(await financieraService.campanias());
 }
@@ -62,4 +70,4 @@ async function home(req, res) {
     res.json(await homeService.resumen({ periodo: req.query.periodo }));
 }
 
-module.exports = { reporte, reporteExcel, resumenMensual, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };
+module.exports = { reporte, reporteExcel, resumenMensual, resumenMensualExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };

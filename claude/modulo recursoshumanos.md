@@ -3790,3 +3790,26 @@ salarios. En el navegador, las seis pantallas sin errores en consola. `npm run b
 
 **Despliegue:** migración 114, luego backend (`pm2 restart`) y frontend (`npm install && npm run build`). Después, el admin
 crea el usuario con rol Workforce desde `/users` (sin sede).
+
+## 66. Workforce: histórico de asistencia de todos con Excel (2026-12-01)
+
+**Pedido:** que Workforce vea también la asistencia histórica de todos y la descargue en Excel.
+
+- Workforce entra al mismo "Reporte de asistencia" de financiera (comparativo por campaña, detalle con calendario
+  diario y trazabilidad de cada día) desde la opción **Asistencia** de su menú (`/workforce/asistencia` y
+  `/workforce/asistencia/trazabilidad/:empleadoId`). Solo lectura; no lleva pesos (la pantalla nunca los tuvo).
+- `routes/asistencia.js`: `financiera/resumen-mensual`, `financiera/empleados/:id/jornadas` y
+  `financiera/empleados/:id/jornada/:fecha/trazabilidad` pasan a `isFinancieraOWorkforce`. En vivo, Home y la lista
+  `financiera/empleados` siguen siendo solo de financiera.
+- Nuevo `GET /api/asistencia/financiera/resumen-mensual/excel?periodo=AAAA-MM[&campania_id=]`
+  (`financieraService.excelMensual`): hojas **Campañas** (el comparativo), **Empleados** (todos los activos, con ceros
+  si no marcaron; ausencias corregidas con las novedades de RRHH como en la pantalla, §71.1 de asistencia),
+  **Días** (cada jornada: turno asignado, estado, entrada y salida reales en hora de Bogotá, retraso exacto, horas
+  trabajadas y extra, pausas y si se cerró automáticamente; `resumenMensualRepository.jornadasDelRango`) y
+  **Filtros**. Con la campaña abierta, solo esa campaña. Filas en `domain/asistencia/reportesExcel.js` (con test).
+- El botón "Exportar" del encabezado (CSV del comparativo) pasó a **"Descargar Excel"** del servidor, también para
+  financiera. "Exportar empleados" del detalle sigue en CSV.
+
+Verificado en local: 525 tests, 9 comprobaciones con `workforce.prueba` (resumen, detalle, trazabilidad, Excel de
+todas y de una campaña: 389 empleados y 1.828 días en noviembre, sin pesos; en vivo y Home siguen en 403),
+`npm run build` sin errores. Sin migración.

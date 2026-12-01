@@ -6,6 +6,8 @@ const { totalesEquipo, resumenDeJornadas } = require('../../domain/asistencia/re
 const { porEmpleado, novedadesPorFecha, ajustarAgregado } = require('../../domain/asistencia/novedadesAsistencia');
 const { rangoDelMes, fechaLaboral } = require('../../utils/fechaBogota');
 const { NoEncontradoError, ValidacionError } = require('../../errors/AppError');
+const reportesExcel = require('../../domain/asistencia/reportesExcel');
+const XLSX = require('xlsx');
 
 // Asistencia vista por financiera (asistencia.md §32): la trazabilidad de cualquier empleado
 // activo, buscándolo por campaña. Solo lectura; el permiso lo da el rol (isFinanciera).
@@ -222,4 +224,54 @@ function mesAnterior(periodo) {
     return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
 }
 
-module.exports = { campanias, empleados, enVivo, jornadasDe, trazabilidadDe, resumenMensual };
+/**
+ * Excel del histórico de asistencia del mes (financiera y Workforce, recursoshumanos §66): hoja "Campañas" (el
+ * comparativo de la pantalla), "Empleados" (todos los activos, con ceros si no marcaron; ausencias ya corregidas
+ * con las novedades de RRHH) y "Días" (cada jornada del mes con turno, entrada, salida, retraso y pausas).
+ * Solo tiempos: no lleva salario ni pesos.
+ */
+async function excelMensual({ periodo, campaniaId = null }) {
+    const resumen = await resumenMensual({ periodo, campaniaId: null });
+    const { desde, hasta } = resumen;
+    const hoy = fechaLaboral(new Date());
+    const [roster, aggMes, jornadas] = await Promise.all([
+        empleadoRepo.findActivosPorCampania(campaniaId),
+        resumenMensualRepo.agregadosPorEmpleado({ campaniaId, desde, hasta }),
+        resumenMensualRepo.jornadasDelRango({ campaniaId, desde, hasta })
+    ]);
+    const { agregados } = await conNovedades(aggMes, desde, hasta, hoy);
+    const aggPorEmp = new Map(agregados.map((a) => [a.users_company_id, a]));
+    const empleadosMes = roster.map((r) => ({
+        ...(aggPorEmp.get(r.users_company_id) || resumenCero()),
+        documento: r.cedula, nombre: r.nombre, campania: r.campania, centro_costo: r.centro_costo, cargo: r.cargo
+    })).sort((a, b) => String(a.campania || '').localeCompare(String(b.campania || '')) || String(a.nombre).localeCompare(String(b.nombre)));
+    const porCampania = campaniaId != null
+        ? resumen.por_campania.filter((c) => String(c.idcampania) === String(campaniaId))
+        : resumen.por_campania;
+
+    const libro = XLSX.utils.book_new();
+    const hoja = (filas, header, nombre, anchos = {}) => {
+        const ws = XLSX.utils.json_to_sheet(filas, { header });
+        ws['!cols'] = header.map((h) => ({ wch: anchos[h] || Math.max(10, Math.min(h.length + 2, 24)) }));
+        if (filas.length) ws['!autofilter'] = { ref: ws['!ref'] };
+        XLSX.utils.book_append_sheet(libro, ws, nombre);
+    };
+    hoja(reportesExcel.filasAsistenciaCampanias(porCampania), reportesExcel.ENCABEZADOS_ASISTENCIA_CAMPANIAS, 'Campañas', { 'Campaña': 30 });
+    hoja(reportesExcel.filasAsistenciaEmpleados(empleadosMes), reportesExcel.ENCABEZADOS_ASISTENCIA_EMPLEADOS, 'Empleados', { Nombre: 36, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26 });
+    hoja(reportesExcel.filasAsistenciaDias(jornadas), reportesExcel.ENCABEZADOS_ASISTENCIA_DIAS, 'Días', { Nombre: 36, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26, 'Entrada real': 17, 'Salida real': 17, Turno: 14 });
+    const nombreCampania = campaniaId != null ? (porCampania[0]?.campania || roster[0]?.campania || String(campaniaId)) : null;
+    const filtros = XLSX.utils.aoa_to_sheet([
+        ['Periodo', periodo], ['Desde', desde], ['Hasta', hasta], ['Campaña', nombreCampania || 'Todas'],
+        ['Empleados', empleadosMes.length], ['Jornadas', jornadas.length],
+        ['Nota', 'Ausencias corregidas con las novedades de RRHH (días con novedad). Solo tiempos, sin salario ni pesos.']
+    ]);
+    filtros['!cols'] = [{ wch: 14 }, { wch: 90 }];
+    XLSX.utils.book_append_sheet(libro, filtros, 'Filtros');
+    const sufijo = nombreCampania ? `_${String(nombreCampania).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()}` : '';
+    return {
+        nombre: `asistencia${sufijo}_${periodo}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
+module.exports = { campanias, empleados, enVivo, jornadasDe, trazabilidadDe, resumenMensual, excelMensual };

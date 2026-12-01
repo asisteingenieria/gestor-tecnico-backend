@@ -115,3 +115,18 @@ test('personal laboral: búsqueda sin tildes y filtro de campaña como en la pan
     assert.equal(workforce.filtrarLaborales(lista, { campanias: ['Sin campaña'] })[0].nombre, 'Pedro Ruiz');
     assert.deepEqual(workforce.filtrosPantalla({ q: ' ana ', campanias: 'Claro Hogar|Sin campaña' }), { q: 'ana', campanias: ['Claro Hogar', 'Sin campaña'] });
 });
+
+test('histórico de asistencia en Excel: empleados y días en horas, sin pesos', () => {
+    const { filasAsistenciaEmpleados, filasAsistenciaDias, ENCABEZADOS_ASISTENCIA_EMPLEADOS, ENCABEZADOS_ASISTENCIA_DIAS } = require('../../domain/asistencia/reportesExcel');
+    const [e] = filasAsistenciaEmpleados([{ documento: '1', nombre: 'Marta', campania: 'Claro', dias_trabajados: 4, dias_puntuales: 3, dias_tarde: 1, segundos_tarde: 150, minutos_trabajados: 1890, ausencias: 1, dias_novedad: 2 }]);
+    assert.equal(e['Puntualidad %'], 75);
+    assert.equal(e['Horas trabajadas'], 31.5);
+    assert.equal(e['Retraso total (min)'], 2.5);
+    const [d] = filasAsistenciaDias([{ fecha: '2026-11-03', documento: '1', nombre: 'Marta', estado: 'finalizada', hora_entrada: '08:00:00', hora_salida: '17:00:00', es_descanso: 0, hora_entrada_real: new Date('2026-11-03T13:02:30Z'), segundos_tarde: 150, minutos_trabajados: 480, cerrada_automaticamente: 0 }]);
+    assert.equal(d.Fecha, '03/11/2026');
+    assert.equal(d.Turno, '08:00 - 17:00');
+    assert.equal(d['Entrada real'], '03/11/2026 08:02');
+    assert.equal(d.Estado, 'Finalizada');
+    assert.equal(filasAsistenciaDias([{ fecha: '2026-11-04', estado: 'ausente' }])[0].Turno, 'Sin horario');
+    for (const h of [...ENCABEZADOS_ASISTENCIA_EMPLEADOS, ...ENCABEZADOS_ASISTENCIA_DIAS]) assert.ok(!/\$|salario|valor/i.test(h), h);
+});
