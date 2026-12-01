@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken, isRecursosHumanos, isRecursosHumanosOSst, isSst } = require('../middleware/auth');
+const { verifyToken, isRecursosHumanos, isConsultaRecursosHumanos, isRecursosHumanosOSst, isSst } = require('../middleware/auth');
 const validar = require('../middleware/validar');
 const validarCuerpo = require('../middleware/validarCuerpo');
 const asyncHandler = require('../middleware/asyncHandler');
@@ -37,8 +37,8 @@ router.get('/catalogos', isRecursosHumanosOSst, asyncHandler(rrhhController.opci
 // Documentos que envía Hydra (migración 087, §15): firmados y antecedentes. La lista del
 // candidato viaja en GET /candidatos/:id; la ficha del empleado los pide aparte.
 router.get('/candidatos/:id/documentos/:documentoId/archivo', isRecursosHumanosOSst, validar(documentoCandidatoParamsSchema), asyncHandler(rrhhController.archivoDocumentoCandidato));
-router.get('/empleados/:usersCompanyId/documentos', isRecursosHumanos, validar(documentosEmpleadoParamsSchema), asyncHandler(rrhhController.documentosEmpleado));
-router.get('/empleados/:usersCompanyId/documentos/:documentoId/archivo', isRecursosHumanos, validar(documentoEmpleadoParamsSchema), asyncHandler(rrhhController.archivoDocumentoEmpleado));
+router.get('/empleados/:usersCompanyId/documentos', isConsultaRecursosHumanos, validar(documentosEmpleadoParamsSchema), asyncHandler(rrhhController.documentosEmpleado));
+router.get('/empleados/:usersCompanyId/documentos/:documentoId/archivo', isConsultaRecursosHumanos, validar(documentoEmpleadoParamsSchema), asyncHandler(rrhhController.archivoDocumentoEmpleado));
 
 // Exámenes médicos: solo SST (y financiera/admin como administradores)
 router.post('/candidatos/:id/examenes', isSst, validar(examenSchema), asyncHandler(rrhhController.marcarExamen));

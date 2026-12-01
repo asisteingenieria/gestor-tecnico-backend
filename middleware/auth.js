@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { esRutaDeConsultaRrhh } = require('../utils/consultaRrhh');
 
 // Middleware para verificar el token JWT
 const RUTAS_PERMITIDAS_SIN_CAMBIO = ['/api/auth/me', '/api/auth/change-password'];
@@ -22,7 +23,9 @@ const verifyToken = (req, res, next) => {
         }
         // Sesión de cuenta_empleado (asistencia.md §24): su id no es un users.id y puede
         // coincidir con el de otro usuario, así que nunca llega a otro módulo.
-        if (req.user.tipo_cuenta === 'empleado' && !RUTAS_CUENTA_EMPLEADO.some((prefijo) => ruta.startsWith(prefijo))) {
+        // La Directora de Gestión Humana (consulta_rrhh, recursoshumanos §64) además lee el módulo de empleados.
+        if (req.user.tipo_cuenta === 'empleado' && !RUTAS_CUENTA_EMPLEADO.some((prefijo) => ruta.startsWith(prefijo))
+            && !(req.user.consulta_rrhh && esRutaDeConsultaRrhh(req.method, ruta))) {
             return res.status(403).json({ msg: 'No tienes permisos para realizar esta acción' });
         }
         next();
@@ -151,6 +154,12 @@ const isFinanciera = verifyRole(['financiera', 'admin']);
 // SST (migración 089): recibe los candidatos de Hydra y lleva el control de exámenes
 // médicos antes del registro (conexionhydra.md §16). Ve Contratación Hydra junto con RRHH,
 // pero solo SST marca los exámenes (financiera y admin, como administradores, también).
+// Documentos de contratación de la ficha (lectura): RRHH, financiera, admin y la consulta de RRHH por cargo (§64).
+const isConsultaRecursosHumanos = (req, res, next) => {
+    if (!req.user) return res.status(401).json({ msg: 'No autenticado' });
+    if (['recursosHumanos', 'financiera', 'admin'].includes(req.user.role) || req.user.consulta_rrhh) return next();
+    return res.status(403).json({ msg: 'No tienes permisos para realizar esta acción' });
+};
 const isRecursosHumanosOSst = verifyRole(['recursosHumanos', 'financiera', 'admin', 'sst']);
 const isSst = verifyRole(['sst', 'financiera', 'admin']);
 
@@ -190,6 +199,7 @@ module.exports = {
     isFinanciera,
     // Middleware para contratación desde Hydra
     isRecursosHumanos,
+    isConsultaRecursosHumanos,
     isRecursosHumanosOSst,
     isSst
 };

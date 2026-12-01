@@ -2,6 +2,7 @@ const User = require('../models/User');
 const CuentaEmpleado = require('../models/CuentaEmpleado');
 const jwt = require('jsonwebtoken');
 const { esJefeDeEquipo, puedeVerEquipo, cargoDe } = require('../services/asistencia/equipoService');
+const { esCargoConsultaRrhh } = require('../utils/consultaRrhh');
 
 // Arma y firma el JWT de la sesión. `debe_cambiar_password` viaja en el token para que
 // middleware/auth.js bloquee el resto de la API hasta que se cambie (asistencia.md §19).
@@ -39,6 +40,9 @@ function firmarSesion(user, esJefeEquipo, cargo = null, conPersonalACargo = fals
             // Permiso de solo lectura del módulo de empleados de RRHH (migración 095). Viaja en el
             // token para que los middlewares de lectura de usersCompany lo dejen pasar sin volver a BD.
             ver_empleados_rrhh: Boolean(user.ver_empleados_rrhh),
+            // Consulta de RRHH por cargo (Director de Gestión Humana, recursoshumanos §64): solo lectura de
+            // empleados, novedades, traspasos y pasivo vacacional, también con la cuenta por cédula.
+            consulta_rrhh: esCargoConsultaRrhh(cargo),
             debe_cambiar_password: Boolean(user.debe_cambiar_password)
         }
     };
@@ -54,6 +58,7 @@ function firmarSesion(user, esJefeEquipo, cargo = null, conPersonalACargo = fals
             departamento: user.departamento,
             debeCambiarPassword: Boolean(user.debe_cambiar_password),
             verEmpleadosRrhh: Boolean(user.ver_empleados_rrhh),
+            consultaRrhh: esCargoConsultaRrhh(cargo),
             esJefeEquipo: Boolean(esJefeEquipo),
             cargo,
             ...(user.tipo_cuenta ? { tipoCuenta: user.tipo_cuenta } : {})
@@ -144,7 +149,8 @@ exports.getMe = async (req, res) => {
         if (!user) {
             return res.status(404).json({ msg: 'Usuario no encontrado' });
         }
-        res.json({ ...user, es_jefe_equipo: await esJefeDeEquipo(user.users_company_id), cargo: await cargoDe(user.users_company_id) });
+        const cargo = await cargoDe(user.users_company_id);
+        res.json({ ...user, es_jefe_equipo: await esJefeDeEquipo(user.users_company_id), cargo, consulta_rrhh: esCargoConsultaRrhh(cargo) });
     } catch (err) {
         console.error(err.message);
         res.status(500).send('Error del servidor');
