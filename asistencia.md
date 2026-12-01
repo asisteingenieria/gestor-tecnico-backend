@@ -4825,3 +4825,22 @@ no cambia. Quien no es formador pero lo tiene como jefe inmediato (Julissa) sigu
 local poniéndole a un formador otro gestor y otro jefe de área: siguió con Giovanny. 511 tests.
 
 **Despliegue:** backend (sin frontend) y la 113, en cualquier orden.
+
+## 97. Corregir la entrada cuando el molinete cambió la hora después de leerla (2026-12-01)
+
+**Caso:** David López (TECNOLOGIA, jornada 7034 de producción). El molinete registró su primera marcación del
+1-dic a las **8:20:36** (lector `10.255.255.253-2-Salida`; cuenta como entrada por ser la primera, §54). Después la
+corrigieron en ZKBio a las **7:25:20** con aprobación del jefe de Tecnología: cambiaron `event_time`, `create_time`
+y `unique_key` de la misma fila (los milisegundos de `create_time`, .938, coinciden). El Gestor ya la había leído y
+no la vuelve a leer —su cursor va por `create_time` y la fila corregida quedó antes del cursor—, así que la jornada
+sigue arrancando a las 8:20.
+
+**Arreglo:** `node scripts/corregirEntradaJornada.js --jornada=ID --hora=HH:MM:SS --nota="..." [--aplicar]`. Sin
+`--aplicar` simula y muestra antes/después. No edita la entrada vieja (`jornada_evento` es append-only): agrega
+una `entrada` con origen `director`, la hora corregida (Bogotá, mismo día laboral) y la nota, y recalcula los
+totales de esa jornada en la misma transacción. El cálculo toma la entrada más temprana, así que la llegada tarde y
+el tiempo trabajado quedan con la hora corregida; la trazabilidad muestra las dos y la sección del molinete sigue
+mostrando lo que se leyó (8:20). Solo adelanta la entrada: si la hora nueva no es anterior, se niega; correrlo dos veces no duplica (si ya
+hay entrada a esa hora, no hace nada). Probado en local: simulación, aplicación, segunda corrida sin efecto y
+limpieza de la prueba. Se eligió sobre reescribir la marcación y el evento por SQL porque deja la corrección a
+la vista con su nota.
