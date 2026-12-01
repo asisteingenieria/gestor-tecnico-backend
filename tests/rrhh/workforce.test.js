@@ -148,3 +148,23 @@ test('horarios de Workforce: turno, rango y solo de hoy en adelante', () => {
     assert.equal(r.valoresTurno({ horaEntrada: '08:00', horaSalida: '17:00', minutosAlmuerzo: 60 }).horaSalida, '17:00:00');
     assert.match(r.errorRangoConsulta('2026-12-01', '2027-01-15'), /máximo/);
 });
+
+test('Excel de horarios: una fila por persona y día, con los días sin horario y la traza', () => {
+    const { filasHorarios, ENCABEZADOS_HORARIOS } = require('../../domain/asistencia/reportesExcel');
+    const empleados = [{ users_company_id: 7, numero_identificacion: '1', nombre_propio: 'Marta', campania: 'Claro', centro_costo: 'CBAH' }];
+    const filas = filasHorarios(empleados, ['2026-12-07', '2026-12-08', '2026-12-09'], [
+        { users_company_id: 7, fecha: '2026-12-07', hora_entrada: '08:00:00', hora_salida: '17:00:00', minutos_almuerzo: 60, es_descanso: 0, modalidad: 'virtual',
+            asignado_por: 'Workforce Prueba', asignado_en: new Date('2026-12-01T17:01:00Z'), modificado_por: 'Ana', modificado_en: new Date('2026-12-01T18:30:00Z') },
+        { users_company_id: 7, fecha: new Date('2026-12-08T00:00:00Z'), hora_entrada: '00:00:00', hora_salida: '00:00:00', es_descanso: 1, es_libre: 1 }
+    ]);
+    assert.equal(filas.length, 3);
+    assert.deepEqual(Object.keys(filas[0]), ENCABEZADOS_HORARIOS);
+    assert.equal(filas[0]['Día'], 'Lunes');
+    assert.equal(filas[0].Turno, '08:00 - 17:00');
+    assert.equal(filas[0].Modalidad, 'Virtual');
+    assert.equal(filas[0]['Asignado el'], '01/12/2026 12:01');
+    assert.equal(filas[0]['Editado el'], '01/12/2026 13:30');
+    assert.equal(filas[1].Turno, 'Libre');
+    assert.equal(filas[1]['Asignado por'], 'Sin registro');
+    assert.equal(filas[2].Turno, 'Sin horario');
+});

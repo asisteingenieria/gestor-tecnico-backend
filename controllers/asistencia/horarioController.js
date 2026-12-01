@@ -1,5 +1,6 @@
 const horarioService = require('../../services/asistencia/horarioService');
 const { autorDe } = require('./autor');
+const { enviarExcel } = require('./excel');
 
 function datosPlantillaDe(req) {
     return {
@@ -145,6 +146,13 @@ async function horariosWorkforce(req, res) {
     }));
 }
 
+async function excelHorariosWorkforce(req, res) {
+    const { nombre, buffer } = await horarioService.excelHorariosWorkforce({
+        campaniaId: req.query.campania_id, centroCostoId: req.query.centro_costo_id, desde: req.query.desde, hasta: req.query.hasta
+    });
+    enviarExcel(res, nombre, buffer);
+}
+
 async function centrosWorkforce(req, res) {
     res.json(await horarioService.centrosWorkforce({ campaniaId: req.query.campania_id }));
 }
@@ -194,6 +202,7 @@ async function aplicarMallaWorkforce(req, res) {
 
 module.exports = {
     horariosWorkforce,
+    excelHorariosWorkforce,
     centrosWorkforce,
     asignarWorkforce,
     actualizarWorkforce,

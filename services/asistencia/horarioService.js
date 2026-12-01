@@ -21,6 +21,7 @@ const { fechaLaboral, sumarDias } = require('../../utils/fechaBogota');
 const { alcanceDeConsulta } = require('../../domain/asistencia/vistaTodasCampanias');
 const reglasWorkforce = require('../../domain/asistencia/horarioWorkforce');
 const XLSX = require('xlsx');
+const reportesExcel = require('../../domain/asistencia/reportesExcel');
 const { NoAutorizadoError, NoEncontradoError, ReglaAsistenciaError, ValidacionError } = require('../../errors/AppError');
 
 function requireUsersCompanyId(usersCompanyId) {
@@ -611,6 +612,45 @@ async function horariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
     return { desde, hasta, hoy: fechaLaboral(new Date()), empleados, horarios };
 }
 
+/**
+ * Excel de los horarios del filtro (recursoshumanos §68): una fila por empleado y día del rango, con los días sin
+ * horario, quién asignó y editó cada día y cuándo. Sin campaña = todas. Máximo 31 días, como la vista.
+ */
+async function excelHorariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
+    assertRegla(reglasWorkforce.errorRangoConsulta(desde, hasta), ValidacionError);
+    const empleados = await equipoRepo.listaEmpleadosVigentes({ campaniaId: idOpcional(campaniaId), centroCostoId: idOpcional(centroCostoId) });
+    if (empleados.length === 0) throw new ReglaAsistenciaError('No hay empleados vigentes con ese filtro');
+    const horarios = await horarioAsignadoRepo.findConTrazaPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
+    const fechas = [];
+    for (let f = desde; f <= hasta; f = sumarDias(f, 1)) fechas.push(f);
+    empleados.sort((a, b) => String(a.campania || '').localeCompare(String(b.campania || ''))
+        || String(a.centro_costo || '').localeCompare(String(b.centro_costo || ''))
+        || String(a.nombre_propio || '').localeCompare(String(b.nombre_propio || '')));
+
+    const header = reportesExcel.ENCABEZADOS_HORARIOS;
+    const filas = reportesExcel.filasHorarios(empleados, fechas, horarios);
+    const ws = XLSX.utils.json_to_sheet(filas, { header });
+    const anchos = { Nombre: 34, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26, Nota: 30, 'Asignado por': 26, 'Editado por': 26, 'Asignado el': 17, 'Editado el': 17, Turno: 14 };
+    ws['!cols'] = header.map((h) => ({ wch: anchos[h] || Math.max(9, h.length + 2) }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, ws, 'Horarios');
+    const campania = campaniaId ? (empleados[0]?.campania || String(campaniaId)) : null;
+    const centro = centroCostoId ? (empleados[0]?.centro_costo || String(centroCostoId)) : null;
+    const resumen = XLSX.utils.aoa_to_sheet([
+        ['Desde', desde], ['Hasta', hasta], ['Campaña', campania || 'Todas'], ['Centro de costo', centro || 'Todos'],
+        ['Empleados', empleados.length], ['Días con horario', horarios.length], ['Días sin horario', filas.length - horarios.length],
+        ['Nota', 'Asignado por/el: el último que asignó el día. Los horarios cargados antes del 2026-12-01 no tienen la hora.']
+    ]);
+    resumen['!cols'] = [{ wch: 18 }, { wch: 90 }];
+    XLSX.utils.book_append_sheet(libro, resumen, 'Filtros');
+    const sufijo = campania ? `_${String(campania).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()}` : '';
+    return {
+        nombre: `horarios${sufijo}_${desde}_a_${hasta}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
 /** Centros de costo con empleados vigentes de una campaña (o de todas), para el filtro. */
 async function centrosWorkforce({ campaniaId }) {
     const empleados = await equipoRepo.listaEmpleadosVigentes({ campaniaId: idOpcional(campaniaId) });
@@ -696,6 +736,7 @@ async function aplicarMallaWorkforce({ buffer, creadoPor }) {
 
 module.exports = {
     horariosWorkforce,
+    excelHorariosWorkforce,
     centrosWorkforce,
     asignarWorkforce,
     actualizarWorkforce,

@@ -137,6 +137,7 @@ router.post('/horarios/malla/aplicar', canDirigirEquipo, subirMalla, asyncHandle
 // Horarios de Workforce (recursoshumanos §67): por campaña y centro de costo, con quién y cuándo los asignó;
 // asigna a mano o con la malla en Excel y edita, de hoy en adelante. Únicas escrituras de Workforce (verifyToken).
 router.get('/workforce/horarios', isWorkforce, validar(horariosWorkforceQuerySchema), asyncHandler(horarioController.horariosWorkforce));
+router.get('/workforce/horarios/excel', isWorkforce, validar(horariosWorkforceQuerySchema), asyncHandler(horarioController.excelHorariosWorkforce));
 router.get('/workforce/horarios/centros', isWorkforce, validar(centrosWorkforceQuerySchema), asyncHandler(horarioController.centrosWorkforce));
 router.get('/workforce/horarios/malla/plantilla', isWorkforce, validar(plantillaMallaWorkforceQuerySchema), asyncHandler(horarioController.plantillaMallaWorkforce));
 router.post('/workforce/horarios/malla/previsualizar', isWorkforce, subirMalla, asyncHandler(horarioController.previsualizarMallaWorkforce));
