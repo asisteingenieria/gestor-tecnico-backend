@@ -4872,3 +4872,4 @@ coordinador, su equipo queda sin supervisor, y otro coordinador de la campaña p
   nuevo: consulta a un compañero de campaña pero no le asigna horario); en el navegador, el jefe de prueba
   (Coordinador, WORKFORCE) ve "Mi equipo" (5) y "Workforce" (16), la trazabilidad de alguien que no es suyo y el
   histórico de la campaña, sin errores de consola; campaña ajena y "todas" → 403.
+- Commits: back `530956b`, front `ec28e1f` en `sebas-branch`, pendiente merge.
