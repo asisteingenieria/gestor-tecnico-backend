@@ -1,5 +1,5 @@
-// Filas de los Excel de consulta de financiera y Workforce (claude/modulo recursoshumanos.md §65): reporte de
-// horas extras del mes y novedades de asistencia (cambios de turno, intercambios y libres, §86). Puro: recibe
+// Filas de los Excel de consulta de financiera y Workforce (claude/modulo recursoshumanos.md §65-§66): reporte de
+// horas extras del mes, novedades de asistencia (cambios de turno, intercambios y libres, §86) e histórico de asistencia. Puro: recibe
 // lo que ya calcularon los servicios y devuelve objetos { encabezado: valor }; el libro lo escribe el servicio.
 const { instanteATextoBogota } = require('../../utils/fechaBogota');
 const { CLASES } = require('./reporteHorasExtra');
@@ -107,4 +107,104 @@ function filasCambiosTurno(solicitudes) {
     return filas;
 }
 
-module.exports = { ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora };
+// ---- Histórico de asistencia del mes (financiera y Workforce, recursoshumanos §66) ----
+
+/** Minutos → horas con dos decimales (número, para sumar en Excel). */
+const horas = (min) => Math.round((Number(min) || 0) / 60 * 100) / 100;
+/** Segundos → minutos con dos decimales. */
+const minutosDeSegundos = (seg) => Math.round((Number(seg) || 0) / 60 * 100) / 100;
+const pct = (v) => (v === null || v === undefined ? '' : Number(v));
+
+const ESTADO_JORNADA = { pendiente: 'Pendiente', en_curso: 'En curso', en_pausa: 'En pausa', finalizada: 'Finalizada', ausente: 'Ausente' };
+
+const ENCABEZADOS_ASISTENCIA_CAMPANIAS = [
+    'Campaña', 'Empleados', 'Días trabajados', 'Ausencias', 'Días con novedad', 'Días tarde', 'Puntualidad %',
+    'Horas trabajadas', 'Horas extra'
+];
+
+/** `por_campania` de financieraService.resumenMensual → hoja "Campañas". */
+function filasAsistenciaCampanias(porCampania) {
+    return porCampania.map((c) => ({
+        'Campaña': texto(c.campania) || 'Sin campaña',
+        Empleados: num(c.totales.empleados),
+        'Días trabajados': num(c.totales.dias_trabajados),
+        Ausencias: num(c.totales.ausencias),
+        'Días con novedad': num(c.totales.dias_novedad || 0),
+        'Días tarde': num(c.totales.dias_tarde),
+        'Puntualidad %': pct(c.totales.porcentaje_puntualidad),
+        'Horas trabajadas': horas(c.totales.minutos_trabajados),
+        'Horas extra': horas(c.totales.minutos_extra)
+    }));
+}
+
+const ENCABEZADOS_ASISTENCIA_EMPLEADOS = [
+    'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo', 'Días trabajados', 'Días puntuales', 'Días tarde', 'Retraso total (min)',
+    'Ausencias', 'Días con novedad', 'Puntualidad %', 'Horas trabajadas', 'Horas extra', 'Baño (h)', 'Break (h)',
+    'Almuerzo (h)', 'Capacitación (h)', 'Salida anticipada (h)'
+];
+
+/** Agregados del mes por empleado (ya corregidos con las novedades) → hoja "Empleados". */
+function filasAsistenciaEmpleados(agregados) {
+    return agregados.map((e) => {
+        const trabajados = Number(e.dias_trabajados) || 0;
+        return {
+            Documento: texto(e.documento),
+            Nombre: texto(e.nombre),
+            'Campaña': texto(e.campania) || 'Sin campaña',
+            'Centro de costo': texto(e.centro_costo),
+            Cargo: texto(e.cargo),
+            'Días trabajados': trabajados,
+            'Días puntuales': num(e.dias_puntuales),
+            'Días tarde': num(e.dias_tarde),
+            'Retraso total (min)': minutosDeSegundos(e.segundos_tarde),
+            Ausencias: num(e.ausencias),
+            'Días con novedad': num(e.dias_novedad || 0),
+            'Puntualidad %': trabajados > 0 ? Math.round(((Number(e.dias_puntuales) || 0) / trabajados) * 100) : '',
+            'Horas trabajadas': horas(e.minutos_trabajados),
+            'Horas extra': horas(e.minutos_extra),
+            'Baño (h)': horas(e.minutos_bano),
+            'Break (h)': horas(e.minutos_break),
+            'Almuerzo (h)': horas(e.minutos_almuerzo),
+            'Capacitación (h)': horas(e.minutos_capacitacion),
+            'Salida anticipada (h)': horas(e.minutos_salida_anticipada)
+        };
+    });
+}
+
+const ENCABEZADOS_ASISTENCIA_DIAS = [
+    'Fecha', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo', 'Turno', 'Estado', 'Entrada real', 'Salida real',
+    'Retraso (min)', 'Horas trabajadas', 'Horas extra', 'Baño (min)', 'Break (min)', 'Almuerzo (min)', 'Capacitación (min)',
+    'Salida anticipada (min)', 'Cierre automático'
+];
+
+/** Jornadas del rango (resumenMensualRepository.jornadasDelRango) → hoja "Días", una fila por empleado y día. */
+function filasAsistenciaDias(jornadas) {
+    return jornadas.map((j) => ({
+        Fecha: fechaDia(j.fecha),
+        Documento: texto(j.documento),
+        Nombre: texto(j.nombre),
+        'Campaña': texto(j.campania) || 'Sin campaña',
+        'Centro de costo': texto(j.centro_costo),
+        Cargo: texto(j.cargo),
+        Turno: j.hora_entrada || Number(j.es_descanso) ? turno(j) : 'Sin horario',
+        Estado: ESTADO_JORNADA[j.estado] || texto(j.estado),
+        'Entrada real': fechaHora(j.hora_entrada_real),
+        'Salida real': fechaHora(j.hora_salida_real),
+        'Retraso (min)': minutosDeSegundos(j.segundos_tarde),
+        'Horas trabajadas': horas(j.minutos_trabajados),
+        'Horas extra': horas(j.minutos_extra),
+        'Baño (min)': num(j.minutos_pausa_bano) || 0,
+        'Break (min)': num(j.minutos_break) || 0,
+        'Almuerzo (min)': num(j.minutos_pausa_almuerzo) || 0,
+        'Capacitación (min)': num(j.minutos_capacitacion) || 0,
+        'Salida anticipada (min)': num(j.minutos_salida_anticipada) || 0,
+        'Cierre automático': Number(j.cerrada_automaticamente) ? 'SI' : 'NO'
+    }));
+}
+
+module.exports = {
+    ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
+    ENCABEZADOS_ASISTENCIA_CAMPANIAS, filasAsistenciaCampanias,
+    ENCABEZADOS_ASISTENCIA_EMPLEADOS, filasAsistenciaEmpleados,
+    ENCABEZADOS_ASISTENCIA_DIAS, filasAsistenciaDias
+};

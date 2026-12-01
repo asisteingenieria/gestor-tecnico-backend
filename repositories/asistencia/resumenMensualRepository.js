@@ -140,4 +140,42 @@ async function estadosDia({ usersCompanyIds, desde, hasta }, conn = db) {
     return filas;
 }
 
-module.exports = { agregadosPorEmpleado, jornadasDiaPorCampania, novedadesDeActivos, estadosDia };
+/**
+ * Cada jornada del rango de los empleados con contrato activo, con su campaña, centro de costo, cargo y el horario
+ * que tenían asignado. Para el Excel del histórico de asistencia (financiera y Workforce, recursoshumanos §66).
+ * `campaniaId` opcional (null = todas).
+ */
+async function jornadasDelRango({ campaniaId = null, desde, hasta }, conn = db) {
+    const condiciones = ['j.fecha BETWEEN ? AND ?'];
+    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
+    if (campaniaId != null) {
+        condiciones.push('c.campania_idcampania = ?');
+        parametros.push(campaniaId);
+    }
+    const [filas] = await conn.query(
+        `SELECT DATE_FORMAT(j.fecha, '%Y-%m-%d') AS fecha,
+                uc.numero_identificacion AS documento,
+                ${NOMBRE} AS nombre,
+                cam.nombre AS campania,
+                cc.nombre AS centro_costo,
+                car.nombre AS cargo,
+                j.estado, j.hora_entrada_real, j.hora_salida_real,
+                ha.hora_entrada, ha.hora_salida, ha.es_descanso,
+                j.minutos_tarde, j.segundos_tarde, j.minutos_trabajados, j.minutos_extra,
+                j.minutos_pausa_bano, j.minutos_break, j.minutos_pausa_almuerzo, j.minutos_capacitacion,
+                j.minutos_salida_anticipada, j.cerrada_automaticamente
+         FROM jornada j
+         JOIN users_company uc ON uc.id = j.users_company_id
+         JOIN contrato c ON ${CONTRATO_ACTIVO}
+         LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
+         LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
+         LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
+         LEFT JOIN horario_asignado ha ON ha.idhorario_asignado = j.horario_asignado_id
+         WHERE ${condiciones.join(' AND ')}
+         ORDER BY cam.nombre, nombre, j.fecha`,
+        parametros
+    );
+    return filas;
+}
+
+module.exports = { agregadosPorEmpleado, jornadasDiaPorCampania, novedadesDeActivos, estadosDia, jornadasDelRango };
