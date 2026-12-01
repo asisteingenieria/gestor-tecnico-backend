@@ -45,6 +45,30 @@ async function findCampaniasConEmpleados(conn = db) {
     return filas.map((f) => ({ ...f, empleados: Number(f.empleados) }));
 }
 
+/**
+ * Campaña del coordinador (§98): SOLO la de su propio contrato activo, con sus empleados activos. Lo que consulta
+ * además de su equipo. No suma las campañas de su gente: un coordinador de BACK con dos personas en OBAMACARE no
+ * ve todo OBAMACARE (a esas dos las sigue viendo en "Mi equipo").
+ */
+async function findCampaniasDeCoordinador(usersCompanyId, conn = db) {
+    const [filas] = await conn.query(
+        `SELECT cam.idcampania, cam.nombre, COUNT(DISTINCT c.users_company_id) AS empleados
+         FROM contrato c
+         JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+         JOIN campania cam ON cam.idcampania = c.campania_idcampania
+         WHERE ec.nombre IN (?, ?)
+           AND cam.idcampania IN (
+               SELECT p.campania_idcampania
+               FROM contrato p
+               JOIN estado_contrato ep ON ep.idestado_contrato = p.estado_contrato_idestado_contrato
+               WHERE ep.nombre IN (?, ?) AND p.users_company_id = ?)
+         GROUP BY cam.idcampania
+         ORDER BY cam.nombre`,
+        [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, usersCompanyId]
+    );
+    return filas.map((f) => ({ ...f, empleados: Number(f.empleados) }));
+}
+
 /** Empleados activos de una campaña (o de todas, con campaniaId null), con su jefe de área. */
 async function findActivosPorCampania(campaniaId, conn = db) {
     const condiciones = ['ec.nombre IN (?, ?)', CONTRATO_ACTIVO];
@@ -118,4 +142,4 @@ async function findNumerosRetirados(numeros, conn = db) {
     return filas.map((f) => f.numero);
 }
 
-module.exports = { findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findActivosPorCampania, findActivo };
+module.exports = { findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findCampaniasDeCoordinador, findActivosPorCampania, findActivo };

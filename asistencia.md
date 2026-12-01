@@ -4844,3 +4844,31 @@ mostrando lo que se leyó (8:20). Solo adelanta la entrada: si la hora nueva no 
 hay entrada a esa hora, no hace nada). Probado en local: simulación, aplicación, segunda corrida sin efecto y
 limpieza de la prueba. Se eligió sobre reescribir la marcación y el evento por SQL porque deja la corrección a
 la vista con su nota.
+
+## 98. El coordinador consulta el resto del personal de su campaña (2026-12-01)
+
+**Pedido:** que los coordinadores, además de su equipo, vean al resto del personal de su campaña. Si un día falta un
+coordinador, su equipo queda sin supervisor, y otro coordinador de la campaña puede ver a esa gente.
+
+- **Quién:** el cargo contiene COORDINADOR (sin tildes ni mayúsculas, `vistaTodasCampanias.esCoordinador`, con test)
+  **y** tiene personal a cargo. Un agente o un coordinador sin equipo no cambia.
+- **Qué campaña:** **solo la de su propio contrato activo** (`empleadoRepository.findCampaniasDeCoordinador`). No
+  suma las campañas de su gente: en local un coordinador de BACK (Claro) tiene 2 personas en OBAMACARE y no debe ver
+  todo OBAMACARE, que es otro cliente (a esas dos las ve en "Mi equipo"). No existe "Todas las campañas" para él.
+  Dentro de la campaña, los filtros de centro de costo y cargo de la pantalla dejan ver solo el equipo del
+  coordinador que faltó.
+- **Cómo:** se reutiliza el alcance de §68/§74 (Director de Tecnología). `equipoService.consultaExtraDe` devuelve
+  `{ todas }` (cargos de todas las campañas), `{ campanias }` (coordinador) o `null`; `assertConsultaCampania`
+  protege `GET /equipo?campania_id=`, el histórico mensual y la consulta de horarios; `assertEmpleadoEnArbol` deja
+  ver la trazabilidad y las jornadas de alguien activo de esas campañas. `GET /equipo/permisos` suma
+  `ver_campania`.
+- **Solo consulta:** asignar horarios, horas extra, correcciones, cambios de turno y libres siguen exigiendo
+  `assertEmpleadoACargo` (su equipo). Verificado: una corrección a alguien de su campaña que no es suyo da 403.
+- **Pantalla:** en "Equipo" (Hoy, `MonitorEquipo.jsx`, y Histórico) y en "Horarios", el filtro "Mi equipo / <su
+  campaña>". Entra viendo su equipo; con la campaña, el subtítulo dice "N personas de <campaña> · solo consulta" y
+  el detalle de cada persona abre su trazabilidad. Los avisos en vivo (socket) siguen siendo de su equipo; el
+  resto de la campaña se refresca con la consulta periódica.
+- Sin migración. Verificado en local: 529 tests; e2e 135 OK (el caso "ajeno" ahora es de otra campaña y hay uno
+  nuevo: consulta a un compañero de campaña pero no le asigna horario); en el navegador, el jefe de prueba
+  (Coordinador, WORKFORCE) ve "Mi equipo" (5) y "Workforce" (16), la trazabilidad de alguien que no es suyo y el
+  histórico de la campaña, sin errores de consola; campaña ajena y "todas" → 403.
