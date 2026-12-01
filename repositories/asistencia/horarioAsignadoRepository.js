@@ -45,9 +45,11 @@ const LOTE_INSERCION = 500;
 async function insertarVarios(filas, conn = db) {
     for (let i = 0; i < filas.length; i += LOTE_INSERCION) {
         const lote = filas.slice(i, i + LOTE_INSERCION);
+        // `VALUES ?` no admite NOW(3) por fila: se usa la hora del servidor de BD, leída una vez por lote (§67).
+        const [[{ ahora }]] = await conn.query('SELECT NOW(3) AS ahora');
         await conn.query(
             `INSERT INTO horario_asignado
-                (users_company_id, fecha, horario_plantilla_id, hora_entrada, hora_salida, minutos_almuerzo, hora_almuerzo_inicio, tolerancia_entrada_min, es_descanso, es_libre, modalidad, creado_por_user_id, creado_por_cuenta_id, notas)
+                (users_company_id, fecha, horario_plantilla_id, hora_entrada, hora_salida, minutos_almuerzo, hora_almuerzo_inicio, tolerancia_entrada_min, es_descanso, es_libre, modalidad, creado_por_user_id, creado_por_cuenta_id, notas, asignado_en)
              VALUES ?
              ON DUPLICATE KEY UPDATE
                 horario_plantilla_id = VALUES(horario_plantilla_id),
@@ -61,11 +63,16 @@ async function insertarVarios(filas, conn = db) {
                 modalidad = COALESCE(VALUES(modalidad), modalidad),
                 creado_por_user_id = VALUES(creado_por_user_id),
                 creado_por_cuenta_id = VALUES(creado_por_cuenta_id),
-                notas = VALUES(notas)`,
+                notas = VALUES(notas),
+                asignado_en = NOW(3),
+                modificado_por_user_id = NULL,
+                modificado_por_cuenta_id = NULL,
+                modificado_en = NULL`,
             [lote.map((f) => [
                 f.usersCompanyId, f.fecha, f.horarioPlantillaId ?? null, f.horaEntrada, f.horaSalida,
                 f.minutosAlmuerzo ?? 60, f.horaAlmuerzoInicio ?? null, f.toleranciaEntradaMin ?? 0,
-                f.esDescanso ? 1 : 0, f.esLibre ? 1 : 0, f.modalidad ?? null, f.creadoPor?.userId ?? null, f.creadoPor?.cuentaId ?? null, f.notas ?? null
+                f.esDescanso ? 1 : 0, f.esLibre ? 1 : 0, f.modalidad ?? null, f.creadoPor?.userId ?? null, f.creadoPor?.cuentaId ?? null, f.notas ?? null,
+                ahora
             ])]
         );
     }
@@ -76,8 +83,8 @@ async function insertarVarios(filas, conn = db) {
 async function insertar({ usersCompanyId, fecha, horarioPlantillaId, horaEntrada, horaSalida, minutosAlmuerzo, horaAlmuerzoInicio, toleranciaEntradaMin, esDescanso, esLibre, modalidad, creadoPor, notas }, conn = db) {
     const [resultado] = await conn.query(
         `INSERT INTO horario_asignado
-            (users_company_id, fecha, horario_plantilla_id, hora_entrada, hora_salida, minutos_almuerzo, hora_almuerzo_inicio, tolerancia_entrada_min, es_descanso, es_libre, modalidad, creado_por_user_id, creado_por_cuenta_id, notas)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (users_company_id, fecha, horario_plantilla_id, hora_entrada, hora_salida, minutos_almuerzo, hora_almuerzo_inicio, tolerancia_entrada_min, es_descanso, es_libre, modalidad, creado_por_user_id, creado_por_cuenta_id, notas, asignado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))
          ON DUPLICATE KEY UPDATE
             horario_plantilla_id = VALUES(horario_plantilla_id),
             hora_entrada = VALUES(hora_entrada),
@@ -90,7 +97,11 @@ async function insertar({ usersCompanyId, fecha, horarioPlantillaId, horaEntrada
             modalidad = COALESCE(VALUES(modalidad), modalidad),
             creado_por_user_id = VALUES(creado_por_user_id),
             creado_por_cuenta_id = VALUES(creado_por_cuenta_id),
-            notas = VALUES(notas)`,
+            notas = VALUES(notas),
+            asignado_en = NOW(3),
+            modificado_por_user_id = NULL,
+            modificado_por_cuenta_id = NULL,
+            modificado_en = NULL`,
         [
             usersCompanyId, fecha, horarioPlantillaId ?? null, horaEntrada, horaSalida,
             minutosAlmuerzo ?? 60, horaAlmuerzoInicio ?? null, toleranciaEntradaMin ?? 0,
@@ -100,7 +111,11 @@ async function insertar({ usersCompanyId, fecha, horarioPlantillaId, horaEntrada
     return resultado.insertId || null;
 }
 
-async function actualizar(id, campos, conn = db) {
+/**
+ * Edita un horario ya asignado. Con `autor` ({ userId, cuentaId }, de autorDe) deja la traza de la edición manual
+ * (§67, migración 115): quién y cuándo (NOW(3) del servidor).
+ */
+async function actualizar(id, campos, conn = db, autor = null) {
     const asignables = {
         hora_entrada: campos.horaEntrada,
         hora_salida: campos.horaSalida,
@@ -117,7 +132,10 @@ async function actualizar(id, campos, conn = db) {
     const entradas = Object.entries(asignables).filter(([, valor]) => valor !== undefined);
     if (entradas.length === 0) return false;
 
-    const set = entradas.map(([columna]) => `${columna} = ?`).join(', ');
+    if (autor) {
+        entradas.push(['modificado_por_user_id', autor.userId ?? null], ['modificado_por_cuenta_id', autor.cuentaId ?? null]);
+    }
+    const set = entradas.map(([columna]) => `${columna} = ?`).join(', ') + (autor ? ', modificado_en = NOW(3)' : '');
     const valores = entradas.map(([, valor]) => valor);
     const [resultado] = await conn.query(
         `UPDATE horario_asignado SET ${set} WHERE idhorario_asignado = ?`,
@@ -131,4 +149,33 @@ async function eliminar(id, conn = db) {
     return resultado.affectedRows > 0;
 }
 
-module.exports = { findByEmpleadoYFecha, findRango, findRangoPorEmpleados, findById, insertar, insertarVarios, actualizar, eliminar };
+// Nombre de quien asignó o editó: la cuenta de `users` (full_name) o la ficha de la cuenta por cédula.
+const NOMBRE_AUTOR = (u, ce, uc) => `COALESCE(NULLIF(TRIM(${u}.full_name), ''), ${u}.username,
+    NULLIF(TRIM(CONCAT_WS(' ', ${uc}.primer_nombre, ${uc}.primer_apellido)), ''), ${ce}.usuario)`;
+
+/**
+ * Horarios de varias personas en un rango con su traza (§67): quién lo asignó y cuándo (`asignado_en`, NULL en los
+ * anteriores a la migración 115) y la última edición manual. Para la vista de horarios de Workforce.
+ */
+async function findConTrazaPorEmpleados(empleadoIds, desde, hasta, conn = db) {
+    if (empleadoIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT ha.*, hp.nombre AS plantilla,
+                ${NOMBRE_AUTOR('ua', 'ca', 'uca')} AS asignado_por,
+                ${NOMBRE_AUTOR('um', 'cm', 'ucm')} AS modificado_por
+         FROM horario_asignado ha
+         LEFT JOIN horario_plantilla hp ON hp.idhorario_plantilla = ha.horario_plantilla_id
+         LEFT JOIN users ua ON ua.id = ha.creado_por_user_id
+         LEFT JOIN cuenta_empleado ca ON ca.idcuenta_empleado = ha.creado_por_cuenta_id
+         LEFT JOIN users_company uca ON uca.id = ca.users_company_id
+         LEFT JOIN users um ON um.id = ha.modificado_por_user_id
+         LEFT JOIN cuenta_empleado cm ON cm.idcuenta_empleado = ha.modificado_por_cuenta_id
+         LEFT JOIN users_company ucm ON ucm.id = cm.users_company_id
+         WHERE ha.users_company_id IN (?) AND ha.fecha BETWEEN ? AND ?
+         ORDER BY ha.users_company_id, ha.fecha`,
+        [empleadoIds, desde, hasta]
+    );
+    return filas;
+}
+
+module.exports = { findByEmpleadoYFecha, findRango, findRangoPorEmpleados, findConTrazaPorEmpleados, findById, insertar, insertarVarios, actualizar, eliminar };

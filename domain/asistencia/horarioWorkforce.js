@@ -1,0 +1,66 @@
+// Reglas de los horarios que asigna y edita Workforce (claude/modulo recursoshumanos.md §67). Puro: sin E/S; `hoy`
+// llega como parámetro ('AAAA-MM-DD' en hora de Bogotá).
+//
+// - Workforce asigna a cualquier empleado vigente, por campaña y centro de costo, a mano o con la malla en Excel.
+// - Solo de hoy en adelante: un día que ya pasó tiene su jornada calculada contra el horario de ese día, y
+//   cambiarlo dejaría la llegada tarde y las ausencias desalineadas (las correcciones de días pasados van por el
+//   script de carga retroactiva, asistencia.md §76).
+// - Turnos del mismo día (sin cruzar la medianoche), como la malla (§55).
+
+const MAX_DIAS_CONSULTA = 31;
+const MAX_DIAS_ASIGNACION = 62;
+const MAX_EMPLEADOS_ASIGNACION = 1000;
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const HORA = /^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/;
+
+const diasEntre = (desde, hasta) => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86400000) + 1;
+const minutos = (h) => { const [hh, mm] = String(h).split(':').map(Number); return hh * 60 + mm; };
+/** 'HH:MM' o 'HH:MM:SS' → 'HH:MM:SS'. */
+const horaCompleta = (h) => (String(h).length === 5 ? `${h}:00` : String(h));
+
+/** Error del rango de la vista (máximo un mes), o null. */
+function errorRangoConsulta(desde, hasta) {
+    if (!FECHA.test(desde || '') || !FECHA.test(hasta || '')) return 'Indica desde y hasta (AAAA-MM-DD)';
+    if (hasta < desde) return 'La fecha final no puede ser anterior a la inicial';
+    if (diasEntre(desde, hasta) > MAX_DIAS_CONSULTA) return `Consulta como máximo ${MAX_DIAS_CONSULTA} días`;
+    return null;
+}
+
+/** Error del turno (entrada, salida y almuerzo), o null. Un descanso no lleva horas. */
+function errorTurno({ esDescanso, horaEntrada, horaSalida, minutosAlmuerzo }) {
+    if (esDescanso) return null;
+    if (!HORA.test(horaEntrada || '') || !HORA.test(horaSalida || '')) return 'Indica la hora de entrada y de salida (HH:MM)';
+    const duracion = minutos(horaSalida) - minutos(horaEntrada);
+    if (duracion <= 0) return 'La salida debe ser después de la entrada: los turnos que cruzan la medianoche no se pueden asignar';
+    const almuerzo = Number(minutosAlmuerzo ?? 0);
+    if (!Number.isInteger(almuerzo) || almuerzo < 0 || almuerzo > 180) return 'El almuerzo va en minutos, entre 0 y 180';
+    if (almuerzo >= duracion) return 'El almuerzo no puede durar lo mismo o más que el turno';
+    return null;
+}
+
+/** Error de una asignación (rango, personas y turno), o null. */
+function errorAsignacion({ empleados, desde, hasta, hoy, fechas, ...turno }) {
+    if (!FECHA.test(desde || '') || !FECHA.test(hasta || '')) return 'Indica desde y hasta (AAAA-MM-DD)';
+    if (hasta < desde) return 'La fecha final no puede ser anterior a la inicial';
+    if (desde < hoy) return 'Solo se asignan horarios de hoy en adelante';
+    if (diasEntre(desde, hasta) > MAX_DIAS_ASIGNACION) return `Asigna como máximo ${MAX_DIAS_ASIGNACION} días por vez`;
+    if (!empleados?.length) return 'Elige al menos un empleado';
+    if (empleados.length > MAX_EMPLEADOS_ASIGNACION) return `Asigna como máximo ${MAX_EMPLEADOS_ASIGNACION} empleados por vez`;
+    if (fechas && fechas.length === 0) return 'Ningún día del rango cae en los días de la semana elegidos';
+    return errorTurno(turno);
+}
+
+/** Un horario ya asignado se edita solo si es de hoy en adelante. */
+const editable = (fecha, hoy) => String(fecha instanceof Date ? fecha.toISOString() : fecha).slice(0, 10) >= hoy;
+
+/** Valores del turno para guardar: el descanso va con 00:00 y sin almuerzo, como la malla y los libres. */
+function valoresTurno({ esDescanso, horaEntrada, horaSalida, minutosAlmuerzo }) {
+    if (esDescanso) return { esDescanso: true, horaEntrada: '00:00:00', horaSalida: '00:00:00', minutosAlmuerzo: 0 };
+    return { esDescanso: false, horaEntrada: horaCompleta(horaEntrada), horaSalida: horaCompleta(horaSalida), minutosAlmuerzo: Number(minutosAlmuerzo ?? 0) };
+}
+
+module.exports = {
+    MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION,
+    errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno
+};

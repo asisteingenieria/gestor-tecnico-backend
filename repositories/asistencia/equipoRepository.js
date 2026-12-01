@@ -375,7 +375,36 @@ async function cargoDe(usersCompanyId, conn = db) {
     return filas[0]?.cargo || null;
 }
 
+/**
+ * Empleados vigentes de una campaña y/o centro de costo (o todos), con las mismas columnas que listaEmpleadosACargo.
+ * Para Workforce, que asigna horarios a cualquier empleado sin ser su jefe (claude/modulo recursoshumanos.md §67).
+ */
+async function listaEmpleadosVigentes({ campaniaId = null, centroCostoId = null } = {}, conn = db) {
+    const condiciones = ['ec.nombre IN (?, ?)', CONTRATO_VIGENTE('c')];
+    const parametros = [...ESTADOS_CONTRATO_ACTIVOS];
+    if (campaniaId != null) { condiciones.push('c.campania_idcampania = ?'); parametros.push(campaniaId); }
+    if (centroCostoId != null) { condiciones.push('c.centro_costo_idcentro_costo = ?'); parametros.push(centroCostoId); }
+    const [filas] = await conn.query(
+        `SELECT uc.id AS users_company_id, uc.nombre_propio, uc.numero_identificacion, car.nombre AS cargo,
+                c.campania_idcampania AS idcampania, cam.nombre AS campania,
+                c.centro_costo_idcentro_costo AS centro_costo_id, cc.nombre AS centro_costo,
+                moda.nombre AS modalidad_contrato, c.fecha_ingreso
+         FROM users_company uc
+         JOIN contrato c ON c.users_company_id = uc.id
+         JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+         LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
+         LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
+         LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
+         LEFT JOIN modalidad moda ON moda.idmodalidad = c.modalidad_idmodalidad
+         WHERE ${condiciones.join(' AND ')}
+         ORDER BY uc.nombre_propio`,
+        parametros
+    );
+    return filas;
+}
+
 module.exports = {
+    listaEmpleadosVigentes,
     gestorDe,
     DEL_ARBOL_SQL,
     cargoDe,

@@ -29,8 +29,10 @@ const verifyToken = (req, res, next) => {
             return res.status(403).json({ msg: 'No tienes permisos para realizar esta acción' });
         }
         // Workforce (migración 114, recursoshumanos §65) es solo consulta: fuera de su sesión
-        // (/api/auth) no escribe nada, aunque un middleware de ruta lo dejara pasar.
-        if (req.user.role === 'workforce' && !['GET', 'HEAD'].includes(req.method) && !ruta.startsWith('/api/auth/')) {
+        // (/api/auth) no escribe nada, aunque un middleware de ruta lo dejara pasar. La única
+        // excepción son los horarios (§67): asigna y edita en /api/asistencia/workforce/horarios.
+        if (req.user.role === 'workforce' && !['GET', 'HEAD'].includes(req.method) && !ruta.startsWith('/api/auth/')
+            && !(['POST', 'PUT'].includes(req.method) && ruta.startsWith('/api/asistencia/workforce/horarios'))) {
             return res.status(403).json({ msg: 'Workforce es un rol de solo consulta' });
         }
         next();
@@ -158,6 +160,8 @@ const isFinanciera = verifyRole(['financiera', 'admin']);
 // Consulta (solo lectura) del reporte de horas extras y de las novedades de asistencia: financiera y
 // workforce (migración 114). Workforce las recibe sin dinero ni salario (recursoshumanos §65).
 const isFinancieraOWorkforce = verifyRole(['financiera', 'admin', 'workforce']);
+// Horarios de Workforce (recursoshumanos §67): ve, asigna y edita los de cualquier empleado vigente.
+const isWorkforce = verifyRole(['workforce']);
 
 // SST (migración 089): recibe los candidatos de Hydra y lleva el control de exámenes
 // médicos antes del registro (conexionhydra.md §16). Ve Contratación Hydra junto con RRHH,
@@ -206,6 +210,7 @@ module.exports = {
     canRegistrarAsistencia,
     isFinanciera,
     isFinancieraOWorkforce,
+    isWorkforce,
     // Middleware para contratación desde Hydra
     isRecursosHumanos,
     isConsultaRecursosHumanos,
