@@ -3934,3 +3934,8 @@ los 10 muestran la fecha de ayer), que no es la fecha de retiro del contrato.
 - **Admin y Directora de Gestión Humana** (vista de solo lectura): ya lo tenían en "Fecha de registro", que para un
   retirado es el día del registro del retiro.
 - Sin migración. 531 tests. Verificado en local: los 6 retiros registrados el 19-nov salen con el rango de ese día.
+- **Por defecto** (ajuste del mismo día): si el filtro Estado tiene solo Retirado/Inactivo, el rango va sobre el día en
+  que se registró el retiro, no sobre la fecha de retiro del contrato (antes "Retirado, desde ayer hasta ayer" no
+  mostraba los registrados ayer, porque su fecha de retiro era anterior). Con cualquier otro estado, sobre la de
+  ingreso. Igual en el listado de RRHH/financiera, la descarga en Excel (`parsearFiltros`) y la pantalla de Workforce,
+  que antes siempre usaba la de ingreso. Elegido a mano en "Rango sobre", ya no se mueve solo.

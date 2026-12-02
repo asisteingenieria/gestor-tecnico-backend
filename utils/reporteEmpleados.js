@@ -34,8 +34,8 @@ function fechaValida(texto) {
 /**
  * Valida los filtros de la query (`estados`, `campoFecha`, `desde`, `hasta`).
  * - `estados`: lista separada por comas; vacía = todos.
- * - `campoFecha`: ingreso | retiro | registro | registro_retiro. Si hay fechas y no viene, se usa la de retiro cuando solo se
- *   piden retirados/inactivos y la de ingreso en cualquier otro caso.
+ * - `campoFecha`: ingreso | retiro | registro | registro_retiro. Si hay fechas y no viene, se usa el día en que se
+ *   registró el retiro (§71) cuando solo se piden retirados/inactivos y la de ingreso en cualquier otro caso.
  * - `desde`/`hasta`: AAAA-MM-DD (días de Bogotá), cualquiera de las dos puede ir sola.
  * @returns {{ filtros: { estados: string[], campoFecha: string|null, desde: string|null, hasta: string|null } } | { error: string }}
  */
@@ -56,7 +56,7 @@ function parsearFiltros(query = {}) {
     if (!desde && !hasta) campoFecha = null;
     else if (!campoFecha) {
         const soloRetiros = estados.length > 0 && estados.every((e) => ESTADOS_DE_RETIRO.includes(e));
-        campoFecha = soloRetiros ? 'retiro' : 'ingreso';
+        campoFecha = soloRetiros ? 'registro_retiro' : 'ingreso';
     }
 
     return { filtros: { estados: [...new Set(estados)], campoFecha, desde, hasta } };
