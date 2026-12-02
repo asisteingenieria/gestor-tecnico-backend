@@ -7,9 +7,9 @@ test('sin filtros descarga todos, sin rango de fechas', () => {
     assert.deepEqual(R.parsearFiltros({}).filtros, { estados: [], campoFecha: null, desde: null, hasta: null });
 });
 
-test('retirados con rango usa la fecha de retiro por defecto', () => {
+test('retirados con rango usa por defecto el día en que se registró el retiro (§71)', () => {
     const { filtros } = R.parsearFiltros({ estados: 'retirado', desde: '2026-11-10', hasta: '2026-11-20' });
-    assert.deepEqual(filtros, { estados: ['retirado'], campoFecha: 'retiro', desde: '2026-11-10', hasta: '2026-11-20' });
+    assert.deepEqual(filtros, { estados: ['retirado'], campoFecha: 'registro_retiro', desde: '2026-11-10', hasta: '2026-11-20' });
 });
 
 test('activos con rango usa la fecha de ingreso por defecto', () => {
