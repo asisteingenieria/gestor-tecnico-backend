@@ -82,3 +82,8 @@ test('el libro vacío conserva los encabezados', () => {
     const enc = XLSX.utils.sheet_to_json(XLSX.read(buffer, { type: 'buffer' }).Sheets.Empleados, { header: 1 })[0];
     assert.deepEqual(enc, R.ENCABEZADOS);
 });
+
+test('rango sobre el día en que se registró el retiro (§71)', () => {
+    const { filtros } = R.parsearFiltros({ estados: 'retirado', campoFecha: 'registro_retiro', desde: '2026-12-01', hasta: '2026-12-01' });
+    assert.equal(filtros.campoFecha, 'registro_retiro');
+});

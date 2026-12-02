@@ -12,6 +12,7 @@
  * Puro: sin E/S. Lo usan routes/usersCompany.js, userCompanyController y el reporte de horas extras.
  */
 const { fechaDMY, fechaHoraBogota } = require('./reporteEmpleados');
+const { fechaLaboral } = require('./fechaBogota');
 const { fechasReales } = require('./excelFechas');
 
 const ROL = 'workforce';
@@ -31,6 +32,12 @@ const iso = (f) => {
     if (f instanceof Date) return Number.isNaN(f.getTime()) ? null : f.toISOString().slice(0, 10);
     const s = String(f).slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+};
+
+const diaRegistro = (v) => {
+    if (!v) return null;
+    const d = v instanceof Date ? v : new Date(String(v).replace(' ', 'T') + 'Z');
+    return Number.isNaN(d.getTime()) ? null : fechaLaboral(d);
 };
 
 // [clave JSON, encabezado del Excel, valor de la fila de UserCompany.getParaExportar(), tipo].
@@ -55,6 +62,8 @@ const CAMPOS_LABORALES = [
     ['fecha_fin_periodo_prueba', 'Fecha Fin Periodo De Prueba', (f) => iso(f.fecha_fin_periodo_prueba), 'fecha'],
     ['fecha_fin_contrato', 'Fecha Fin Contrato', (f) => iso(f.fecha_fin_contrato), 'fecha'],
     ['fecha_retiro', 'Fecha De Retiro', (f) => iso(f.fecha_retiro), 'fecha'],
+    // Día (Bogotá) en que RRHH registró el retiro en el sistema (§71); retiro.created_at está en UTC.
+    ['retiro_registrado_en', 'Retiro Registrado En', (f) => diaRegistro(f.retiro_registrado_en), 'fecha'],
     ['tipo_retiro', 'Tipo De Retiro', (f) => texto(f.tipo_retiro)],
     ['motivo_retiro', 'Motivo De Retiro', (f) => texto(f.motivo_retiro)],
     ['director_area', 'Director de Área', (f) => texto(f.director_area)],

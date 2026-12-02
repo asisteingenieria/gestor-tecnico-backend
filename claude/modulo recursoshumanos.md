@@ -3916,3 +3916,21 @@ listado de personas de ese centro de costo para llenarla.
   sin ninguno, 1.390 días; 400 con más de 31 días y 401 sin sesión. En el navegador: por campaña, centros de Back,
   "Ver" de CBAT INBOUND (6 días sin horario, igual que la grilla) y "Ver" de una persona de Tecnología, sin errores
   de consola.
+
+## 71. Empleados: día en que se registró el retiro (2026-12-02)
+
+Pedido: al filtrar retirados, ver la fecha en que se **registró** el retiro en el sistema (si ayer se registraron 10,
+los 10 muestran la fecha de ayer), que no es la fecha de retiro del contrato.
+
+- **No se usa un `updated_at`:** el contrato se actualiza por otras razones. La fecha sale de `retiro.created_at`, que se
+  escribe una sola vez cuando RRHH pasa la ficha a retirado (ya venía en el listado como `retiro_registrado_en`). Se
+  muestra el día de Bogotá: un registro después de las 7 p. m. no cae en el día siguiente.
+- **RRHH y financiera** (`/recursos-humanos`): con el filtro Estado en Retirado o Inactivo aparece la columna
+  **"Retiro registrado"**. El rango de fechas tiene la opción **"Registro del retiro"** (p. ej. retirados registrados
+  ayer), y la descarga en Excel también (`campoFecha=registro_retiro`, `utils/reporteEmpleados.js` +
+  `UserCompany.getParaExportar`).
+- **Workforce** (`/workforce`, `PersonalLaboral.jsx`): la misma columna con retirados/inactivos, la opción del rango, el
+  dato en la ficha laboral y la columna "Retiro Registrado En" en su Excel (`utils/workforce.js`).
+- **Admin y Directora de Gestión Humana** (vista de solo lectura): ya lo tenían en "Fecha de registro", que para un
+  retirado es el día del registro del retiro.
+- Sin migración. 531 tests. Verificado en local: los 6 retiros registrados el 19-nov salen con el rango de ese día.
