@@ -18,8 +18,9 @@ const ETIQUETA_ESTADO = {
     activo: 'Activo', periodo_prueba: 'Periodo de prueba', suspendido: 'Suspendido',
     inactivo: 'Inactivo', retirado: 'Retirado'
 };
-const CAMPOS_FECHA = ['ingreso', 'retiro', 'registro'];
-const ETIQUETA_CAMPO_FECHA = { ingreso: 'Fecha de ingreso', retiro: 'Fecha de retiro', registro: 'Fecha de registro' };
+// registro_retiro: el día (Bogotá) en que RRHH pasó la ficha a retirado, retiro.created_at (recursoshumanos §71).
+const CAMPOS_FECHA = ['ingreso', 'retiro', 'registro', 'registro_retiro'];
+const ETIQUETA_CAMPO_FECHA = { ingreso: 'Fecha de ingreso', retiro: 'Fecha de retiro', registro: 'Fecha de registro', registro_retiro: 'Registro del retiro' };
 const ESTADOS_DE_RETIRO = ['retirado', 'inactivo'];
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,7 +34,7 @@ function fechaValida(texto) {
 /**
  * Valida los filtros de la query (`estados`, `campoFecha`, `desde`, `hasta`).
  * - `estados`: lista separada por comas; vacía = todos.
- * - `campoFecha`: ingreso | retiro | registro. Si hay fechas y no viene, se usa la de retiro cuando solo se
+ * - `campoFecha`: ingreso | retiro | registro | registro_retiro. Si hay fechas y no viene, se usa la de retiro cuando solo se
  *   piden retirados/inactivos y la de ingreso en cualquier otro caso.
  * - `desde`/`hasta`: AAAA-MM-DD (días de Bogotá), cualquiera de las dos puede ir sola.
  * @returns {{ filtros: { estados: string[], campoFecha: string|null, desde: string|null, hasta: string|null } } | { error: string }}

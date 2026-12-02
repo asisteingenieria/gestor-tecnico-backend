@@ -187,3 +187,11 @@ test('Workforce: quién no tiene horario por campaña, centro y persona (§70)',
     assert.deepEqual(r.personas.map((p) => [p.nombre_propio, p.dias_sin_horario]), [['Caro', 7], ['Dani', 7], ['Beto', 2]]);
     assert.ok(!r.personas.some((p) => p.users_company_id === 1), 'quien tiene todos los días no aparece');
 });
+
+test('Workforce: día de Bogotá en que se registró el retiro (§71)', () => {
+    const { empleadoLaboral } = require('../../utils/workforce');
+    // 1-dic 23:30 UTC = 1-dic 6:30 p. m. en Bogotá; 2-dic 03:00 UTC = 1-dic 10 p. m.
+    assert.equal(empleadoLaboral({ retiro_registrado_en: new Date('2026-12-01T23:30:00Z') }).retiro_registrado_en, '2026-12-01');
+    assert.equal(empleadoLaboral({ retiro_registrado_en: new Date('2026-12-02T03:00:00Z') }).retiro_registrado_en, '2026-12-01');
+    assert.equal(empleadoLaboral({ retiro_registrado_en: null }).retiro_registrado_en, null);
+});

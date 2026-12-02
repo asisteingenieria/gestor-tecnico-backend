@@ -417,7 +417,8 @@ class UserCompany {
         const COLUMNA_FECHA = {
             ingreso: 'c.fecha_ingreso',
             retiro: 'r.fecha_retiro',
-            registro: 'DATE(uc.created_at - INTERVAL 5 HOUR)' // created_at está en UTC; el día es el de Bogotá
+            registro: 'DATE(uc.created_at - INTERVAL 5 HOUR)', // created_at está en UTC; el día es el de Bogotá
+            registro_retiro: 'DATE(r.created_at - INTERVAL 5 HOUR)' // cuándo RRHH registró el retiro (§71)
         };
 
         const condiciones = [];
