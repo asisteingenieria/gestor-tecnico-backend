@@ -2,7 +2,7 @@ const empleadoRepo = require('../../repositories/asistencia/empleadoRepository')
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const resumenMensualRepo = require('../../repositories/asistencia/resumenMensualRepository');
 const equipoService = require('./equipoService');
-const { totalesEquipo, resumenDeJornadas } = require('../../domain/asistencia/resumenMensual');
+const { totalesEquipo, resumenDeJornadas, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
 const { porEmpleado, novedadesPorFecha, ajustarAgregado } = require('../../domain/asistencia/novedadesAsistencia');
 const { rangoDelMes, fechaLaboral } = require('../../utils/fechaBogota');
 const { NoEncontradoError, ValidacionError } = require('../../errors/AppError');
@@ -138,7 +138,9 @@ async function resumenMensual({ periodo, campaniaId = null }) {
             // Días libres aprobados (§86): descansos que la grilla muestra como "Libre".
             const libres = new Set(turnosDelEmp.filter((t) => t.es_libre).map(fechaDe));
             const resumenDiasDe = () => {
-                const { dias, dias_descanso } = resumenDeJornadas(diasPorEmp.get(r.users_company_id) || [], novedadesMes, descansos, libres);
+                // Cambios de turno y libres aprobados, también los que vienen (§103.2).
+                const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === r.users_company_id));
+                const { dias, dias_descanso } = resumenDeJornadas(diasPorEmp.get(r.users_company_id) || [], novedadesMes, descansos, libres, aprobadas);
                 return { dias, dias_descanso };
             };
             return {

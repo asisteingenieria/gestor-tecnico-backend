@@ -2,6 +2,8 @@
 // leídas de la BD y arma, por empleado, los totales del mes y la grilla día a día (para la vista
 // del jefe). Sin E/S.
 
+const { novedadDelHorario } = require('./cambioTurno');
+
 // Estados que cuentan como día trabajado (no pendiente ni ausente).
 const TRABAJADO = new Set(['en_curso', 'en_pausa', 'finalizada']);
 
@@ -32,8 +34,11 @@ const num = (v) => Number(v) || 0;
  * cubre el día manda sobre el descanso; si trabajó, el día sigue trabajado.
  * `libres` = Set de fechas de esos descansos que son un día libre aprobado (novedad de asistencia, §86): el día se
  * trata igual que un descanso, pero lleva `libre: true` para mostrarse como "Libre" y cuenta además en `dias_libre`.
+ * `aprobadas` = Map fecha → novedad de asistencia aprobada que dejó el horario de ese día ({ tipo, id, hora_entrada,
+ * hora_salida }, ver `aprobadasPorFecha`, §103.2). Cada día la lleva en `novedad_asistencia`; un día con un cambio de
+ * turno aprobado y todavía sin jornada (mañana, o hoy antes de llegar) entra a la grilla como 'programado'.
  */
-function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(), libres = new Set()) {
+function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map()) {
     const trabajadas = jornadas.filter((j) => TRABAJADO.has(j.estado));
     const cubierto = (j) => novedades.get(fechaCelda(j.fecha))?.cubre_dia === true;
     const fechasConJornada = new Set(jornadas.map((j) => fechaCelda(j.fecha)));
@@ -87,8 +92,31 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
             });
         }
     }
+    // Cambios de turno aprobados de días sin jornada todavía: programados, para que el jefe los vea venir.
+    const fechasEnGrilla = new Set(resumen.dias.map((d) => d.fecha));
+    for (const [fecha, novedad] of aprobadas) {
+        if (!fechasEnGrilla.has(fecha)) {
+            resumen.dias.push({ fecha, estado: 'programado', minutos_tarde: 0, segundos_tarde: 0, minutos_trabajados: 0, minutos_extra: 0, novedad: null });
+        }
+    }
+    for (const dia of resumen.dias) dia.novedad_asistencia = aprobadas.get(dia.fecha) || null;
     resumen.dias.sort((a, b) => a.fecha.localeCompare(b.fecha));
     return resumen;
+}
+
+/** Map fecha → { tipo, id, hora_entrada, hora_salida } de los horarios que dejó una novedad de asistencia aprobada. */
+function aprobadasPorFecha(horarios = []) {
+    const mapa = new Map();
+    for (const h of horarios) {
+        const novedad = novedadDelHorario(h.notas);
+        if (!novedad) continue;
+        mapa.set(fechaCelda(h.fecha), {
+            ...novedad,
+            hora_entrada: h.es_descanso ? null : String(h.hora_entrada ?? '').slice(0, 5) || null,
+            hora_salida: h.es_descanso ? null : String(h.hora_salida ?? '').slice(0, 5) || null
+        });
+    }
+    return mapa;
 }
 
 /** Totales del equipo (suma de los de cada empleado) + puntualidad global. */
@@ -103,4 +131,4 @@ function totalesEquipo(empleados) {
     return t;
 }
 
-module.exports = { resumenDeJornadas, totalesEquipo };
+module.exports = { resumenDeJornadas, totalesEquipo, aprobadasPorFecha };

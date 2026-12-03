@@ -54,3 +54,25 @@ test('totales del equipo suman por empleado y promedian la puntualidad global', 
     assert.equal(t.minutos_trabajados, 950);
     assert.equal(t.porcentaje_puntualidad, 50); // 1 puntual de 2 días trabajados
 });
+
+test('novedades de asistencia aprobadas: marcan el día y el cambio de mañana entra como programado (§103.2)', () => {
+    const { aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
+    const aprobadas = aprobadasPorFecha([
+        { fecha: '2026-12-02', notas: 'Cambio de turno #2', es_descanso: 0, hora_entrada: '10:00:00', hora_salida: '17:30:00' },
+        { fecha: '2026-12-04', notas: 'Cambio de turno #4', es_descanso: 0, hora_entrada: '10:00:00', hora_salida: '17:30:00' },
+        { fecha: '2026-12-05', notas: 'Libre #9', es_descanso: 1, es_libre: 1, hora_entrada: '00:00:00', hora_salida: '00:00:00' },
+        { fecha: '2026-12-06', notas: 'Malla 08:00-15:30', es_descanso: 0, hora_entrada: '08:00:00', hora_salida: '15:30:00' }
+    ]);
+    assert.equal(aprobadas.size, 3);
+    const r = resumenDeJornadas([j('2026-12-02', 'finalizada', { minutos_tarde: 11 })], new Map(), new Set(['2026-12-05']), new Set(['2026-12-05']), aprobadas);
+    const dia = (f) => r.dias.find((d) => d.fecha === f);
+    assert.deepEqual(dia('2026-12-02').novedad_asistencia, { tipo: 'cambio_turno', id: 2, hora_entrada: '10:00', hora_salida: '17:30' });
+    assert.equal(dia('2026-12-02').estado, 'finalizada');
+    assert.equal(dia('2026-12-04').estado, 'programado');
+    assert.equal(dia('2026-12-04').novedad_asistencia.id, 4);
+    assert.equal(dia('2026-12-05').estado, 'descanso');
+    assert.equal(dia('2026-12-05').libre, true);
+    assert.deepEqual(dia('2026-12-05').novedad_asistencia, { tipo: 'libre', id: 9, hora_entrada: null, hora_salida: null });
+    assert.equal(dia('2026-12-06'), undefined);
+    assert.equal(r.dias_trabajados, 1);
+});
