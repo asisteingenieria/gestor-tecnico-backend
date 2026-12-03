@@ -23,6 +23,12 @@ const ES_RETIRO_VIGENTE_CLARO = `UPPER(TRIM(cl.nombre)) = ?
 // Con la regla de backoffice de equipoRepository (§87).
 const DEL_ARBOL = `${DEL_ARBOL_SQL('c')} AND c.users_company_id <> ?`;
 
+// Última conexión (§100): el último día con jornada que tuvo una entrada real (AsisLock, molinete o portal), para
+// saber cuál fue su último día laborado. Una jornada sin entrada (p. ej. una ausencia del cierre) no cuenta.
+const ULTIMA_CONEXION = `(SELECT MAX(j.fecha) FROM jornada j
+      WHERE j.users_company_id = uc.id
+        AND EXISTS (SELECT 1 FROM jornada_evento je WHERE je.jornada_id = j.idjornada AND je.tipo = 'entrada'))`;
+
 async function listarDelArbol({ idsArbol, raizUsersCompanyId, soloPendientes = false }, conn = db) {
     if (idsArbol.length === 0) return [];
     const [filas] = await conn.query(
@@ -30,7 +36,8 @@ async function listarDelArbol({ idsArbol, raizUsersCompanyId, soloPendientes = f
                 car.nombre AS cargo, cam.nombre AS campania, cc.nombre AS centro_costo, ji.nombre_propio AS jefe_inmediato,
                 c.fecha_ingreso, r.fecha_retiro, tr.nombre AS tipo_retiro,
                 oer.valor AS estado_rm, rm.fecha_retiro_rm, rm.retiro_rm_registrado_en,
-                rmf.nombre_propio AS retiro_rm_por_ficha, rmu.full_name AS retiro_rm_por_usuario
+                rmf.nombre_propio AS retiro_rm_por_ficha, rmu.full_name AS retiro_rm_por_usuario,
+                ${ULTIMA_CONEXION} AS ultima_conexion
          ${FROM_RETIRO}
          LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo

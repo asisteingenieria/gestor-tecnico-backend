@@ -32,6 +32,34 @@ async function findDesde(desde, departamentos, limite, cliente = pool) {
     return rows;
 }
 
+/**
+ * Primera marcación válida de una cédula en un día (asistencia.md §99), de las áreas indicadas. Para volver a leer
+ * la que corrigieron en ZKBio después de copiada.
+ * @param {string} desde 'YYYY-MM-DD 00:00:00' en hora de Bogotá
+ * @param {string} hasta el día siguiente a la misma hora (excluido)
+ */
+async function findPrimeraDelDia(cedula, desde, hasta, departamentos, cliente = pool) {
+    const { rows } = await cliente.query(
+        `SELECT unique_key,
+                pin,
+                last_name AS cedula,
+                dept_name AS departamento,
+                reader_name AS lector,
+                to_char(event_time, 'YYYY-MM-DD HH24:MI:SS') AS event_time,
+                to_char(create_time, 'YYYY-MM-DD HH24:MI:SS.MS') AS create_time
+           FROM acc_transaction
+          WHERE trim(last_name) = $1
+            AND event_time >= $2::timestamp
+            AND event_time < $3::timestamp
+            AND event_no = 0
+            AND upper(trim(dept_name)) = ANY($4::text[])
+          ORDER BY event_time, create_time
+          LIMIT 1`,
+        [cedula, desde, hasta, departamentos]
+    );
+    return rows[0] ?? null;
+}
+
 /** Versión y hora del servidor del molinete (verificación de la conexión). */
 async function probar(cliente = pool) {
     const { rows } = await cliente.query(
@@ -43,4 +71,4 @@ async function probar(cliente = pool) {
     return rows[0];
 }
 
-module.exports = { findDesde, probar };
+module.exports = { findDesde, findPrimeraDelDia, probar };

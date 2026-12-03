@@ -24,6 +24,7 @@ const cambioTurnoController = require('../controllers/asistencia/cambioTurnoCont
 const novedadEquipoController = require('../controllers/asistencia/novedadEquipoController');
 const pasivoEquipoController = require('../controllers/asistencia/pasivoEquipoController');
 const retiroEquipoController = require('../controllers/asistencia/retiroEquipoController');
+const molineteAjusteController = require('../controllers/asistencia/molineteAjusteController');
 
 const {
     iniciarPausaSchema,
@@ -50,6 +51,7 @@ const {
     aprobarVariasHoraExtraSchema,
     rechazarHoraExtraSchema,
     eventoManualSchema,
+    ajustePrimeraMarcacionSchema,
     periodoQuerySchema,
     reporteFinancieraQuerySchema,
     empleadosFinancieraQuerySchema,
@@ -178,6 +180,8 @@ router.get('/financiera/reporte-horas-extra/excel', isFinancieraOWorkforce, vali
 router.get('/financiera/resumen-mensual', isFinancieraOWorkforce, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.resumenMensual));
 router.get('/financiera/resumen-mensual/excel', isFinancieraOWorkforce, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.resumenMensualExcel));
 // Home de financiera/admin (§37): RRHH, asistencia, horas extra y costos del mes en una respuesta.
+// Ajuste de la primera marcación del molinete a la hora corregida en ZKBio (§99), solo financiera.
+router.post('/molinete/primera-marcacion', isFinanciera, validar(ajustePrimeraMarcacionSchema), asyncHandler(molineteAjusteController.ajustarPrimeraMarcacion));
 router.get('/financiera/home', isFinanciera, validar(reporteFinancieraQuerySchema), asyncHandler(financieraController.home));
 router.get('/financiera/campanias', isFinancieraOWorkforce, asyncHandler(financieraController.campanias));
 // Asistencia en vivo de todos o de una campaña (§47); el histórico es el resumen mensual y la trazabilidad.

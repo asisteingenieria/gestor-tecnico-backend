@@ -308,6 +308,14 @@ const rechazarCambioTurnoSchema = {
     body: { motivo_rechazo: { requerido: true, tipo: 'texto' } }
 };
 
+// Ajuste de la primera marcación del molinete (§99): la cédula de la ficha y el día laboral.
+const ajustePrimeraMarcacionSchema = {
+    body: {
+        cedula: { requerido: true, tipo: 'texto' },
+        fecha: { requerido: true, tipo: 'fecha' }
+    }
+};
+
 module.exports = {
     solicitarCambioTurnoSchema,
     estadoCambioTurnoQuerySchema,
@@ -348,5 +356,6 @@ module.exports = {
     aprobarHoraExtraSchema,
     aprobarVariasHoraExtraSchema,
     rechazarHoraExtraSchema,
-    eventoManualSchema
+    eventoManualSchema,
+    ajustePrimeraMarcacionSchema
 };

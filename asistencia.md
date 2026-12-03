@@ -4873,3 +4873,56 @@ coordinador, su equipo queda sin supervisor, y otro coordinador de la campaña p
   (Coordinador, WORKFORCE) ve "Mi equipo" (5) y "Workforce" (16), la trazabilidad de alguien que no es suyo y el
   histórico de la campaña, sin errores de consola; campaña ajena y "todas" → 403.
 - Commits: back `530956b`, front `ec28e1f` en `sebas-branch`, pendiente merge.
+
+## 99. Ajustar la primera marcación del molinete a la hora corregida en ZKBio (2026-12-03)
+
+**Problema:** corrigen en ZKBio la primera marcación de un día después de que el Gestor ya la copió (caso de David
+López, §97). El Gestor no la vuelve a leer y la entrada se queda con la hora vieja.
+
+**Endpoint (primera versión, para probar en local con Postman):**
+`POST /api/asistencia/molinete/primera-marcacion`, solo `financiera` (`isFinanciera`), cuerpo
+`{ "cedula": "80767085", "fecha": "2026-12-03" }` y cabecera `x-auth-token`.
+
+1. Busca la ficha por cédula y, en una transacción, bloquea la jornada del día y las marcaciones `registrado` de
+   `molinete_marcacion` de ese día.
+2. Lee en ZKBio la primera marcación de esa cédula ese día (`molineteOrigenRepository.findPrimeraDelDia`, mismas
+   áreas de `molinete_departamentos`; la cédula se toma de la marcación copiada, por si es un PPT de 7 dígitos).
+3. Decide (`domain/asistencia/ajustePrimeraMarcacion.decidirAjuste`, con tests):
+   - igual hora y llave → `ajustado: false`, "ya coincide" (200);
+   - sin marcación en ZKBio o en el Gestor → 404;
+   - la hora corregida cae en otro día, o queda en/después de la segunda marcación del Gestor (cambia el orden) → 422;
+   - la llave corregida ya está copiada en otra fila → 409. Estos casos se corrigen a mano (`claude/plan refresco molinete.md` §7).
+4. Si procede: la fila de `molinete_marcacion` toma `unique_key`, `ocurrido_en` y `registrado_en_origen` de ZKBio (así
+   un reenvío no la duplica); la entrada de `jornada_evento` con `origen = 'molinete'` se mueve a la hora nueva
+   (`jornadaEventoRepository.moverEntradaMolinete`, **única excepción** a "jornada_evento no se edita"); se recalculan
+   los totales y se avisa por socket.
+   **No queda rastro del ajuste** (pedido expreso del usuario): no se agrega otra entrada, no se guarda la hora de
+   antes ni quién lo pidió, y en el Gestor se ve como si la marcación se hubiera leído así desde el principio. Por eso
+   no hay migración (se descartó la tabla de auditoría `molinete_ajuste` y la 116).
+5. La respuesta trae `antes`, `molinete`, `despues`, `eventos_actualizados`, la jornada recalculada y `otras_entradas`:
+   entradas que no son del molinete (p. ej. la que deja `scripts/corregirEntradaJornada.js`), que siguen mandando si
+   son más tempranas y hay que quitar.
+
+**Lee ZKBio directo** (`MOLINETE_PG_*`): funciona en local. En producción el Gestor no alcanza el molinete (§80) y
+responde 503 `MOLINETE_NO_CONFIGURADO`; falta que el intermediario lea la marcación y la envíe, y el botón en la
+trazabilidad.
+
+**Probado en local (2026-12-03):** Nelson Acero (ficha 21): se dejó a propósito la primera marcación del Gestor 40 min
+antes y con otra llave; el ajuste la devolvió a 08:13:17 con la llave de ZKBio, movió 1 evento y recalculó (13 min
+tarde, 797 s) y la jornada quedó con una sola entrada, la del molinete. La segunda llamada respondió "ya coincide". Errores 404 de fecha sin marcaciones y de cédula sin ficha.
+
+## 100. Retiros de Claro del equipo: última conexión (2026-12-03)
+
+Pedido: en Equipo → Retiros, donde el jefe registra la fecha de retiro en la Red Maestra (§59), ver la **última
+conexión** de cada retirado para saber cuál fue su último día laborado. Reemplaza la pestaña "Personal" que se había
+hecho el 2026-12-02 y nunca se subió: se descartó completa (backend y frontend).
+
+- **Dato:** `ultima_conexion` = el último día (`jornada.fecha`) con una jornada que tuvo un evento `entrada`
+  (AsisLock, molinete o portal). Una jornada sin entrada, como la ausencia que deja el cierre, no cuenta.
+  Subconsulta `ULTIMA_CONEXION` en `retiroEquipoRepository.listarDelArbol`; `presentarRetiro` la devuelve como
+  'YYYY-MM-DD' (con test). Usa el índice único `(users_company_id, fecha)` de `jornada`.
+- **Pantalla** (`RetirosEquipo.jsx`): columna "Última conexión" entre "Retiro RRHH" y "Retiro Red Maestra", con la
+  fecha y "último día laborado", o "Sin conexiones".
+- Sin migración. 540 tests. En local la mayoría de retirados de Claro no tienen conexiones porque la base local casi
+  no tiene datos de AsisLock de los agentes; la consulta se verificó con un retirado que sí (retiro y última conexión
+  el 17-nov).

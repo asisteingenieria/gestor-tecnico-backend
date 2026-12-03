@@ -52,4 +52,40 @@ async function findDelDia(usersCompanyIds, desde, hasta, conn = db) {
     return filas;
 }
 
-module.exports = { ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia };
+/**
+ * Marcaciones registradas (las que entraron a la jornada o son cruces) de un empleado en un día, [desde, hasta) en
+ * UTC, bloqueadas para el ajuste de la primera marcación (§99). Requiere una transacción.
+ */
+async function findRegistradasDelDiaParaActualizar(usersCompanyId, desde, hasta, conn) {
+    const [filas] = await conn.query(
+        `SELECT idmolinete_marcacion, unique_key, cedula, ocurrido_en, lector, accion, jornada_id
+           FROM molinete_marcacion
+          WHERE users_company_id = ? AND resultado = ?
+            AND ocurrido_en >= ? AND ocurrido_en < ?
+          ORDER BY ocurrido_en, idmolinete_marcacion
+          FOR UPDATE`,
+        [usersCompanyId, 'registrado', desde, hasta]
+    );
+    return filas;
+}
+
+/** id de la fila que ya tiene esa unique_key, o null. */
+async function findIdPorUniqueKey(uniqueKey, conn = db) {
+    const [filas] = await conn.query('SELECT idmolinete_marcacion FROM molinete_marcacion WHERE unique_key = ?', [uniqueKey]);
+    return filas[0]?.idmolinete_marcacion ?? null;
+}
+
+/** La fila toma la hora, el create_time y la unique_key corregidos en ZKBio (§99). */
+async function actualizarDesdeOrigen(idmolineteMarcacion, { uniqueKey, ocurridoEn, registradoEnOrigen, lector }, conn) {
+    await conn.query(
+        `UPDATE molinete_marcacion
+            SET unique_key = ?, ocurrido_en = ?, registrado_en_origen = ?, lector = COALESCE(?, lector)
+          WHERE idmolinete_marcacion = ?`,
+        [uniqueKey, ocurridoEn, registradoEnOrigen, lector, idmolineteMarcacion]
+    );
+}
+
+module.exports = {
+    ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
+    findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen
+};

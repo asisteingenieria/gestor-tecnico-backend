@@ -7,6 +7,8 @@ test('retiro sin fecha de Red Maestra queda pendiente; con fecha, quién la regi
     assert.equal(pendiente.pendiente, true);
     assert.equal(pendiente.fecha_retiro, '2026-11-03');
     assert.equal(pendiente.retiro_rm_registrado_por, null);
+    assert.equal(pendiente.ultima_conexion, null, 'sin jornadas no hay última conexión');
+    assert.equal(presentarRetiro({ empleado_id: 5, ultima_conexion: new Date('2026-10-31T00:00:00Z') }).ultima_conexion, '2026-10-31');
 
     const hecho = presentarRetiro({ empleado_id: 5, fecha_retiro_rm: '2026-11-05', retiro_rm_por_ficha: 'Kevin', retiro_rm_por_usuario: 'Admin' });
     assert.equal(hecho.pendiente, false);
