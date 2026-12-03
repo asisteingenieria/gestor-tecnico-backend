@@ -4955,3 +4955,27 @@ cualquier persona de su centro de costo, no solo para su gente directa.
 
 **Despliegue:** backend y frontend, sin migración (el frontend solo cambia textos; el backend solo ya aplica el cambio).
 Commits: back `3a3683a`, front `289f798` en `sebas-branch`, pendiente merge.
+
+### 101.1 Sin desplegable: el coordinador entra viendo su equipo y todo su centro de costo (2026-12-03)
+
+**Prueba del usuario en producción:** el coordinador de T&T seguía viendo toda la campaña en el desplegable y, al
+pedir un intercambio de turno, no encontraba a una persona de su mismo centro de costo que es de otro coordinador.
+Las dos cosas son el comportamiento **anterior** a §101: el merge de `3a3683a` no sirve hasta desplegarlo en el
+servidor (pull + `pm2 restart gestor-backend`). Con §101 el desplegable ya decía el centro de costo, no la campaña, y
+la lista de novedades trae a todo el centro (verificado en local: Juan David Cortés, CBAT INBOUND, puede pedir para
+25 personas, entre ellas las de Kevin Buitrago y Deinise Quintero).
+
+**Ajuste pedido:** quitar el desplegable "Mi equipo / …" al coordinador y que entre viendo directo todo su centro.
+- `equipoService.restoDeSuCentro`: para el coordinador (`consultaExtraDe` sin `todas`) agrega a Equipo hoy
+  (`equipo`) y al Histórico (`personasDelMes`) la gente activa de su centro de costo que no está en su árbol, con su
+  `jefe_inmediato` (su coordinador) para filtrar por él. A los demás jefes no les agrega a nadie.
+  `findActivosDonde` trae ahora `jefe_inmediato_id`/`jefe_inmediato`.
+- Frontend: `useAlcanceEquipo` ya no prende el filtro para el coordinador e ignora `?campania=`; devuelve
+  `centroCoordinador` para el subtítulo ("28 personas · tu equipo y Cbat inbound") en Hoy (`MonitorEquipo`,
+  `EquipoAsistencia`) e Histórico (`EquipoMensual`). Horarios no cambia: muestra a quien gestiona.
+- Sigue siendo solo consulta fuera de su equipo. Su propia gente directa de otro centro (si la tiene) sigue saliendo,
+  porque es suya (en local, 1 de CBAT OUTBOUND en el Equipo de Juan David Cortés).
+- Intercambio: las dos personas deben tener el mismo jefe de operaciones (§86), también si son de coordinadores distintos.
+- Sin migración. 540 tests, e2e 135 OK, `npm run build` sin errores.
+
+**Despliegue:** backend (pull + `pm2 restart gestor-backend`) y frontend (pull + `npm install && npm run build`).

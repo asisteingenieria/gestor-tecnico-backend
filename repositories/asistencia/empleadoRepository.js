@@ -97,7 +97,8 @@ async function findActivosDonde({ campaniaId = null, centroCostoId = null }, con
         `SELECT uc.id AS users_company_id, uc.numero_identificacion AS cedula, ${NOMBRE} AS nombre,
                 cam.idcampania, cam.nombre AS campania, car.nombre AS cargo,
                 c.centro_costo_idcentro_costo AS centro_costo_id, cc.nombre AS centro_costo,
-                TRIM(CONCAT_WS(' ', j.primer_nombre, j.primer_apellido)) AS jefe_area
+                TRIM(CONCAT_WS(' ', j.primer_nombre, j.primer_apellido)) AS jefe_area,
+                c.jefe_inmediato_id, TRIM(CONCAT_WS(' ', ji.primer_nombre, ji.primer_apellido)) AS jefe_inmediato
          FROM contrato c
          JOIN users_company uc ON uc.id = c.users_company_id
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
@@ -105,6 +106,7 @@ async function findActivosDonde({ campaniaId = null, centroCostoId = null }, con
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
          LEFT JOIN users_company j ON j.id = c.jefe_area_id
+         LEFT JOIN users_company ji ON ji.id = c.jefe_inmediato_id
          WHERE ${condiciones.join(' AND ')}
          ORDER BY nombre`,
         parametros
