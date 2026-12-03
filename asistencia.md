@@ -5114,3 +5114,18 @@ La semana que cruza de mes se cuenta completa. En todos los históricos: jefes, 
 - Comprobado con datos locales: la estadística de la pantalla da lo mismo que los totales del servidor (persona y equipo
   de nov-2026) y la semana 6 de noviembre (30 nov – 6 dic) suma los días de diciembre. No se revisó en el navegador
   (backend local detenido por falta de memoria).
+
+### 105.1 Grilla con líneas, semanas y centros de costo desplegables (2026-12-03)
+
+**Pedido:** que en la tabla se noten filas y columnas; la semana actual abierta y las de atrás o adelante desplegables
+y ocultables; el personal listado por centro de costo, también desplegable.
+
+Solo frontend. La grilla pasa a un componente común, `GrillaHistorico.jsx`, que usan `EquipoMensual` (jefes, directores
+y coordinadores) y `AsistenciaMensual` (financiera y Workforce, que ahora también agrupa por centro de costo y usa los
+colores de `llegadaAsistencia`):
+- bordes en cada celda y una línea más gruesa antes de cada lunes; el día de hoy resaltado;
+- en el mes en curso solo la semana de hoy queda abierta y las demás cerradas en una columna con una barra de cómo
+  fueron sus días (semana completa, aunque cruce de mes; las que no han llegado solo muestran sus novedades aprobadas);
+  un clic en la semana la abre o la cierra, "Ver todas" / "Solo la actual". En un mes pasado se abren todas;
+- cada grupo (centro de costo, o cargo si se agrupa así) se despliega o se contrae, con "Desplegar todos" / "Contraer todos".
+Revisado en el navegador con la coordinadora de prueba (noviembre y diciembre).
