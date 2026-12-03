@@ -26,11 +26,6 @@ test('assertFechasSolicitables rechaza un día que ya pasó', () => {
     assert.throws(() => assertFechasSolicitables(['2026-10-28', '2026-10-29'], '2026-10-29'), ReglaAsistenciaError);
 });
 
-test('assertFechasSolicitables con mínimo: el jefe puede ir hasta la fecha mínima, no antes (§103)', () => {
-    assert.doesNotThrow(() => assertFechasSolicitables(['2026-10-22', '2026-10-23'], '2026-10-29', '2026-10-22'));
-    assert.throws(() => assertFechasSolicitables(['2026-10-21'], '2026-10-29', '2026-10-22'), /últimos 7 días/);
-});
-
 test('novedadDelHorario reconoce el horario de una novedad aprobada (§103)', () => {
     assert.deepEqual(novedadDelHorario('Cambio de turno #7'), { tipo: 'cambio_turno', id: 7 });
     assert.deepEqual(novedadDelHorario('Libre #12'), { tipo: 'libre', id: 12 });

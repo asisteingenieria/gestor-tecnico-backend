@@ -15,21 +15,15 @@ function formatearNombre(nombre) {
     return String(nombre || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, espacio, letra) => espacio + letra.toUpperCase()).trim();
 }
 
-// Cuántos días atrás puede subir una novedad el jefe que gestiona a la persona (§103): queda aprobada al subirla y
-// el día se recalcula. El coordinador solo pide de hoy en adelante (lo pasado lo aprueba tarde el jefe).
-const DIAS_ATRAS_JEFE = 7;
-
-// Días desde `minimo` (por defecto hoy, fecha laboral de Bogotá) en adelante. El jefe que gestiona puede ir hasta
-// DIAS_ATRAS_JEFE atrás (§103): al aprobarse, el día ya cerrado se recalcula contra el turno nuevo.
-function assertFechasSolicitables(fechas, hoy, minimo = hoy) {
+// Días de hoy (fecha laboral de Bogotá) en adelante: nadie sube novedades de días pasados, ni el jefe (§103.1).
+// Lo que sí se puede es aprobar tarde una pendiente: al aprobarse, el día ya cerrado se recalcula.
+function assertFechasSolicitables(fechas, hoy) {
     if (fechas.length === 0) throw new ReglaAsistenciaError('El rango de fechas no tiene días');
     if (fechas.length > MAX_DIAS_CAMBIO_TURNO) {
         throw new ReglaAsistenciaError(`Un cambio de turno abarca como máximo ${MAX_DIAS_CAMBIO_TURNO} días`);
     }
-    if (fechas.some((f) => f < minimo)) {
-        throw new ReglaAsistenciaError(minimo === hoy
-            ? 'No se puede cambiar el turno de un día que ya pasó'
-            : `Solo se pueden registrar novedades de los últimos ${DIAS_ATRAS_JEFE} días`);
+    if (fechas.some((f) => f < hoy)) {
+        throw new ReglaAsistenciaError('No se puede cambiar el turno de un día que ya pasó');
     }
 }
 
@@ -169,7 +163,6 @@ function novedadDelHorario(notas) {
 
 module.exports = {
     MAX_DIAS_CAMBIO_TURNO,
-    DIAS_ATRAS_JEFE,
     novedadDelHorario,
     assertFechasSolicitables,
     horarioNuevo,

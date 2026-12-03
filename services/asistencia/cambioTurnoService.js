@@ -13,7 +13,7 @@ const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo')
 const notificacionAsistenciaService = require('./notificacionAsistenciaService');
 const { notificarCambioJornada } = require('./notificacionService');
 const {
-    MAX_DIAS_CAMBIO_TURNO, DIAS_ATRAS_JEFE, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre, resumenSolicitud, mensajes
+    MAX_DIAS_CAMBIO_TURNO, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre, resumenSolicitud, mensajes
 } = require('../../domain/asistencia/cambioTurno');
 const { assertAprobador, aprobadorDeNovedad, esCargoDirector } = require('../../domain/asistencia/aprobacionJerarquica');
 const { fechaLaboral, sumarDias, normalizarFecha } = require('../../utils/fechaBogota');
@@ -183,10 +183,10 @@ async function solicitar({
     const propios = new Map(filas.map((f) => [f.users_company_id, f]));
     if (ids.some((id) => !propios.has(id))) throw new NoAutorizadoError('El empleado no está a su cargo');
     // Aprueba el jefe de operaciones del empleado (§86). Si quien pide es ese jefe —el jefe de área que lo gestiona—, la
-    // novedad nace aprobada por él mismo (§102) y puede ser de los últimos días (§103): el día se recalcula.
+    // novedad nace aprobada por él mismo (§102). Nadie sube días pasados (§103.1).
     const autoaprobada = ids.every((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId);
     const hoy = fechaLaboral(new Date());
-    assertFechasSolicitables(fechas, hoy, autoaprobada ? sumarDias(hoy, -DIAS_ATRAS_JEFE) : hoy);
+    assertFechasSolicitables(fechas, hoy);
     let aprobador;
     if (autoaprobada) {
         aprobador = solicitanteUsersCompanyId;

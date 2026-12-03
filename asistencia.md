@@ -5050,3 +5050,11 @@ pidan una nueva") y la persona quedaba ausente o tarde contra el turno viejo.
   la jornada queda finalizada sin tardanza.
 
 **Despliegue:** backend y frontend, sin migración. Backend primero.
+
+### 103.1 Nadie sube novedades de días pasados; solo se aprueban tarde (2026-12-03)
+
+**Pedido:** "nadie puede subir novedades de días pasados … pero sí se pueden aprobar novedades pasadas". Se quita el
+margen de 7 días del jefe (`DIAS_ATRAS_JEFE` y el `minimo` de `assertFechasSolicitables`): coordinador y jefe piden de
+hoy en adelante ("No se puede cambiar el turno de un día que ya pasó"), y el formulario vuelve a `min = hoy` para todos.
+Se mantiene lo demás de §103: el jefe aprueba una pendiente aunque sus días ya pasaron y el día se recalcula
+(`recalcularDias`), y el turno de Equipo hoy muestra la novedad aprobada. 541 tests, `npm run build` sin errores.
