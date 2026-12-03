@@ -5018,3 +5018,35 @@ asistencia —cambio de turno, libre, intercambio— y que las que suba un jefe 
   (coordinador) sigue enviando a Kevin (24) y a Nelson Acero (1).
 
 **Despliegue:** backend y frontend, sin migración. Backend primero.
+
+## 103. Novedades de asistencia aprobadas: se ven en el turno y rehacen los días pasados (2026-12-03)
+
+**Pedido:** que las novedades de asistencia que aprueba o sube el jefe se reflejen en el turno, como las novedades de
+RRHH, para que un cambio de turno aprobado no deje "No ha llegado" ni ausencia; que los jefes aprueben novedades de días
+pasados y los directores horas extra de días pasados.
+
+**Lo que ya pasaba:** al aprobarse, la novedad reemplaza el horario de esos días (`horario_asignado`) y el estado en vivo
+lo lee en cada consulta: un libre es descanso (sin "No ha llegado" ni ausencia del cierre) y un cambio de turno mide la
+llegada contra el turno nuevo. El hueco eran los **días ya pasados**: no se podían pedir ni aprobar ("recházala y que
+pidan una nueva") y la persona quedaba ausente o tarde contra el turno viejo.
+
+- **Aprobar tarde:** `aprobar` ya no rechaza días pasados. `cambioTurnoService.recalcularDias` (también al subirla el
+  jefe) rehace cada día de hoy o anterior, como la malla retroactiva (§76): la ausencia sin eventos que dejó el cierre se
+  quita (`jornadaRepository.eliminarAusenciaSinEventos`) y el día se vuelve a cerrar (`normalizarJornada`): un libre
+  queda sin ausencia y un turno nuevo sin entrada vuelve a quedar ausente; una jornada con marcaciones recalcula sus
+  totales (llegada tarde, trabajado); una abierta de un día pasado se cierra. Hoy sin jornada no se toca.
+- **Pedir días pasados:** el jefe que gestiona a la persona (la novedad nace aprobada, §102) puede subirla hasta
+  `DIAS_ATRAS_JEFE` = 7 días atrás (`assertFechasSolicitables(fechas, hoy, minimo)`); el coordinador sigue de hoy en
+  adelante (lo suyo atrasado lo aprueba tarde el jefe). En el formulario, el mínimo de las fechas cambia según la persona.
+- **En el turno:** `novedadDelHorario(notas)` (dominio, con test) reconoce el horario que dejó una aprobación ("Cambio
+  de turno #7", "Libre #12") y Equipo hoy lo devuelve en `turno.novedad_asistencia`. La pantalla dice "Libre aprobado
+  #12" o "08:00 – 15:30 · Cambio aprobado #7" (`MonitorEquipo`, `EquipoAsistencia`).
+- **Horas extra de días pasados:** ya se podían pedir y aprobar (sin límite de fecha en el backend ni en la pantalla; la
+  plantilla Excel arranca en la semana anterior, §91). Sin cambios.
+- Sin migración. 542 tests, e2e 135 OK, `npm run build` sin errores. Probado en local y restaurado: Kevin sube un libre
+  del 30-nov a alguien ausente ese día → queda aprobado, la ausencia desaparece y el horario dice "Libre #15"; a 9 días →
+  "Solo se pueden registrar novedades de los últimos 7 días"; el coordinador para ayer → rechazo; un cambio pedido por
+  Juan David Cortés y movido al 27-nov (llegó 8 min tarde a las 7:00) aprobado tarde por Kevin con turno 11:00-19:00 →
+  la jornada queda finalizada sin tardanza.
+
+**Despliegue:** backend y frontend, sin migración. Backend primero.

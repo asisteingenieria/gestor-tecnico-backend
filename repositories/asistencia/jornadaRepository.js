@@ -96,7 +96,21 @@ async function vincularHorario(idjornada, horarioAsignadoId, conn = db) {
     await conn.query('UPDATE jornada SET horario_asignado_id = ? WHERE idjornada = ?', [horarioAsignadoId, idjornada]);
 }
 
+// Quita la jornada 'ausente' que dejó el cierre cuando el horario de ese día cambió después (novedad de asistencia
+// aprobada tarde, §103): un libre no es ausencia y un turno nuevo se vuelve a cerrar contra él. Solo una ausencia
+// sin eventos —nunca una jornada con marcaciones—. Devuelve si la quitó.
+async function eliminarAusenciaSinEventos(idjornada, conn = db) {
+    const [resultado] = await conn.query(
+        `DELETE FROM jornada
+          WHERE idjornada = ? AND estado = 'ausente'
+            AND NOT EXISTS (SELECT 1 FROM jornada_evento je WHERE je.jornada_id = ?)`,
+        [idjornada, idjornada]
+    );
+    return resultado.affectedRows > 0;
+}
+
 module.exports = {
+    eliminarAusenciaSinEventos,
     vincularHorario,
     findHoyParaActualizar,
     findByIdParaActualizar,

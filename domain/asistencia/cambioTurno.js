@@ -15,14 +15,22 @@ function formatearNombre(nombre) {
     return String(nombre || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, espacio, letra) => espacio + letra.toUpperCase()).trim();
 }
 
-// Solo días de hoy en adelante (fecha laboral de Bogotá, que llega como `hoy`): cambiar el turno de
-// un día que ya pasó no le sirve a nadie y descuadraría jornadas ya cerradas.
-function assertFechasSolicitables(fechas, hoy) {
+// Cuántos días atrás puede subir una novedad el jefe que gestiona a la persona (§103): queda aprobada al subirla y
+// el día se recalcula. El coordinador solo pide de hoy en adelante (lo pasado lo aprueba tarde el jefe).
+const DIAS_ATRAS_JEFE = 7;
+
+// Días desde `minimo` (por defecto hoy, fecha laboral de Bogotá) en adelante. El jefe que gestiona puede ir hasta
+// DIAS_ATRAS_JEFE atrás (§103): al aprobarse, el día ya cerrado se recalcula contra el turno nuevo.
+function assertFechasSolicitables(fechas, hoy, minimo = hoy) {
     if (fechas.length === 0) throw new ReglaAsistenciaError('El rango de fechas no tiene días');
     if (fechas.length > MAX_DIAS_CAMBIO_TURNO) {
         throw new ReglaAsistenciaError(`Un cambio de turno abarca como máximo ${MAX_DIAS_CAMBIO_TURNO} días`);
     }
-    if (fechas.some((f) => f < hoy)) throw new ReglaAsistenciaError('No se puede cambiar el turno de un día que ya pasó');
+    if (fechas.some((f) => f < minimo)) {
+        throw new ReglaAsistenciaError(minimo === hoy
+            ? 'No se puede cambiar el turno de un día que ya pasó'
+            : `Solo se pueden registrar novedades de los últimos ${DIAS_ATRAS_JEFE} días`);
+    }
 }
 
 // El horario nuevo de un cambio de horario: una plantilla, horas sueltas o descanso. El sistema no
@@ -152,8 +160,17 @@ const mensajes = {
     libreAprobado: (diasDelEmpleado) => recortar(`Tienes libre ${textoFechas(diasDelEmpleado.map((d) => d.fecha))}`)
 };
 
+// El horario que dejó una novedad de asistencia aprobada se reconoce por su nota ("Cambio de turno #7", "Libre #12",
+// que escribe la aprobación): la pantalla del equipo lo marca en el turno (§103). Otro horario → null.
+function novedadDelHorario(notas) {
+    const m = /^(Cambio de turno|Libre) #(\d+)/.exec(String(notas ?? ''));
+    return m ? { tipo: m[1] === 'Libre' ? 'libre' : 'cambio_turno', id: Number(m[2]) } : null;
+}
+
 module.exports = {
     MAX_DIAS_CAMBIO_TURNO,
+    DIAS_ATRAS_JEFE,
+    novedadDelHorario,
     assertFechasSolicitables,
     horarioNuevo,
     diasCambioHorario,
