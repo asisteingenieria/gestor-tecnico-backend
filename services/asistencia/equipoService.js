@@ -142,8 +142,27 @@ async function cargoDe(usersCompanyId) {
 async function equipo(directorUsersCompanyId, { alcance, campaniaId } = {}) {
     requireUsersCompanyId(directorUsersCompanyId);
     const consulta = alcanceDeConsulta({ alcance, campaniaId });
-    if (consulta.tipo === 'equipo') return estadoEnVivo(await empleadosDelArbol(directorUsersCompanyId));
+    if (consulta.tipo === 'equipo') {
+        const arbol = await empleadosDelArbol(directorUsersCompanyId);
+        const delCentro = (await restoDeSuCentro(directorUsersCompanyId, arbol)).map((e) => ({
+            ...e,
+            jefe_inmediato: e.jefe_inmediato_id === directorUsersCompanyId ? null : e.jefe_inmediato,
+            directo: null
+        }));
+        return estadoEnVivo([...arbol, ...delCentro]);
+    }
     return estadoEnVivo(await empleadosDeConsulta(directorUsersCompanyId, consulta));
+}
+
+// Coordinador (§101.1): su vista de Equipo es, sin desplegable, su equipo más el resto de su centro de costo (los de
+// otros coordinadores del mismo centro), en solo consulta. Devuelve esos otros, sin repetir a los de su árbol. Para
+// cualquier otro (jefe, director, quien ve todas las campañas) no agrega a nadie.
+async function restoDeSuCentro(usersCompanyId, yaIncluidos) {
+    const extra = await consultaExtraDe(usersCompanyId);
+    if (!extra || extra.todas) return [];
+    const ids = new Set(yaIncluidos.map((e) => Number(e.users_company_id)));
+    const roster = await empleadoRepo.findActivosPorCentroCosto(extra.centroCostoId);
+    return roster.filter((e) => !ids.has(Number(e.users_company_id)) && Number(e.users_company_id) !== Number(usersCompanyId));
 }
 
 // Estado de hoy de una lista de personas, con su turno del día (§46-§47). Lo usan "Equipo hoy" del
@@ -304,7 +323,7 @@ async function personasDelMes(directorUsersCompanyId, campaniaId) {
     const consulta = alcanceDeConsulta({ campaniaId });
     if (consulta.tipo === 'equipo') {
         const empleados = await equipoRepo.listaEmpleadosDelArbol(directorUsersCompanyId);
-        return empleados.map((empleado) => ({
+        const delArbol = empleados.map((empleado) => ({
             users_company_id: empleado.users_company_id,
             nombre: empleado.nombre_propio,
             documento: empleado.numero_identificacion,
@@ -313,6 +332,16 @@ async function personasDelMes(directorUsersCompanyId, campaniaId) {
             jefe_area: empleado.directo ? null : empleado.jefe,
             jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato
         }));
+        const delCentro = (await restoDeSuCentro(directorUsersCompanyId, delArbol)).map((empleado) => ({
+            users_company_id: empleado.users_company_id,
+            nombre: empleado.nombre,
+            documento: empleado.cedula,
+            cargo: empleado.cargo,
+            centro_costo: empleado.centro_costo,
+            jefe_area: empleado.jefe_area,
+            jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato
+        }));
+        return [...delArbol, ...delCentro];
     }
     const roster = await rosterDeConsulta(directorUsersCompanyId, consulta);
     return roster.map((empleado) => ({

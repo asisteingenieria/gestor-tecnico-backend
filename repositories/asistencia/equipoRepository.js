@@ -311,18 +311,21 @@ const CARGO_COORDINADOR = '%COORDINADOR%';
 const CENTRO_DEL_SOLICITANTE = `(SELECT csc.centro_costo_idcentro_costo FROM contrato csc
                                   JOIN estado_contrato ecsc ON ecsc.idestado_contrato = csc.estado_contrato_idestado_contrato
                                  WHERE csc.users_company_id = ? AND ecsc.nombre IN ${ACTIVOS_SQL} AND ${CONTRATO_VIGENTE('csc')})`;
-const SOLICITABLES_WHERE = `((c.jefe_inmediato_id = ? AND ${lineaVisible('c', 'jefe_inmediato_id')})
-             OR (c.centro_costo_idcentro_costo = ${CENTRO_DEL_SOLICITANTE} AND (NOT ${ES_BACKOFFICE('c')} OR ? IN ${PERSONAL_BACKOFFICE})))
-           AND NOT (${GESTOR} <=> ?) AND c.users_company_id <> ? AND ec.nombre IN (?, ?)
-           AND ${CONTRATO_VIGENTE('c')}
-           AND EXISTS (SELECT 1
-                       FROM contrato cs
-                       JOIN estado_contrato ecs ON ecs.idestado_contrato = cs.estado_contrato_idestado_contrato
-                       JOIN cargo cgs ON cgs.idcargo = cs.cargo_idcargo
-                       WHERE cs.users_company_id = ? AND ecs.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('cs')}
-                         AND UPPER(cgs.nombre) LIKE ?)`;
+// Desde §102 el jefe de área (quien gestiona la asistencia de la persona, `GESTOR`, p. ej. Kevin Buitrago) también
+// pide por la gente que gestiona, sin importar su cargo; la suya nace aprobada (`cambioTurnoService.solicitar`).
+const SOLICITABLES_WHERE = `c.users_company_id <> ? AND ec.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('c')}
+           AND (${GESTOR} = ?
+             OR (((c.jefe_inmediato_id = ? AND ${lineaVisible('c', 'jefe_inmediato_id')})
+                  OR (c.centro_costo_idcentro_costo = ${CENTRO_DEL_SOLICITANTE} AND (NOT ${ES_BACKOFFICE('c')} OR ? IN ${PERSONAL_BACKOFFICE})))
+                 AND NOT (${GESTOR} <=> ?)
+                 AND EXISTS (SELECT 1
+                             FROM contrato cs
+                             JOIN estado_contrato ecs ON ecs.idestado_contrato = cs.estado_contrato_idestado_contrato
+                             JOIN cargo cgs ON cgs.idcargo = cs.cargo_idcargo
+                             WHERE cs.users_company_id = ? AND ecs.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('cs')}
+                               AND UPPER(cgs.nombre) LIKE ?)))`;
 // Parámetros de SOLICITABLES_WHERE, en orden.
-const paramsSolicitables = (id) => [id, id, id, id, id, ...ESTADOS_CONTRATO_ACTIVOS, id, ...ESTADOS_CONTRATO_ACTIVOS, CARGO_COORDINADOR];
+const paramsSolicitables = (id) => [id, ...ESTADOS_CONTRATO_ACTIVOS, id, id, id, id, id, id, ...ESTADOS_CONTRATO_ACTIVOS, CARGO_COORDINADOR];
 
 async function solicitablesDe(usersCompanyId, conn = db) {
     const [filas] = await conn.query(

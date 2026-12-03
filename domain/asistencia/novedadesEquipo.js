@@ -37,6 +37,12 @@ function estadoSoportes(requeridos, cargados, documentosExpediente) {
     return tiene >= req ? 'completos' : (tiene > 0 ? 'incompletos' : 'pendientes');
 }
 
+function instante(valor) {
+    if (!valor) return null;
+    const fecha = valor instanceof Date ? valor : new Date(valor);
+    return Number.isNaN(fecha.getTime()) ? null : fecha.toISOString();
+}
+
 function presentarNovedad(fila, hoy) {
     return {
         id: fila.idnovedad_rrhh,
@@ -58,7 +64,9 @@ function presentarNovedad(fila, hoy) {
         total_dias: fila.total_dias ?? null,
         observaciones: observacionesVisibles(fila.observaciones),
         estado: estadoNovedad(fila.fecha_inicial, fila.fecha_final, hoy),
-        soportes: estadoSoportes(fila.soportes_requeridos, fila.soportes_cargados, fila.documentos_expediente)
+        soportes: estadoSoportes(fila.soportes_requeridos, fila.soportes_cargados, fila.documentos_expediente),
+        // Cuándo la registró RRHH (UTC, la pantalla la muestra en hora de Bogotá), como "Registrada" de financiera.
+        registrada_en: instante(fila.created_at)
     };
 }
 

@@ -37,8 +37,10 @@ test('presentarNovedad no expone el diagnóstico', () => {
         idnovedad_rrhh: 1, empleado_id: 7, empleado_nombre: 'Ana Pérez', empleado_identificacion: '123',
         tipo_novedad_id: 3, tipo_novedad: 'Incapacidad', fecha_inicial: new Date('2026-11-01T00:00:00Z'),
         fecha_final: new Date('2026-11-03T00:00:00Z'), total_dias: 3, contrato_vigente: 0,
-        resumen_diagnostico: 'J00 rinofaringitis', soportes_requeridos: 1, soportes_cargados: 0, documentos_expediente: 0
+        resumen_diagnostico: 'J00 rinofaringitis', soportes_requeridos: 1, soportes_cargados: 0, documentos_expediente: 0,
+        created_at: new Date('2026-11-06T18:00:00Z')
     }, '2026-11-08');
+    assert.equal(vista.registrada_en, '2026-11-06T18:00:00.000Z');
     assert.equal(vista.fecha_inicial, '2026-11-01');
     assert.equal(vista.estado, 'finalizada');
     assert.equal(vista.contrato_vigente, false);

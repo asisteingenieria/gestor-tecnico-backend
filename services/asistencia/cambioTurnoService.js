@@ -78,9 +78,18 @@ async function empleadosSolicitables({ usersCompanyId }) {
     ]);
     const aprobadorDe = conAprobador(usersCompanyId, gestorPropio);
     return empleados.map((e) => {
+        // La gestiona él (jefe de área, §102): la novedad queda aprobada al subirla, no le llega a nadie.
+        if (e.gestor_id === usersCompanyId) {
+            return {
+                users_company_id: e.users_company_id, nombre: e.nombre_propio, cedula: e.numero_identificacion, cargo: e.cargo,
+                campania: e.campania, centro_costo_id: e.centro_costo_id, centro_costo: e.centro_costo,
+                gestor_id: null, gestor: null, autoaprobada: true
+            };
+        }
         const { aprobadorId, aprobador } = aprobadorDe(e);
         const valido = aprobadorId && aprobadorId !== usersCompanyId;
         return {
+            autoaprobada: false,
             users_company_id: e.users_company_id,
             nombre: e.nombre_propio,
             cedula: e.numero_identificacion,
@@ -171,12 +180,22 @@ async function solicitar({
     const filas = await equipoRepo.solicitablesEntre(solicitanteUsersCompanyId, ids);
     const propios = new Map(filas.map((f) => [f.users_company_id, f]));
     if (ids.some((id) => !propios.has(id))) throw new NoAutorizadoError('El empleado no está a su cargo');
-    // Aprueba el jefe de operaciones del empleado o, si quien pide es ese jefe, su director (§86).
-    const aprobadorDe = conAprobador(solicitanteUsersCompanyId, { gestor_id: await equipoRepo.jefeAreaDe(solicitanteUsersCompanyId) });
-    const aprobadores = [...new Set(ids.map((id) => aprobadorDe(propios.get(id)).aprobadorId))];
-    if (aprobadores.length > 1) throw new ReglaAsistenciaError('Los dos empleados deben tener el mismo jefe de operaciones para intercambiar turnos');
-    const aprobador = aprobadores[0];
-    assertAprobador(solicitanteUsersCompanyId, aprobador);
+    // Aprueba el jefe de operaciones del empleado (§86). Si quien pide es ese jefe —el jefe de área que lo gestiona—, la
+    // novedad nace aprobada por él mismo (§102).
+    const autoaprobada = ids.every((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId);
+    let aprobador;
+    if (autoaprobada) {
+        aprobador = solicitanteUsersCompanyId;
+    } else {
+        if (ids.some((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId)) {
+            throw new ReglaAsistenciaError('Para intercambiar turnos, las dos personas deben ser de tu equipo o las dos de otro jefe de operaciones');
+        }
+        const aprobadorDe = conAprobador(solicitanteUsersCompanyId, { gestor_id: await equipoRepo.jefeAreaDe(solicitanteUsersCompanyId) });
+        const aprobadores = [...new Set(ids.map((id) => aprobadorDe(propios.get(id)).aprobadorId))];
+        if (aprobadores.length > 1) throw new ReglaAsistenciaError('Los dos empleados deben tener el mismo jefe de operaciones para intercambiar turnos');
+        aprobador = aprobadores[0];
+        assertAprobador(solicitanteUsersCompanyId, aprobador);
+    }
 
     const actuales = porEmpleadoYFecha(await horarioAsignadoRepo.findRangoPorEmpleados(ids, fechas[0], fechas[fechas.length - 1]));
     let dias;
@@ -214,10 +233,21 @@ async function solicitar({
         );
         await solicitudRepo.insertarDias(id, dias, conn);
         const [solicitud] = await conDias([await solicitudRepo.findById(id, conn)], conn);
-        const mensaje = mensajes.solicitada(solicitud.solicitante, resumenSolicitud(tipo, solicitud.dias));
-        const datos = { tipo: 'cambio_turno_solicitado', solicitudCambioTurnoId: id, mensaje };
-        notificaciones = [{ usersCompanyId: aprobador, ...datos }, ...paraFinanciera(idsFinanciera, datos)];
-        await notificar(notificaciones, conn);
+        if (autoaprobada) {
+            // El jefe de área (§102): se aplica ya, como si la hubiera aprobado, sin aviso para él mismo.
+            notificaciones = await aplicarAprobacion(solicitud, {
+                aprobadorUsersCompanyId: solicitanteUsersCompanyId,
+                comentario: 'Aprobada al registrarla: la subió el jefe de área',
+                resueltoPor: solicitadoPor,
+                idsFinanciera,
+                avisarSolicitante: false
+            }, conn);
+        } else {
+            const mensaje = mensajes.solicitada(solicitud.solicitante, resumenSolicitud(tipo, solicitud.dias));
+            const datos = { tipo: 'cambio_turno_solicitado', solicitudCambioTurnoId: id, mensaje };
+            notificaciones = [{ usersCompanyId: aprobador, ...datos }, ...paraFinanciera(idsFinanciera, datos)];
+            await notificar(notificaciones, conn);
+        }
         await conn.commit();
     } catch (e) {
         await conn.rollback();
@@ -226,7 +256,58 @@ async function solicitar({
         conn.release();
     }
     notificacionAsistenciaService.avisarEnVivo(notificaciones);
-    return { success: true, idsolicitud_cambio_turno: id };
+    if (autoaprobada) await avisarTurnoDeHoy(dias, fechaLaboral(new Date()));
+    return { success: true, idsolicitud_cambio_turno: id, autoaprobada };
+}
+
+// Reemplaza los horarios de los días de la solicitud, la marca aprobada y deja los avisos (al que pidió, a los empleados
+// y a financiera). Dentro de la transacción de quien llama: la aprobación del jefe de operaciones (`aprobar`) y la del
+// jefe de área que la sube (`solicitar`, §102). Devuelve las notificaciones para el aviso en vivo después del commit.
+async function aplicarAprobacion(solicitud, { aprobadorUsersCompanyId, comentario, resueltoPor, idsFinanciera, avisarSolicitante = true }, conn) {
+    const id = solicitud.idsolicitud_cambio_turno;
+    const empleados = [...new Set(solicitud.dias.map((d) => d.users_company_id))];
+    await horarioAsignadoRepo.insertarVarios(solicitud.dias.map((d) => ({
+        usersCompanyId: d.users_company_id,
+        fecha: d.fecha,
+        horarioPlantillaId: d.horario_plantilla_id,
+        horaEntrada: d.hora_entrada,
+        horaSalida: d.hora_salida,
+        minutosAlmuerzo: d.minutos_almuerzo,
+        horaAlmuerzoInicio: d.hora_almuerzo_inicio,
+        toleranciaEntradaMin: d.tolerancia_entrada_min,
+        esDescanso: Boolean(d.es_descanso),
+        esLibre: solicitud.tipo === 'libre',
+        creadoPor: resueltoPor,
+        notas: solicitud.tipo === 'libre' ? `Libre #${id}` : `Cambio de turno #${id}`
+    })), conn);
+    const comentarioLimpio = String(comentario || '').trim() || null;
+    await solicitudRepo.resolver(id, {
+        estado: 'aprobada', comentario: comentarioLimpio, resueltoPorUsersCompanyId: aprobadorUsersCompanyId, resueltoPor
+    }, conn);
+
+    const resumen = resumenSolicitud(solicitud.tipo, solicitud.dias);
+    const base = { solicitudCambioTurnoId: id };
+    const notificaciones = [
+        ...(avisarSolicitante
+            ? [{ ...base, usersCompanyId: solicitud.solicitante_users_company_id, tipo: 'cambio_turno_aprobado', mensaje: mensajes.aprobada(resumen, solicitud.aprobador) }]
+            : []),
+        ...empleados.map((e) => {
+            const suyos = solicitud.dias.filter((d) => d.users_company_id === e);
+            return {
+                ...base, usersCompanyId: e, tipo: 'turno_cambiado',
+                mensaje: solicitud.tipo === 'libre' ? mensajes.libreAprobado(suyos) : mensajes.turnoCambiado(suyos)
+            };
+        }),
+        ...paraFinanciera(idsFinanciera, { ...base, tipo: 'cambio_turno_aprobado', mensaje: mensajes.resueltaParaFinanciera(resumen, solicitud.aprobador, true) })
+    ];
+    await notificar(notificaciones, conn);
+    return notificaciones;
+}
+
+// El turno de hoy cambia el estado en vivo (tardanza, botón de salida): que las pantallas recarguen.
+async function avisarTurnoDeHoy(dias, hoy) {
+    const conTurnoHoy = new Set(dias.filter((d) => normalizarFecha(d.fecha) === hoy).map((d) => d.users_company_id));
+    for (const empleado of conTurnoHoy) await notificarCambioJornada(empleado, 'cambio_turno');
 }
 
 async function misSolicitudes({ usersCompanyId }) {
@@ -293,40 +374,9 @@ async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) 
         if (solicitud.dias.some((d) => d.fecha < hoy)) {
             throw new ReglaAsistenciaError('La solicitud incluye días que ya pasaron: recházala y que pidan una nueva');
         }
-
-        await horarioAsignadoRepo.insertarVarios(solicitud.dias.map((d) => ({
-            usersCompanyId: d.users_company_id,
-            fecha: d.fecha,
-            horarioPlantillaId: d.horario_plantilla_id,
-            horaEntrada: d.hora_entrada,
-            horaSalida: d.hora_salida,
-            minutosAlmuerzo: d.minutos_almuerzo,
-            horaAlmuerzoInicio: d.hora_almuerzo_inicio,
-            toleranciaEntradaMin: d.tolerancia_entrada_min,
-            esDescanso: Boolean(d.es_descanso),
-            esLibre: solicitud.tipo === 'libre',
-            creadoPor: resueltoPor,
-            notas: solicitud.tipo === 'libre' ? `Libre #${id}` : `Cambio de turno #${id}`
-        })), conn);
-        const comentarioLimpio = String(comentario || '').trim() || null;
-        await solicitudRepo.resolver(id, {
-            estado: 'aprobada', comentario: comentarioLimpio, resueltoPorUsersCompanyId: directorUsersCompanyId, resueltoPor
+        notificaciones = await aplicarAprobacion(solicitud, {
+            aprobadorUsersCompanyId: directorUsersCompanyId, comentario, resueltoPor, idsFinanciera
         }, conn);
-
-        const resumen = resumenSolicitud(solicitud.tipo, solicitud.dias);
-        const base = { solicitudCambioTurnoId: id };
-        notificaciones = [
-            { ...base, usersCompanyId: solicitud.solicitante_users_company_id, tipo: 'cambio_turno_aprobado', mensaje: mensajes.aprobada(resumen, solicitud.aprobador) },
-            ...empleados.map((e) => {
-                const suyos = solicitud.dias.filter((d) => d.users_company_id === e);
-                return {
-                    ...base, usersCompanyId: e, tipo: 'turno_cambiado',
-                    mensaje: solicitud.tipo === 'libre' ? mensajes.libreAprobado(suyos) : mensajes.turnoCambiado(suyos)
-                };
-            }),
-            ...paraFinanciera(idsFinanciera, { ...base, tipo: 'cambio_turno_aprobado', mensaje: mensajes.resueltaParaFinanciera(resumen, solicitud.aprobador, true) })
-        ];
-        await notificar(notificaciones, conn);
         await conn.commit();
     } catch (e) {
         await conn.rollback();
@@ -335,9 +385,7 @@ async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) 
         conn.release();
     }
     notificacionAsistenciaService.avisarEnVivo(notificaciones);
-    // El turno de hoy cambia el estado en vivo (tardanza, botón de salida): que las pantallas recarguen.
-    const conTurnoHoy = new Set(solicitud.dias.filter((d) => d.fecha === hoy).map((d) => d.users_company_id));
-    for (const empleado of conTurnoHoy) await notificarCambioJornada(empleado, 'cambio_turno');
+    await avisarTurnoDeHoy(solicitud.dias, hoy);
     return { success: true };
 }
 

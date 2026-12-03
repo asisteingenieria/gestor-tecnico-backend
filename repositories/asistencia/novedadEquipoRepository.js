@@ -35,7 +35,7 @@ async function listarDelArbol({ idsArbol, raizUsersCompanyId, desde, hasta, empl
     }
 
     const [filas] = await conn.query(
-        `SELECT nr.idnovedad_rrhh, nr.fecha_inicial, nr.fecha_final, nr.fecha_retorno, nr.total_dias,
+        `SELECT nr.idnovedad_rrhh, nr.fecha_inicial, nr.fecha_final, nr.fecha_retorno, nr.total_dias, nr.created_at,
                 nr.origen_incapacidad, nr.accidente_transito, nr.observaciones,
                 tn.idtipo_novedad AS tipo_novedad_id, tn.nombre AS tipo_novedad,
                 uc.id AS empleado_id, uc.nombre_propio AS empleado_nombre,

@@ -4955,3 +4955,66 @@ cualquier persona de su centro de costo, no solo para su gente directa.
 
 **Despliegue:** backend y frontend, sin migración (el frontend solo cambia textos; el backend solo ya aplica el cambio).
 Commits: back `3a3683a`, front `289f798` en `sebas-branch`, pendiente merge.
+
+### 101.1 Sin desplegable: el coordinador entra viendo su equipo y todo su centro de costo (2026-12-03)
+
+**Prueba del usuario en producción:** el coordinador de T&T seguía viendo toda la campaña en el desplegable y, al
+pedir un intercambio de turno, no encontraba a una persona de su mismo centro de costo que es de otro coordinador.
+Las dos cosas son el comportamiento **anterior** a §101: el merge de `3a3683a` no sirve hasta desplegarlo en el
+servidor (pull + `pm2 restart gestor-backend`). Con §101 el desplegable ya decía el centro de costo, no la campaña, y
+la lista de novedades trae a todo el centro (verificado en local: Juan David Cortés, CBAT INBOUND, puede pedir para
+25 personas, entre ellas las de Kevin Buitrago y Deinise Quintero).
+
+**Ajuste pedido:** quitar el desplegable "Mi equipo / …" al coordinador y que entre viendo directo todo su centro.
+- `equipoService.restoDeSuCentro`: para el coordinador (`consultaExtraDe` sin `todas`) agrega a Equipo hoy
+  (`equipo`) y al Histórico (`personasDelMes`) la gente activa de su centro de costo que no está en su árbol, con su
+  `jefe_inmediato` (su coordinador) para filtrar por él. A los demás jefes no les agrega a nadie.
+  `findActivosDonde` trae ahora `jefe_inmediato_id`/`jefe_inmediato`.
+- Frontend: `useAlcanceEquipo` ya no prende el filtro para el coordinador e ignora `?campania=`; devuelve
+  `centroCoordinador` para el subtítulo ("28 personas · tu equipo y Cbat inbound") en Hoy (`MonitorEquipo`,
+  `EquipoAsistencia`) e Histórico (`EquipoMensual`). Horarios no cambia: muestra a quien gestiona.
+- Sigue siendo solo consulta fuera de su equipo. Su propia gente directa de otro centro (si la tiene) sigue saliendo,
+  porque es suya (en local, 1 de CBAT OUTBOUND en el Equipo de Juan David Cortés).
+- Intercambio: las dos personas deben tener el mismo jefe de operaciones (§86), también si son de coordinadores distintos.
+- Sin migración. 540 tests, e2e 135 OK, `npm run build` sin errores.
+
+**Despliegue:** backend (pull + `pm2 restart gestor-backend`) y frontend (pull + `npm install && npm run build`).
+
+### 101.2 Novedades del equipo: fecha y hora en que RRHH registró la novedad (2026-12-03)
+
+**Pedido:** que en Equipo → Novedades (las de RRHH de su gente, §56) el jefe vea cuándo se subió cada novedad, como la
+columna "Registrada" de las novedades de financiera.
+
+- `novedadEquipoRepository.historial` trae `nr.created_at` (ya ordenaba por él) y `presentarNovedad` lo devuelve como
+  `registrada_en` (instante ISO en UTC, con test).
+- `NovedadesEquipo.jsx`: primera columna **"Registrada"** con fecha y hora de Bogotá (mismo formato que
+  `NovedadesRRHH.jsx`) y la misma columna en el CSV de "Exportar".
+- Sin migración. 540 tests. Verificado en local: 164 novedades del árbol de un jefe; las del cargue masivo salen
+  "25/11/2026, 3:04 p. m." (20:04 UTC). `npm run build` sin errores.
+
+**Despliegue:** backend y frontend, sin migración. Backend primero (sin él la columna sale "—").
+
+## 102. El jefe de área sube novedades de asistencia y quedan aprobadas (2026-12-03)
+
+**Pedido:** que los jefes de área (p. ej. Kevin Buitrago, jefe de operaciones) también puedan subir novedades de
+asistencia —cambio de turno, libre, intercambio— y que las que suba un jefe queden aprobadas, sin que nadie las apruebe.
+
+- **Quién:** quien gestiona la asistencia de la persona (`GESTOR` de `equipoRepository`: gestor de asistencia, regla de
+  formación/backoffice o jefe de área), sin importar su cargo. `SOLICITABLES_WHERE` suma `GESTOR = solicitante` a lo del
+  coordinador (§86, §101). Con eso `puede_solicitar` y `canSolicitarCambioTurno` ya lo dejan pasar.
+- **Aprobada al subirla:** en `cambioTurnoService.solicitar`, si todas las personas las gestiona quien pide, la solicitud
+  se crea con él como aprobador y, en la misma transacción, se aplica con `aplicarAprobacion` (el mismo paso de
+  `aprobar`: reemplaza los horarios —libre, descanso o turno nuevo—, queda `aprobada`, `comentario` = "Aprobada al
+  registrarla: la subió el jefe de área", `resuelta_en`). Avisos al empleado ("turno_cambiado") y a financiera, no a él.
+  La respuesta trae `autoaprobada: true`. Un intercambio va completo a un aprobador: las dos personas suyas o ninguna.
+- `empleadosSolicitables` marca cada persona con `autoaprobada`. Las del coordinador siguen llegándole al jefe de
+  operaciones como antes.
+- **Frontend** (`CambiosTurno.jsx`): con una persona que gestiona, "La gestionas tú: queda aprobada al enviarla", botón
+  "Registrar y aprobar", aviso "Novedad registrada y aprobada: el horario ya quedó cambiado."; el segundo del
+  intercambio se ofrece del mismo grupo.
+- Sin migración. 540 tests, e2e 135 OK, `npm run build` sin errores. Probado en local con Kevin Buitrago: puede subir
+  para las 127 personas que gestiona; un libre del 20-dic quedó aprobado por él al instante, el horario con
+  `es_libre = 1` ("Libre #14"), un aviso al empleado y tres a financiera; datos de prueba borrados. Juan David Cortés
+  (coordinador) sigue enviando a Kevin (24) y a Nelson Acero (1).
+
+**Despliegue:** backend y frontend, sin migración. Backend primero.
