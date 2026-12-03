@@ -7,6 +7,9 @@ const notificacionRepo = require('../../repositories/asistencia/notificacionAsis
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const horarioPlantillaRepo = require('../../repositories/asistencia/horarioPlantillaRepository');
 const equipoRepo = require('../../repositories/asistencia/equipoRepository');
+const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
+const cierreService = require('./cierreService');
+const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
 const notificacionAsistenciaService = require('./notificacionAsistenciaService');
 const { notificarCambioJornada } = require('./notificacionService');
 const {
@@ -174,15 +177,16 @@ async function solicitar({
         ids = [Number(empleadoId)];
         fechas = fechasDelRango(desde, fin);
     }
-    assertFechasSolicitables(fechas, fechaLaboral(new Date()));
 
     if (new Set(ids).size !== ids.length) throw new ReglaAsistenciaError('Para intercambiar turnos elija dos empleados distintos');
     const filas = await equipoRepo.solicitablesEntre(solicitanteUsersCompanyId, ids);
     const propios = new Map(filas.map((f) => [f.users_company_id, f]));
     if (ids.some((id) => !propios.has(id))) throw new NoAutorizadoError('El empleado no está a su cargo');
     // Aprueba el jefe de operaciones del empleado (§86). Si quien pide es ese jefe —el jefe de área que lo gestiona—, la
-    // novedad nace aprobada por él mismo (§102).
+    // novedad nace aprobada por él mismo (§102). Nadie sube días pasados (§103.1).
     const autoaprobada = ids.every((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId);
+    const hoy = fechaLaboral(new Date());
+    assertFechasSolicitables(fechas, hoy);
     let aprobador;
     if (autoaprobada) {
         aprobador = solicitanteUsersCompanyId;
@@ -242,6 +246,7 @@ async function solicitar({
                 idsFinanciera,
                 avisarSolicitante: false
             }, conn);
+            await recalcularDias(solicitud.dias, hoy, conn);
         } else {
             const mensaje = mensajes.solicitada(solicitud.solicitante, resumenSolicitud(tipo, solicitud.dias));
             const datos = { tipo: 'cambio_turno_solicitado', solicitudCambioTurnoId: id, mensaje };
@@ -256,7 +261,7 @@ async function solicitar({
         conn.release();
     }
     notificacionAsistenciaService.avisarEnVivo(notificaciones);
-    if (autoaprobada) await avisarTurnoDeHoy(dias, fechaLaboral(new Date()));
+    if (autoaprobada) await avisarTurnoDeHoy(dias, hoy);
     return { success: true, idsolicitud_cambio_turno: id, autoaprobada };
 }
 
@@ -302,6 +307,35 @@ async function aplicarAprobacion(solicitud, { aprobadorUsersCompanyId, comentari
     ];
     await notificar(notificaciones, conn);
     return notificaciones;
+}
+
+// Días de hoy o anteriores de una novedad recién aprobada (§103): sus jornadas se rehacen contra el turno nuevo, como
+// la malla retroactiva (§76). La ausencia que dejó el cierre se quita y el día se vuelve a cerrar: un libre queda sin
+// ausencia y un turno nuevo sin entrada vuelve a quedar ausente. Una jornada con marcaciones recalcula llegada tarde y
+// tiempo trabajado; una que quedó abierta de un día pasado se cierra. Los días futuros no tienen jornada todavía.
+async function recalcularDias(dias, hoy, conn) {
+    const ahora = new Date();
+    const pares = new Map();
+    for (const d of dias) {
+        const fecha = normalizarFecha(d.fecha);
+        if (fecha <= hoy) pares.set(`${d.users_company_id}|${fecha}`, { empleadoId: d.users_company_id, fecha });
+    }
+    for (const { empleadoId, fecha } of pares.values()) {
+        let jornada = await jornadaRepo.findPorFecha(empleadoId, fecha, conn);
+        if (jornada?.estado === 'ausente' && await jornadaRepo.eliminarAusenciaSinEventos(jornada.idjornada, conn)) jornada = null;
+        if (!jornada || ['en_curso', 'en_pausa'].includes(jornada.estado)) {
+            // Hoy sin jornada no se toca: el estado en vivo ya lee el turno nuevo y el cierre de la noche decide.
+            if (fecha < hoy) await cierreService.normalizarJornada(empleadoId, fecha, ahora, conn);
+        } else if (jornada.estado !== 'ausente') {
+            const { estadoCalculado, eventos } = await calcularEstadoConDatos(empleadoId, fecha, jornada.idjornada, ahora, conn);
+            await jornadaRepo.actualizarTotales(jornada.idjornada, construirTotales(estadoCalculado, eventos), conn);
+        }
+        const [despues, horario] = await Promise.all([
+            jornadaRepo.findPorFecha(empleadoId, fecha, conn),
+            horarioAsignadoRepo.findByEmpleadoYFecha(empleadoId, fecha, conn)
+        ]);
+        if (despues && horario) await jornadaRepo.vincularHorario(despues.idjornada, horario.idhorario_asignado, conn);
+    }
 }
 
 // El turno de hoy cambia el estado en vivo (tardanza, botón de salida): que las pantallas recarguen.
@@ -371,12 +405,11 @@ async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) 
         // ellos (los gestiona o es su jefe inmediato, §86).
         const aCargo = new Set((await equipoRepo.solicitablesEntre(solicitud.solicitante_users_company_id, empleados, conn)).map((f) => f.users_company_id));
         if (empleados.some((e) => !aCargo.has(e))) throw new NoAutorizadoError('El empleado ya no está en el equipo de quien pidió el cambio');
-        if (solicitud.dias.some((d) => d.fecha < hoy)) {
-            throw new ReglaAsistenciaError('La solicitud incluye días que ya pasaron: recházala y que pidan una nueva');
-        }
+        // Se aprueba aunque sus días ya pasaron (§103): esos días se recalculan contra el turno nuevo.
         notificaciones = await aplicarAprobacion(solicitud, {
             aprobadorUsersCompanyId: directorUsersCompanyId, comentario, resueltoPor, idsFinanciera
         }, conn);
+        await recalcularDias(solicitud.dias, hoy, conn);
         await conn.commit();
     } catch (e) {
         await conn.rollback();

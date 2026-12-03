@@ -17,6 +17,7 @@ const novedadAsistenciaVista = require('./novedadAsistenciaVista');
 const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
 const { novedadDelDia, porEmpleado, novedadesPorFecha } = require('../../domain/asistencia/novedadesAsistencia');
 const { usaAsislock } = require('../../domain/asistencia/fuenteMarcaje');
+const { novedadDelHorario } = require('../../domain/asistencia/cambioTurno');
 
 function requireUsersCompanyId(usersCompanyId) {
     if (!usersCompanyId) throw new NoEncontradoError('Tu usuario no está vinculado a una ficha de RRHH');
@@ -200,7 +201,9 @@ async function estadoEnVivo(empleados) {
                 hora_salida: horario.hora_salida,
                 es_descanso: !!horario.es_descanso,
                 // Día libre aprobado (novedad de asistencia, §86): un descanso que se muestra como "Libre".
-                es_libre: !!horario.es_libre
+                es_libre: !!horario.es_libre,
+                // Turno que dejó una novedad de asistencia aprobada (cambio de turno, intercambio o libre, §103).
+                novedad_asistencia: novedadDelHorario(horario.notas)
             } : null,
             estado: estadoCalculado.estado,
             // Sin entrada y su turno de hoy ya empezó (§62): en el monitor, 'No ha llegado' en vez de 'Sin iniciar'.

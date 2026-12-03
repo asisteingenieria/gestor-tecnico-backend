@@ -5,6 +5,7 @@ const { ReglaAsistenciaError } = require('../../errors/AppError');
 const {
     MAX_DIAS_CAMBIO_TURNO,
     assertFechasSolicitables,
+    novedadDelHorario,
     horarioNuevo,
     diasCambioHorario,
     diasIntercambio,
@@ -23,6 +24,13 @@ test('assertFechasSolicitables acepta hoy y días futuros', () => {
 
 test('assertFechasSolicitables rechaza un día que ya pasó', () => {
     assert.throws(() => assertFechasSolicitables(['2026-10-28', '2026-10-29'], '2026-10-29'), ReglaAsistenciaError);
+});
+
+test('novedadDelHorario reconoce el horario de una novedad aprobada (§103)', () => {
+    assert.deepEqual(novedadDelHorario('Cambio de turno #7'), { tipo: 'cambio_turno', id: 7 });
+    assert.deepEqual(novedadDelHorario('Libre #12'), { tipo: 'libre', id: 12 });
+    assert.equal(novedadDelHorario('Malla 08:00-15:30'), null);
+    assert.equal(novedadDelHorario(null), null);
 });
 
 test('assertFechasSolicitables rechaza un rango vacío y uno de más de un mes', () => {
