@@ -5155,3 +5155,17 @@ directores, coordinadores (`EquipoMensual`) y financiera/Workforce (`AsistenciaM
 - **Centros de costo**: mismas líneas; un clic filtra, otro clic o "Todos" quita el filtro; filas con teclado.
 - Exportar CSV sin cambios. Pruebas: `npm test` en el frontend (`node --test`, sin librerías nuevas), 11 pruebas de
   etiquetas, semana cerrada, eje, meses y totales.
+
+#### 106.1 Gráficas por centro de costo (kit v2, 2026-12-03)
+
+El kit actualizado (`Kit Historico asistencia (1).zip`) agrega gráficas a las estadísticas por centro de costo. Se
+implementan solo la 1 y la 4, como pide: **Composición de los días** (barras apiladas al 100 %: Puntual, Tarde,
+Ausente, Novedad RRHH, Descanso y libre, Sin cerrar; ancho por el valor real, % entero que suma 100 por mayor residuo,
+etiqueta solo si cabe y nota con los que no) y **Ausentismo por semana** (tabla centros × todas las semanas del mes,
+días ausentes / días con estado de la semana completa hasta hoy, cinco niveles de rojo entre 0 y el máximo visible con
+su leyenda; 0 % sin color, semana en curso "parcial", futura "—"). Orden: composición, mapa, tabla; un solo selector de
+periodo, que en el mapa resalta la columna elegida. Las tres salen de la misma agregación (`agregarPorCentro` en
+`src/utils/historicoVisual.js`), así las cifras coinciden. Clic en barra, nombre o fila filtra la grilla (otro clic o
+"Todos" lo quita); clic en una celda del mapa filtra el centro, abre esa semana en la grilla (prop `pedido` de
+`GrillaHistorico`) y lleva la vista hasta ella. El nivel 4 claro del kit (#c9534a, 4,36:1 con blanco) se cambió a
+#c24a41 (4,83:1) para cumplir AA. 14 pruebas en `npm test` del frontend.
