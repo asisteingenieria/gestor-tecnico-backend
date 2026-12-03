@@ -5076,3 +5076,15 @@ que una novedad ya aprobada para mañana se vea en su cuadrito y en el horario.
   libre aprobado dice "Libre · Aprobado #id" en violeta.
 - Sin migración. 542 tests, `npm run build` sin errores. Probado en local y borrado: Kevin sube un cambio para el 4-dic a
   Adriannys Guédez → en su histórico el 4-dic sale `programado` con `{ cambio_turno, id 17, 13:30–21:00 }`.
+
+## 104. Filtro "Estado" en Equipo hoy para jefes, directores y coordinadores (2026-12-03)
+
+**Pedido:** filtrar por estado (Conectado, No ha llegado, Sin iniciar…) en el Equipo de jefes, directores y coordinadores.
+
+Solo frontend. Un selector "Estado" (`FiltroEstadoMonitor.jsx`; opciones y regla en `utils/monitorAsistencia.js`:
+`ESTADOS_FILTRO`, `pasaFiltroEstado`) con el estado fino de cada persona en este momento (`estadoMonitor`): Conectado,
+Break, Baño, Almuerzo, Capacitación, Desconectado, No ha llegado, Sin iniciar, Ausente, Finalizado, Novedad RRHH y
+Descanso o libre, cada uno con cuántas personas tiene. Está en `EquipoAsistencia` (jefes, directores y también
+financiera) y en `MonitorEquipo` (coordinador); se combina con los mosaicos, la búsqueda y centro de costo/cargo, y
+"Ver todos" quita los dos filtros. Si nadie de la tabla usa AsisLock (staff), sin pausas y "Conectado" dice "Presente".
+Sin migración ni cambios de backend.
