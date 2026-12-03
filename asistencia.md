@@ -4954,3 +4954,4 @@ cualquier persona de su centro de costo, no solo para su gente directa.
   personas, todas de ese centro. `npm run build` sin errores.
 
 **Despliegue:** backend y frontend, sin migración (el frontend solo cambia textos; el backend solo ya aplica el cambio).
+Commits: back `3a3683a`, front `289f798` en `sebas-branch`, pendiente merge.
