@@ -5129,3 +5129,29 @@ colores de `llegadaAsistencia`):
   un clic en la semana la abre o la cierra, "Ver todas" / "Solo la actual". En un mes pasado se abren todas;
 - cada grupo (centro de costo, o cargo si se agrupa así) se despliega o se contrae, con "Desplegar todos" / "Contraer todos".
 Revisado en el navegador con la coordinadora de prueba (noviembre y diciembre).
+
+### 106 Rediseño del histórico con el kit de Claude Design (2026-12-03)
+
+**Pedido:** implementar el "Kit Historico asistencia" (Descargas: instrucciones + imágenes claro/oscuro de la grilla y la
+ventana de la persona). Solo frontend; sin cambios de reglas, endpoints, permisos ni cálculos. Vale para jefes,
+directores, coordinadores (`EquipoMensual`) y financiera/Workforce (`AsistenciaMensual`, ventana de la campaña).
+
+- **Tokens** `--hist-*` en `src/styles/asiste-ui/historico.css`, un valor por tema con el `data-theme` que ya existía
+  (sin selector nuevo); los componentes no llevan colores fijos.
+- **Días**: cuadro lleno con texto, completo si cabe (~64 px, 72 para Incapacidad/Vacaciones), abreviado si no, y mínimo
+  en columnas de 38 px ("▲ Tur.", sin "⇄"; letra de 9,5 px); nunca se corta. Ya no hay puntos: trabajado con cambio =
+  su color + borde del acento y "⇄"; en turno = fondo de hoy + barra verde/ámbar. Tooltip y aria-label con persona,
+  fecha, estado, retraso exacto, novedad y cambio aprobado. Lógica pura en `src/utils/historicoVisual.js`.
+- **Grilla**: líneas de 1 px y 3 px por semana; encabezado de semana y de día (letra + número), fin de semana y hoy
+  marcados; columnas finales Punt. % y Aus.; semana cerrada = un cuadro con lo más grave ("2 aus." / "1 tarde",
+  "7 incap.", "5 punt."; futuras "—" o programados); la semana actual se centra con el scroll; encabezados, fila de
+  grupo y nombres fijos (sticky); ancho de día calculado para llenar el panel, con mínimo de 38 px y scroll horizontal.
+  Leyenda frecuente en el encabezado y botón "Leyenda" con el resto. No se virtualizó: 100 personas × 31 días fluye.
+- **KPIs** en una franja con divisores (`KpisHistorico.jsx`), sobre las personas filtradas (`totalesDeEmpleados`);
+  puntualidad "—" sin días trabajados. **Selector de mes** en español con anterior/siguiente (antes "November 2026").
+- **Ventana de la persona**: min(1380px, 96vw), foco atrapado y devuelto al nombre, dona y línea semanal en SVG
+  (hueco en semanas sin días trabajados; eje Y desde la decena inferior − 10), rejilla 4 × 2, tabla semana por semana
+  con días de 44 px y los de otro mes punteados; sin scroll horizontal desde 1366 px (verificado a 1311 px de ventana).
+- **Centros de costo**: mismas líneas; un clic filtra, otro clic o "Todos" quita el filtro; filas con teclado.
+- Exportar CSV sin cambios. Pruebas: `npm test` en el frontend (`node --test`, sin librerías nuevas), 11 pruebas de
+  etiquetas, semana cerrada, eje, meses y totales.
