@@ -5088,3 +5088,29 @@ Descanso o libre, cada uno con cuántas personas tiene. Está en `EquipoAsistenc
 financiera) y en `MonitorEquipo` (coordinador); se combina con los mosaicos, la búsqueda y centro de costo/cargo, y
 "Ver todos" quita los dos filtros. Si nadie de la tabla usa AsisLock (staff), sin pausas y "Conectado" dice "Presente".
 Sin migración ni cambios de backend.
+
+## 105. Histórico por semanas, estadística por persona y por centro de costo (2026-12-03)
+
+**Pedido:** en la grilla de colores del histórico distinguir las semanas de calendario (lunes a domingo, p. ej. lunes 30
+al domingo 6); con un clic en el nombre, una ventana con gráfica de torta y la estadística de la persona semana a semana
+hasta hoy; quitar las gráficas y la tabla de abajo y poner estadísticas por centro de costo; la grilla a todo el ancho.
+La semana que cruza de mes se cuenta completa. En todos los históricos: jefes, directores y coordinadores
+(`EquipoMensual`) y financiera y Workforce (`AsistenciaMensual`, detalle de una campaña).
+
+- **Backend (sin migración):** `fechaBogota.semanaCompleta(desde, hasta)` → lunes de la semana del 1 y domingo de la del
+  último. `resumenMensualEquipo` y el detalle de campaña de `financieraService.resumenMensual` leen jornadas, horarios y
+  novedades de ese rango y arman la fila con `resumenMensual.resumenConSemanas`: totales y `dias` siguen siendo solo del
+  mes (comparado con el código anterior en nov y dic: idénticos) y `dias_fuera_mes` trae los días de antes del 1 y después
+  del último con la misma regla. La respuesta suma `semanas_desde`/`semanas_hasta`. En financiera, `turno`/`turnos`
+  siguen siendo del mes. Tests de los dos (544).
+- **Frontend:** `utils/historicoSemanas.js` (semanas del mes, categoría de cada día, estadística hasta hoy, suma);
+  la grilla tiene una fila "Sem N · 30 nov – 6 dic" y una línea antes de cada lunes, y los cuadros se reparten el ancho.
+  Clic en el nombre → `EstadisticaEmpleadoModal` (torta del mes con la puntualidad al centro, conteos por categoría,
+  tiempo tarde, horas trabajadas y extra, y una tabla por semana con sus 7 días —clic en un día abre su trazabilidad—,
+  cambios de turno ya trabajados y programados). En lugar de las gráficas (`GraficasEquipoMes`, borrado) y la tabla por
+  empleado va `EstadisticasCentroCosto`: por centro, del mes o de una semana, con personas, puntualidad, días trabajados,
+  puntual/tarde/ausente/novedad/descanso/libre/sin cerrar, tiempo tarde y horas; clic en un centro filtra la grilla. La
+  exportación a CSV sigue con el detalle por empleado. En financiera la ventana de la campaña pasa a casi todo el ancho.
+- Comprobado con datos locales: la estadística de la pantalla da lo mismo que los totales del servidor (persona y equipo
+  de nov-2026) y la semana 6 de noviembre (30 nov – 6 dic) suma los días de diciembre. No se revisó en el navegador
+  (backend local detenido por falta de memoria).

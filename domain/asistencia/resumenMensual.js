@@ -104,6 +104,24 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
     return resumen;
 }
 
+/**
+ * El resumen del mes (`desde`–`hasta`) y, aparte, los días de las semanas que lo cruzan (§105): `entrada` trae las
+ * jornadas, novedades, descansos, libres y novedades aprobadas de las semanas completas (lunes a domingo). Los totales
+ * y la grilla son solo del mes; `dias_fuera_mes` son los días de antes del 1 y después del último, con la misma regla,
+ * para que la estadística semanal cuente la semana entera.
+ */
+function resumenConSemanas(entrada, desde, hasta) {
+    const enMes = (f) => f >= desde && f <= hasta;
+    const delMes = (coleccion, Tipo) => new Tipo([...(coleccion || [])].filter((x) => enMes(Tipo === Set ? x : x[0])));
+    const { jornadas = [], novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map() } = entrada;
+    const mes = resumenDeJornadas(
+        jornadas.filter((j) => enMes(fechaCelda(j.fecha))),
+        delMes(novedades, Map), delMes(descansos, Set), delMes(libres, Set), delMes(aprobadas, Map)
+    );
+    const semanas = resumenDeJornadas(jornadas, novedades, descansos, libres, aprobadas);
+    return { ...mes, dias_fuera_mes: semanas.dias.filter((d) => !enMes(d.fecha)) };
+}
+
 /** Map fecha → { tipo, id, hora_entrada, hora_salida } de los horarios que dejó una novedad de asistencia aprobada. */
 function aprobadasPorFecha(horarios = []) {
     const mapa = new Map();
@@ -131,4 +149,4 @@ function totalesEquipo(empleados) {
     return t;
 }
 
-module.exports = { resumenDeJornadas, totalesEquipo, aprobadasPorFecha };
+module.exports = { resumenDeJornadas, resumenConSemanas, totalesEquipo, aprobadasPorFecha };

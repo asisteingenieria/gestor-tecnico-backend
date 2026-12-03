@@ -4,9 +4,9 @@ const empleadoRepo = require('../../repositories/asistencia/empleadoRepository')
 const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
 const eventoRepo = require('../../repositories/asistencia/jornadaEventoRepository');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
-const { fechaLaboral, rangoDelMes } = require('../../utils/fechaBogota');
+const { fechaLaboral, rangoDelMes, semanaCompleta } = require('../../utils/fechaBogota');
 const { NoAutorizadoError, NoEncontradoError, ValidacionError } = require('../../errors/AppError');
-const { resumenDeJornadas, totalesEquipo, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
+const { resumenConSemanas, totalesEquipo, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
 const { calcularEstadoConDatos, calcularEstadosDelDia, construirTotales } = require('./jornadaCalculo');
 const cierreService = require('./cierreService');
 const { noHaLlegado } = require('../../domain/asistencia/reglasJornada');
@@ -371,30 +371,38 @@ async function resumenMensualEquipo({ directorUsersCompanyId, periodo, campaniaI
     const ahora = new Date();
 
     const hoy = fechaLaboral(ahora);
-    const hastaHoy = hasta < hoy ? hasta : hoy;
-    // Novedades de RRHH del mes de todo el equipo en una consulta (§71): los días cubiertos no son ausencias.
+    // Se lee de lunes a domingo de las semanas que cruzan el mes (§105): la estadística semanal cuenta la semana entera.
+    const { lunes, domingo } = semanaCompleta(desde, hasta);
+    const hastaHoy = domingo < hoy ? domingo : hoy;
+    // Novedades de RRHH de todo el equipo en una consulta (§71): los días cubiertos no son ausencias.
     const ids = personas.map((p) => p.users_company_id);
     const [novedades, horarios] = await Promise.all([
-        novedadEquipoRepo.vigentesDe(ids, desde, hasta),
-        // Días de descanso del mes completo (§73): son la malla, no hechos, así que se ven también los que vienen.
-        horarioAsignadoRepo.findRangoPorEmpleados(ids, desde, hasta)
+        novedadEquipoRepo.vigentesDe(ids, lunes, domingo),
+        // Días de descanso del rango completo (§73): son la malla, no hechos, así que se ven también los que vienen.
+        horarioAsignadoRepo.findRangoPorEmpleados(ids, lunes, domingo)
     ]);
     const novedadesDe = porEmpleado(novedades);
     const descansosDe = descansosPorEmpleado(horarios);
     const libresDe = descansosPorEmpleado(horarios.filter((h) => h.es_libre));
 
     const filas = await Promise.all(personas.map(async (persona) => {
-        await cierreService.normalizarRangoSiEsPasado(persona.users_company_id, desde, hasta, ahora);
-        const jornadas = await jornadaRepo.findRango(persona.users_company_id, desde, hasta);
+        await cierreService.normalizarRangoSiEsPasado(persona.users_company_id, lunes, domingo, ahora);
+        const jornadas = await jornadaRepo.findRango(persona.users_company_id, lunes, domingo);
         // Hasta hoy: unas vacaciones que siguen la próxima semana no cuentan días que aún no pasan.
-        const novedadesMes = novedadesPorFecha(novedadesDe.get(persona.users_company_id), desde, hastaHoy);
-        // Novedades de asistencia aprobadas del mes completo, también las que vienen (§103.2).
+        const novedadesSemanas = novedadesPorFecha(novedadesDe.get(persona.users_company_id), lunes, hastaHoy);
+        // Novedades de asistencia aprobadas, también las que vienen (§103.2).
         const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === persona.users_company_id));
-        return { ...persona, ...resumenDeJornadas(jornadas, novedadesMes, descansosDe.get(persona.users_company_id), libresDe.get(persona.users_company_id), aprobadas) };
+        return {
+            ...persona,
+            ...resumenConSemanas({
+                jornadas, novedades: novedadesSemanas, descansos: descansosDe.get(persona.users_company_id),
+                libres: libresDe.get(persona.users_company_id), aprobadas
+            }, desde, hasta)
+        };
     }));
     filas.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
 
-    return { periodo, desde, hasta, empleados: filas, totales: totalesEquipo(filas) };
+    return { periodo, desde, hasta, semanas_desde: lunes, semanas_hasta: domingo, empleados: filas, totales: totalesEquipo(filas) };
 }
 
 // Map users_company_id → Set de fechas 'AAAA-MM-DD' marcadas como descanso en su horario (§73).
