@@ -24,6 +24,8 @@ function presentarRetiro(fila) {
         fecha_ingreso: textoFecha(fila.fecha_ingreso),
         fecha_retiro: textoFecha(fila.fecha_retiro),
         tipo_retiro: fila.tipo_retiro,
+        // Último día laborado: la última jornada con entrada (§100).
+        ultima_conexion: textoFecha(fila.ultima_conexion),
         estado_rm: fila.estado_rm || null,
         fecha_retiro_rm: textoFecha(fila.fecha_retiro_rm),
         retiro_rm_registrado_por: registradoPor,

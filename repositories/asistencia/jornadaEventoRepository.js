@@ -40,4 +40,18 @@ async function findByJornadas(jornadaIds, conn = db) {
     return filas;
 }
 
-module.exports = { insertar, findByJornada, findByJornadas };
+/**
+ * Única excepción a "jornada_evento no se edita" (asistencia.md §99): la entrada que vino del molinete se mueve a
+ * la hora que corrigieron en ZKBio, como si el Gestor la hubiera leído así. Solo origen 'molinete' y tipo 'entrada'.
+ * Devuelve cuántas filas movió.
+ */
+async function moverEntradaMolinete(jornadaId, ocurridoAntes, ocurridoDespues, conn) {
+    const [resultado] = await conn.query(
+        `UPDATE jornada_evento SET ocurrido_en = ?
+          WHERE jornada_id = ? AND origen = ? AND tipo = ? AND ocurrido_en = ?`,
+        [ocurridoDespues, jornadaId, 'molinete', 'entrada', ocurridoAntes]
+    );
+    return resultado.affectedRows;
+}
+
+module.exports = { insertar, findByJornada, findByJornadas, moverEntradaMolinete };
