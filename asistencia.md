@@ -4993,3 +4993,28 @@ columna "Registrada" de las novedades de financiera.
   "25/11/2026, 3:04 p. m." (20:04 UTC). `npm run build` sin errores.
 
 **Despliegue:** backend y frontend, sin migración. Backend primero (sin él la columna sale "—").
+
+## 102. El jefe de área sube novedades de asistencia y quedan aprobadas (2026-12-03)
+
+**Pedido:** que los jefes de área (p. ej. Kevin Buitrago, jefe de operaciones) también puedan subir novedades de
+asistencia —cambio de turno, libre, intercambio— y que las que suba un jefe queden aprobadas, sin que nadie las apruebe.
+
+- **Quién:** quien gestiona la asistencia de la persona (`GESTOR` de `equipoRepository`: gestor de asistencia, regla de
+  formación/backoffice o jefe de área), sin importar su cargo. `SOLICITABLES_WHERE` suma `GESTOR = solicitante` a lo del
+  coordinador (§86, §101). Con eso `puede_solicitar` y `canSolicitarCambioTurno` ya lo dejan pasar.
+- **Aprobada al subirla:** en `cambioTurnoService.solicitar`, si todas las personas las gestiona quien pide, la solicitud
+  se crea con él como aprobador y, en la misma transacción, se aplica con `aplicarAprobacion` (el mismo paso de
+  `aprobar`: reemplaza los horarios —libre, descanso o turno nuevo—, queda `aprobada`, `comentario` = "Aprobada al
+  registrarla: la subió el jefe de área", `resuelta_en`). Avisos al empleado ("turno_cambiado") y a financiera, no a él.
+  La respuesta trae `autoaprobada: true`. Un intercambio va completo a un aprobador: las dos personas suyas o ninguna.
+- `empleadosSolicitables` marca cada persona con `autoaprobada`. Las del coordinador siguen llegándole al jefe de
+  operaciones como antes.
+- **Frontend** (`CambiosTurno.jsx`): con una persona que gestiona, "La gestionas tú: queda aprobada al enviarla", botón
+  "Registrar y aprobar", aviso "Novedad registrada y aprobada: el horario ya quedó cambiado."; el segundo del
+  intercambio se ofrece del mismo grupo.
+- Sin migración. 540 tests, e2e 135 OK, `npm run build` sin errores. Probado en local con Kevin Buitrago: puede subir
+  para las 127 personas que gestiona; un libre del 20-dic quedó aprobado por él al instante, el horario con
+  `es_libre = 1` ("Libre #14"), un aviso al empleado y tres a financiera; datos de prueba borrados. Juan David Cortés
+  (coordinador) sigue enviando a Kevin (24) y a Nelson Acero (1).
+
+**Despliegue:** backend y frontend, sin migración. Backend primero.
