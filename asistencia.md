@@ -4979,3 +4979,17 @@ la lista de novedades trae a todo el centro (verificado en local: Juan David Cor
 - Sin migración. 540 tests, e2e 135 OK, `npm run build` sin errores.
 
 **Despliegue:** backend (pull + `pm2 restart gestor-backend`) y frontend (pull + `npm install && npm run build`).
+
+### 101.2 Novedades del equipo: fecha y hora en que RRHH registró la novedad (2026-12-03)
+
+**Pedido:** que en Equipo → Novedades (las de RRHH de su gente, §56) el jefe vea cuándo se subió cada novedad, como la
+columna "Registrada" de las novedades de financiera.
+
+- `novedadEquipoRepository.historial` trae `nr.created_at` (ya ordenaba por él) y `presentarNovedad` lo devuelve como
+  `registrada_en` (instante ISO en UTC, con test).
+- `NovedadesEquipo.jsx`: primera columna **"Registrada"** con fecha y hora de Bogotá (mismo formato que
+  `NovedadesRRHH.jsx`) y la misma columna en el CSV de "Exportar".
+- Sin migración. 540 tests. Verificado en local: 164 novedades del árbol de un jefe; las del cargue masivo salen
+  "25/11/2026, 3:04 p. m." (20:04 UTC). `npm run build` sin errores.
+
+**Despliegue:** backend y frontend, sin migración. Backend primero (sin él la columna sale "—").
