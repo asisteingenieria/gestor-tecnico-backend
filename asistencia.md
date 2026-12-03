@@ -5058,3 +5058,21 @@ margen de 7 días del jefe (`DIAS_ATRAS_JEFE` y el `minimo` de `assertFechasSoli
 hoy en adelante ("No se puede cambiar el turno de un día que ya pasó"), y el formulario vuelve a `min = hoy` para todos.
 Se mantiene lo demás de §103: el jefe aprueba una pendiente aunque sus días ya pasaron y el día se recalcula
 (`recalcularDias`), y el turno de Equipo hoy muestra la novedad aprobada. 541 tests, `npm run build` sin errores.
+
+### 103.2 La novedad aprobada se ve en el histórico y en Horarios, también la que viene (2026-12-03)
+
+**Pedido:** que en el histórico de los jefes se distinga el día con cambio de turno (p. ej. Karen Tatiana Mateus, #2-#4) y
+que una novedad ya aprobada para mañana se vea en su cuadrito y en el horario.
+
+- `resumenMensual.aprobadasPorFecha(horarios)` (dominio, con test) lee de las notas del horario del mes completo las
+  novedades aprobadas (`novedadDelHorario`) → Map fecha → `{ tipo, id, hora_entrada, hora_salida }`. `resumenDeJornadas`
+  la recibe como 5.º parámetro: cada día lleva `novedad_asistencia`, y un cambio de turno de un día sin jornada todavía
+  (mañana, o hoy antes de llegar) entra a la grilla como estado `programado`. Lo usan el histórico de los jefes
+  (`equipoService.resumenMensualEquipo`) y el de financiera (`financieraService`), sin consultas nuevas.
+- Histórico (jefes y financiera): cuadrito con rayas azules "Cambio de turno aprobado" para el día que viene; el día ya
+  trabajado con cambio conserva su color de llegada (medida contra el turno nuevo) y lleva un punto azul en la esquina;
+  el título dice "Cambio de turno #4 aprobado · 10:00–17:30" o "Libre #9 aprobado". El libre sigue con rayas violeta.
+- Horarios del jefe (`GestionHorarios`): el turno que salió de un cambio lleva borde azul y "Cambio aprobado #id"; el
+  libre aprobado dice "Libre · Aprobado #id" en violeta.
+- Sin migración. 542 tests, `npm run build` sin errores. Probado en local y borrado: Kevin sube un cambio para el 4-dic a
+  Adriannys Guédez → en su histórico el 4-dic sale `programado` con `{ cambio_turno, id 17, 13:30–21:00 }`.

@@ -6,7 +6,7 @@ const eventoRepo = require('../../repositories/asistencia/jornadaEventoRepositor
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const { fechaLaboral, rangoDelMes } = require('../../utils/fechaBogota');
 const { NoAutorizadoError, NoEncontradoError, ValidacionError } = require('../../errors/AppError');
-const { resumenDeJornadas, totalesEquipo } = require('../../domain/asistencia/resumenMensual');
+const { resumenDeJornadas, totalesEquipo, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
 const { calcularEstadoConDatos, calcularEstadosDelDia, construirTotales } = require('./jornadaCalculo');
 const cierreService = require('./cierreService');
 const { noHaLlegado } = require('../../domain/asistencia/reglasJornada');
@@ -388,7 +388,9 @@ async function resumenMensualEquipo({ directorUsersCompanyId, periodo, campaniaI
         const jornadas = await jornadaRepo.findRango(persona.users_company_id, desde, hasta);
         // Hasta hoy: unas vacaciones que siguen la próxima semana no cuentan días que aún no pasan.
         const novedadesMes = novedadesPorFecha(novedadesDe.get(persona.users_company_id), desde, hastaHoy);
-        return { ...persona, ...resumenDeJornadas(jornadas, novedadesMes, descansosDe.get(persona.users_company_id), libresDe.get(persona.users_company_id)) };
+        // Novedades de asistencia aprobadas del mes completo, también las que vienen (§103.2).
+        const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === persona.users_company_id));
+        return { ...persona, ...resumenDeJornadas(jornadas, novedadesMes, descansosDe.get(persona.users_company_id), libresDe.get(persona.users_company_id), aprobadas) };
     }));
     filas.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
 
