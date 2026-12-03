@@ -151,9 +151,8 @@ async function consultarHorarios({ directorUsersCompanyId, empleadoId, desde, ha
     requireUsersCompanyId(directorUsersCompanyId);
     const consulta = alcanceDeConsulta({ alcance, campaniaId });
     if (consulta.tipo !== 'equipo') {
-        // Todas las campañas (§68) o la del coordinador (§98), en solo lectura.
-        await equipoService.assertConsultaCampania(directorUsersCompanyId, consulta);
-        const roster = await empleadoRepo.findActivosPorCampania(consulta.campaniaId);
+        // Todas las campañas (§68) o el centro de costo del coordinador (§101), en solo lectura.
+        const roster = await equipoService.rosterDeConsulta(directorUsersCompanyId, consulta);
         return horarioAsignadoRepo.findRangoPorEmpleados(roster.map((e) => e.users_company_id), desde, hasta);
     }
     if (empleadoId) {

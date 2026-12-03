@@ -4926,3 +4926,32 @@ hecho el 2026-12-02 y nunca se subió: se descartó completa (backend y frontend
 - Sin migración. 540 tests. En local la mayoría de retirados de Claro no tienen conexiones porque la base local casi
   no tiene datos de AsisLock de los agentes; la consulta se verificó con un retirado que sí (retiro y última conexión
   el 17-nov).
+
+## 101. El coordinador consulta y pide novedades por su centro de costo, no por toda la campaña (2026-12-03)
+
+**Pedido:** el coordinador no ve toda la campaña (§98) sino **su centro de costo**, que puede tener varios
+coordinadores, y las novedades de asistencia (cambio de turno, libre, intercambio, §86) las puede pedir para
+cualquier persona de su centro de costo, no solo para su gente directa.
+
+- **Consulta (reemplaza el alcance de §98):** `empleadoRepository.findCentroDeCoordinador` devuelve el centro de
+  costo de su contrato activo con la forma del filtro de Equipo: `idcampania` = la campaña de su contrato (la clave
+  que ya usa la pantalla, `?campania=<id>`) y `nombre` = el centro de costo, así que el filtro dice "Mi equipo /
+  CBAT INBOUND (28)" sin cambiar el frontend. `consultaExtraDe` trae además `centroCostoId`. `assertConsultaCampania`
+  pasó a `equipoService.rosterDeConsulta`, que valida y devuelve la gente: la de la campaña para quien ve todas
+  (§68) o `findActivosPorCentroCosto` para el coordinador (de cualquier campaña de ese centro). Lo usan Equipo hoy,
+  el histórico mensual y la consulta de horarios. `assertEmpleadoEnArbol` compara el centro de costo de la persona.
+  Sin centro de costo en su contrato, el coordinador vuelve a ver solo su equipo.
+- **Novedades de asistencia:** `SOLICITABLES_WHERE` (`equipoRepository`) suma, a la gente de la que es jefe
+  inmediato, a cualquiera con contrato vigente en el centro de costo del contrato vigente del coordinador
+  (`CENTRO_DEL_SOLICITANTE`). Siguen las reglas de §86: cargo de coordinador, nadie que él mismo gestione, no él
+  mismo; un backoffice de su centro solo si el coordinador también es de backoffice (§87). Aprueba el gestor de cada
+  persona como siempre. `solicitablesEntre` (crear y aprobar) usa la misma condición.
+- **Sigue siendo solo consulta** fuera de su equipo: horarios, horas extra y correcciones exigen `assertEmpleadoACargo`.
+- **Frontend:** solo textos (`CambiosTurno.jsx`: "Tu equipo y tu centro de costo"; comentarios del filtro).
+- Sin migración. 540 tests; e2e 135 OK (el "ajeno" ahora es de otro centro de costo y el compañero, del mismo centro).
+  Con coordinadores reales de la BD local: Juan David Cortés (T&T / CBAT INBOUND) ve "CBAT INBOUND (28)" y puede pedir
+  novedades para 25 (24 del centro + 1 directo de otro centro); el Equipo de un coordinador de CBAT OUTBOUND trae 85
+  personas, todas de ese centro. `npm run build` sin errores.
+
+**Despliegue:** backend y frontend, sin migración (el frontend solo cambia textos; el backend solo ya aplica el cambio).
+Commits: back `3a3683a`, front `289f798` en `sebas-branch`, pendiente merge.

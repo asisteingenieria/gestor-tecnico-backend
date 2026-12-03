@@ -218,35 +218,31 @@ async function main() {
     const horarios = await http('GET', `/api/asistencia/horarios?desde=${HOY}&hasta=${HOY}`, { token: sesiones.director });
     check('consultar horarios del día', horarios.status === 200 && JSON.stringify(horarios.body).includes(String(EMP.e4)), horarios.status);
 
-    // Campaña del jefe de prueba: la de su contrato. Como coordinador (§98) consulta, sin gestionar, al resto del
-    // personal de esa campaña; "ajeno" es alguien de otra campaña.
-    const CAMPANIAS_JEFE = `SELECT campania_idcampania FROM contrato
-                             WHERE campania_idcampania IS NOT NULL AND users_company_id = ?`;
-    const ajeno = await db.query(
-        `SELECT c.users_company_id AS id FROM contrato c
-          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ec.nombre IN ('activo', 'periodo_prueba') AND c.users_company_id NOT IN (?)
-           AND (c.jefe_area_id IS NULL OR c.jefe_area_id <> ?)
-           AND c.campania_idcampania IS NOT NULL AND c.campania_idcampania NOT IN (${CAMPANIAS_JEFE}) LIMIT 1`,
-        [Object.values(EMP), EMP.director, EMP.director]
-    ).then(([f]) => f[0]?.id).catch(() => null);
-    if (ajeno) {
-        r = await asignar([ajeno], mas(-60), mas(60));
-        check(`no puede asignar horario a un empleado ajeno (${ajeno}) → 403/404`, [403, 404].includes(r.status), r);
-        const t = await http('GET', `/api/asistencia/equipo/${ajeno}/jornadas`, { token: sesiones.director });
-        check('no puede ver jornadas de un empleado de otra campaña → 403/404', [403, 404].includes(t.status), t);
-    }
-    const companero = await db.query(
+    // Centro de costo del jefe de prueba: el de su contrato. Como coordinador (§101; en §98 era la campaña) consulta,
+    // sin gestionar, al resto del personal de ese centro; "ajeno" es alguien de otro centro de costo.
+    const CENTRO_JEFE = `SELECT centro_costo_idcentro_costo FROM contrato
+                          WHERE centro_costo_idcentro_costo IS NOT NULL AND users_company_id = ?`;
+    const fuera = (extra) => db.query(
         `SELECT c.users_company_id AS id FROM contrato c
           JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          WHERE ec.nombre IN ('activo', 'periodo_prueba') AND c.users_company_id NOT IN (?)
            AND (c.jefe_area_id IS NULL OR c.jefe_area_id <> ?) AND (c.jefe_inmediato_id IS NULL OR c.jefe_inmediato_id <> ?)
-           AND c.campania_idcampania IN (${CAMPANIAS_JEFE}) LIMIT 1`,
-        [Object.values(EMP), EMP.director, EMP.director, EMP.director]
+           AND c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2 WHERE c2.users_company_id = c.users_company_id)
+           AND ${extra} LIMIT 1`,
+        [Object.values(EMP), EMP.director, EMP.director, EMP.director, EMP.director]
     ).then(([f]) => f[0]?.id).catch(() => null);
+    const ajeno = await fuera(`c.centro_costo_idcentro_costo IS NOT NULL AND c.centro_costo_idcentro_costo NOT IN (${CENTRO_JEFE})
+           AND c.campania_idcampania NOT IN (SELECT campania_idcampania FROM contrato WHERE campania_idcampania IS NOT NULL AND users_company_id = ?)`);
+    if (ajeno) {
+        r = await asignar([ajeno], mas(-60), mas(60));
+        check(`no puede asignar horario a un empleado ajeno (${ajeno}) → 403/404`, [403, 404].includes(r.status), r);
+        const t = await http('GET', `/api/asistencia/equipo/${ajeno}/jornadas`, { token: sesiones.director });
+        check('no puede ver jornadas de un empleado de otro centro de costo → 403/404', [403, 404].includes(t.status), t);
+    }
+    const companero = await fuera(`c.centro_costo_idcentro_costo IN (${CENTRO_JEFE}) AND ? IS NOT NULL`);
     if (companero) {
         const t = await http('GET', `/api/asistencia/equipo/${companero}/jornadas`, { token: sesiones.director });
-        check(`el coordinador consulta a alguien de su campaña que no es de su equipo (${companero}) → 200 (§98)`, t.status === 200, t);
+        check(`el coordinador consulta a alguien de su centro de costo que no es de su equipo (${companero}) → 200 (§101)`, t.status === 200, t);
         r = await asignar([companero], mas(-60), mas(60));
         check('pero no le asigna horario → 403/404', [403, 404].includes(r.status), r);
     }
