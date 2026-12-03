@@ -35,15 +35,17 @@ async function assertEmpleadoEnArbol(directorUsersCompanyId, empleadoId) {
     const extra = await consultaExtraDe(directorUsersCompanyId);
     if (extra) {
         const empleado = await empleadoRepo.findActivo(empleadoId);
-        if (empleado && (extra.todas || extra.campanias.some((c) => Number(c.idcampania) === Number(empleado.idcampania)))) return;
+        const visible = extra.todas || (extra.centroCostoId != null && Number(empleado?.centro_costo_id) === extra.centroCostoId);
+        if (empleado && visible) return;
     }
     throw new NoAutorizadoError('El empleado no está a su cargo');
 }
 
 // Qué más consulta, fuera de su equipo, y siempre en solo lectura:
 //   - { todas: true }: los cargos que ven todas las campañas (§68, Director de Tecnología).
-//   - { todas: false, campanias }: el coordinador con equipo ve el resto del personal de su campaña (§98), para
-//     cubrir el equipo de un coordinador que faltó.
+//   - { todas: false, campanias, centroCostoId }: el coordinador con equipo ve el resto del personal de SU CENTRO DE
+//     COSTO (§101; en §98 era toda la campaña), para cubrir el equipo de un coordinador que faltó. `campanias` trae una
+//     sola entrada para el filtro de la pantalla: la campaña de su contrato como clave y el centro de costo como nombre.
 //   - null: solo su equipo.
 // Se calcula en cada petición, por el cargo de su contrato activo, para que siga a RRHH.
 async function consultaExtraDe(usersCompanyId) {
@@ -51,16 +53,19 @@ async function consultaExtraDe(usersCompanyId) {
     const cargo = await equipoRepo.cargoDe(usersCompanyId);
     if (veTodasLasCampanias(cargo)) return { todas: true, campanias: null };
     if (!esCoordinador(cargo) || !(await equipoRepo.tienePersonalACargo(usersCompanyId))) return null;
-    const campanias = await empleadoRepo.findCampaniasDeCoordinador(usersCompanyId);
-    return campanias.length > 0 ? { todas: false, campanias } : null;
+    const [centro] = await empleadoRepo.findCentroDeCoordinador(usersCompanyId);
+    return centro ? { todas: false, campanias: [centro], centroCostoId: Number(centro.centro_costo_id) } : null;
 }
 
-// ¿Puede consultar ese alcance (todas las campañas o una) fuera de su equipo?
-async function assertConsultaCampania(usersCompanyId, consulta) {
+// ¿Puede consultar ese alcance (todas las campañas o una) fuera de su equipo? Devuelve los empleados activos de ese
+// alcance: los de la campaña (§68) o, para el coordinador, los de su centro de costo (§101).
+async function rosterDeConsulta(usersCompanyId, consulta) {
     const extra = await consultaExtraDe(usersCompanyId);
-    if (extra?.todas) return;
-    if (extra && consulta.tipo === 'campania' && extra.campanias.some((c) => Number(c.idcampania) === consulta.campaniaId)) return;
-    throw new NoAutorizadoError(extra ? 'Solo puedes consultar el personal de tu campaña' : 'Solo puedes consultar la asistencia de tu equipo');
+    if (extra?.todas) return empleadoRepo.findActivosPorCampania(consulta.campaniaId);
+    if (extra && consulta.tipo === 'campania' && extra.campanias.some((c) => Number(c.idcampania) === consulta.campaniaId)) {
+        return empleadoRepo.findActivosPorCentroCosto(extra.centroCostoId);
+    }
+    throw new NoAutorizadoError(extra ? 'Solo puedes consultar el personal de tu centro de costo' : 'Solo puedes consultar la asistencia de tu equipo');
 }
 
 // Cargos con consulta de la asistencia de todas las campañas (§68), por el cargo de su contrato activo.
@@ -70,7 +75,7 @@ async function veTodasLasCampaniasDe(usersCompanyId) {
     return veTodasLasCampanias(await equipoRepo.cargoDe(usersCompanyId));
 }
 
-// Campañas para el filtro de "Equipo": todas (§68) o las del coordinador (§98).
+// Campañas para el filtro de "Equipo": todas (§68) o, para el coordinador, su centro de costo (§101).
 async function campaniasVisibles(usersCompanyId) {
     requireUsersCompanyId(usersCompanyId);
     const extra = await consultaExtraDe(usersCompanyId);
@@ -78,10 +83,10 @@ async function campaniasVisibles(usersCompanyId) {
     return extra.todas ? empleadoRepo.findCampaniasConEmpleados() : extra.campanias;
 }
 
-// Personas activas de todas las campañas (campaniaId null) o de una (§68), con la forma de las
-// pantallas de equipo.
-async function empleadosDeCampania(campaniaId) {
-    const roster = await empleadoRepo.findActivosPorCampania(campaniaId);
+// Personas activas del alcance (todas las campañas, una, o el centro de costo del coordinador), con la forma de
+// las pantallas de equipo.
+async function empleadosDeConsulta(usersCompanyId, consulta) {
+    const roster = await rosterDeConsulta(usersCompanyId, consulta);
     return roster.map((e) => ({ ...e, jefe_inmediato: null, directo: null }));
 }
 
@@ -122,7 +127,7 @@ async function permisosEquipo(usersCompanyId) {
         consultaExtraDe(usersCompanyId)
     ]);
     const verTodas = Boolean(extra?.todas);
-    // ver_campania (§98): el coordinador consulta además el personal de su campaña.
+    // ver_campania (§98, §101): el coordinador consulta además el personal de su centro de costo.
     return { puede_ver: tienePersonal || verTodas, puede_gestionar: puedeGestionar, ver_todas_campanias: verTodas, ver_campania: Boolean(extra && !extra.todas) };
 }
 
@@ -138,8 +143,7 @@ async function equipo(directorUsersCompanyId, { alcance, campaniaId } = {}) {
     requireUsersCompanyId(directorUsersCompanyId);
     const consulta = alcanceDeConsulta({ alcance, campaniaId });
     if (consulta.tipo === 'equipo') return estadoEnVivo(await empleadosDelArbol(directorUsersCompanyId));
-    await assertConsultaCampania(directorUsersCompanyId, consulta);
-    return estadoEnVivo(await empleadosDeCampania(consulta.campaniaId));
+    return estadoEnVivo(await empleadosDeConsulta(directorUsersCompanyId, consulta));
 }
 
 // Estado de hoy de una lista de personas, con su turno del día (§46-§47). Lo usan "Equipo hoy" del
@@ -310,8 +314,7 @@ async function personasDelMes(directorUsersCompanyId, campaniaId) {
             jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato
         }));
     }
-    await assertConsultaCampania(directorUsersCompanyId, consulta);
-    const roster = await empleadoRepo.findActivosPorCampania(consulta.campaniaId);
+    const roster = await rosterDeConsulta(directorUsersCompanyId, consulta);
     return roster.map((empleado) => ({
         users_company_id: empleado.users_company_id,
         nombre: empleado.nombre,
@@ -410,7 +413,7 @@ module.exports = {
     puedeVerEquipo,
     permisosEquipo,
     veTodasLasCampaniasDe,
-    assertConsultaCampania,
+    rosterDeConsulta,
     campaniasVisibles,
     cargoDe,
     equipo,

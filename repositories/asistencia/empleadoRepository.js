@@ -46,36 +46,52 @@ async function findCampaniasConEmpleados(conn = db) {
 }
 
 /**
- * Campaña del coordinador (§98): SOLO la de su propio contrato activo, con sus empleados activos. Lo que consulta
- * además de su equipo. No suma las campañas de su gente: un coordinador de BACK con dos personas en OBAMACARE no
- * ve todo OBAMACARE (a esas dos las sigue viendo en "Mi equipo").
+ * Centro de costo del coordinador (§101, antes §98 era toda su campaña): el de su propio contrato activo, con sus
+ * empleados activos. Es lo que consulta además de su equipo; un centro puede tener varios coordinadores y uno cubre
+ * al que faltó. Sale con la forma del filtro de campañas de "Equipo": `idcampania` = la campaña de su contrato (la
+ * clave que usa la pantalla) y `nombre` = el centro de costo. Sin centro de costo, nada.
  */
-async function findCampaniasDeCoordinador(usersCompanyId, conn = db) {
+async function findCentroDeCoordinador(usersCompanyId, conn = db) {
     const [filas] = await conn.query(
-        `SELECT cam.idcampania, cam.nombre, COUNT(DISTINCT c.users_company_id) AS empleados
-         FROM contrato c
-         JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         JOIN campania cam ON cam.idcampania = c.campania_idcampania
-         WHERE ec.nombre IN (?, ?)
-           AND cam.idcampania IN (
-               SELECT p.campania_idcampania
-               FROM contrato p
-               JOIN estado_contrato ep ON ep.idestado_contrato = p.estado_contrato_idestado_contrato
-               WHERE ep.nombre IN (?, ?) AND p.users_company_id = ?)
-         GROUP BY cam.idcampania
-         ORDER BY cam.nombre`,
-        [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, usersCompanyId]
+        `SELECT p.campania_idcampania AS idcampania, p.centro_costo_idcentro_costo AS centro_costo_id,
+                cc.nombre AS nombre, cam.nombre AS campania,
+                (SELECT COUNT(DISTINCT c.users_company_id)
+                   FROM contrato c
+                   JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+                  WHERE ec.nombre IN (?, ?) AND ${CONTRATO_ACTIVO}
+                    AND c.centro_costo_idcentro_costo = p.centro_costo_idcentro_costo) AS empleados
+         FROM contrato p
+         JOIN estado_contrato ep ON ep.idestado_contrato = p.estado_contrato_idestado_contrato
+         JOIN centro_costo cc ON cc.idcentro_costo = p.centro_costo_idcentro_costo
+         LEFT JOIN campania cam ON cam.idcampania = p.campania_idcampania
+         WHERE p.users_company_id = ? AND ep.nombre IN (?, ?) AND p.campania_idcampania IS NOT NULL
+         ORDER BY p.idcontrato DESC
+         LIMIT 1`,
+        [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
     );
     return filas.map((f) => ({ ...f, empleados: Number(f.empleados) }));
 }
 
 /** Empleados activos de una campaña (o de todas, con campaniaId null), con su jefe de área. */
-async function findActivosPorCampania(campaniaId, conn = db) {
+function findActivosPorCampania(campaniaId, conn = db) {
+    return findActivosDonde({ campaniaId }, conn);
+}
+
+/** Empleados activos de un centro de costo, de cualquier campaña (lo que consulta el coordinador, §101). */
+function findActivosPorCentroCosto(centroCostoId, conn = db) {
+    return findActivosDonde({ centroCostoId }, conn);
+}
+
+async function findActivosDonde({ campaniaId = null, centroCostoId = null }, conn = db) {
     const condiciones = ['ec.nombre IN (?, ?)', CONTRATO_ACTIVO];
     const parametros = [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS];
     if (campaniaId) {
         condiciones.push('c.campania_idcampania = ?');
         parametros.push(campaniaId);
+    }
+    if (centroCostoId) {
+        condiciones.push('c.centro_costo_idcentro_costo = ?');
+        parametros.push(centroCostoId);
     }
     const [filas] = await conn.query(
         `SELECT uc.id AS users_company_id, uc.numero_identificacion AS cedula, ${NOMBRE} AS nombre,
@@ -142,4 +158,4 @@ async function findNumerosRetirados(numeros, conn = db) {
     return filas.map((f) => f.numero);
 }
 
-module.exports = { findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findCampaniasDeCoordinador, findActivosPorCampania, findActivo };
+module.exports = { findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };
