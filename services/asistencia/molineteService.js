@@ -223,11 +223,11 @@ const filaDeMarcacion = (m) => ({
 });
 
 /**
- * Deja las marcaciones que entran a la asistencia, sin guardar las demás (asistencia.md §112):
+ * Deja las marcaciones que entran a la asistencia (asistencia.md §112):
  * las de un área de staff, todas; las de un área "por persona" (AGENTES CLARO, SERVGENERALES…),
  * solo las de quien según su ficha no marca por AsisLock —un jefe o un auxiliar de servicios
- * generales mal ubicado en ZKBio—, y no las de los agentes; las de cualquier otra área, ninguna.
- * Una consulta de ficha por cédula, una vez por lote.
+ * generales mal ubicado en ZKBio—; las de los agentes se guardan como ignoradas, sin ficha, para que la
+ * marca de agua avance; las de cualquier otra área no entran. Una consulta de ficha por cédula por lote.
  */
 async function filtrarPorArea(filas, params, contar) {
     const porCedula = new Map();
@@ -242,22 +242,46 @@ async function filtrarPorArea(filas, params, contar) {
         return porCedula.get(cedula);
     };
     const quedan = [];
+    const noStaff = [];
     for (const fila of filas) {
         const tratamiento = molinete.tratamientoPorArea(fila.departamento, params);
         if (tratamiento === 'procesar' || (tratamiento === 'por_persona' && await aceptada(fila.cedula))) {
             quedan.push(fila);
+        } else if (tratamiento === 'descartar') {
+            contar('fuera_de_area');
         } else {
-            contar(tratamiento === 'descartar' ? 'fuera_de_area' : 'no_staff');
+            noStaff.push(fila);
         }
     }
+    // Las de agentes se guardan como ignoradas (sin ficha): si no, la marca de agua no pasa de ellas y el
+    // intermediario las volvería a mandar en cada pasada hasta que llegue una del staff.
+    const copias = noStaff.map(copiaIgnorada).filter(Boolean);
+    const nuevas = await marcacionRepo.guardarIgnoradas(copias);
+    for (let i = 0; i < noStaff.length; i++) contar(i < nuevas ? 'no_staff' : 'duplicado');
     return quedan;
+}
+
+function copiaIgnorada(fila) {
+    const registradoEnOrigen = textoBogotaAInstante(fila.create_time);
+    if (!fila.unique_key || !registradoEnOrigen) return null;
+    return {
+        uniqueKey: fila.unique_key,
+        pin: fila.pin ? String(fila.pin).slice(0, 30) : null,
+        cedula: asislock.normalizarCedula(fila.cedula)?.slice(0, 30) ?? null,
+        departamento: fila.departamento ? String(fila.departamento).trim().slice(0, 60) : null,
+        lector: fila.lector ? String(fila.lector).slice(0, 60) : null,
+        sentido: molinete.sentidoDeLector(fila.lector),
+        ocurridoEn: textoBogotaAInstante(fila.event_time),
+        registradoEnOrigen,
+        motivo: 'no_staff'
+    };
 }
 
 /**
  * Marcaciones que empuja el intermediario (asistencia.md §80): las mismas filas de
  * molineteOrigenRepository.findDesde y el mismo procesar() que la lectura directa, así que un
- * reenvío no duplica nada (llave unique_key). Lo que no es del staff se descarta sin guardar
- * (filtrarPorArea).
+ * reenvío no duplica nada (llave unique_key). Lo de agentes queda guardado como ignorado, sin
+ * ficha (filtrarPorArea).
  * @returns {{ recibidas: number, resultados: Object, errores: Array }}
  */
 async function recibirLote(marcaciones, ahora = new Date()) {

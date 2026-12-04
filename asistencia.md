@@ -5324,8 +5324,10 @@ el intermediario no las lee y el Gestor las descartaría como `fuera_de_area`.
   CAFETERIA, ASISTE, CLIENTESCLARO, PUSHER; `'-'` = ninguna; VISITANTES no, no tienen ficha). En esas, cada marcación se
   relaciona por cédula y se aplica solo si la ficha activa dice que la persona **no** marca por AsisLock
   (`fuenteMarcaje.usaAsislock`: centro de staff, o cargo que no es agente/asesor/coordinador/backoffice; un jefe entra
-  aunque esté en un centro de campaña). Las de agentes cuentan `no_staff` y no se guardan; las de otras áreas,
-  `fuera_de_area`. Así los agentes siguen solo con AsisLock y Mayra o servicios generales entran solos.
+  aunque esté en un centro de campaña). Las de agentes cuentan `no_staff` y se guardan en `molinete_marcacion` como
+  `ignorado`, sin ficha (`guardarIgnoradas`, un INSERT IGNORE por lote): sin eso la marca de agua no avanzaba y el
+  intermediario las reenviaba en cada pasada hasta que llegara una del staff (visto en local: las mismas 20 cada 2 s).
+  No salen en ninguna pantalla (las consultas van por ficha). Las de otras áreas, `fuera_de_area`. Así los agentes siguen solo con AsisLock y Mayra o servicios generales entran solos.
   Dominio: `molinete.areasDeLectura`, `tratamientoPorArea`, `aceptarPorFicha` (con tests); servicio:
   `molineteService.filtrarPorArea`, que usan `recibirLote` y la lectura directa; `estadoLectura` devuelve la unión, así
   que el **intermediario no cambia** (lee lo que el Gestor le dice). Sin migración: basta desplegar y reiniciar. El

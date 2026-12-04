@@ -31,6 +31,23 @@ async function guardar(m, conn = db) {
 }
 
 /**
+ * Guarda en una consulta las marcaciones que no entran a la asistencia (agentes en un área que se lee por
+ * persona, asistencia.md §112), como `ignorado` y sin ficha, solo para que la marca de agua avance y no se
+ * vuelvan a leer en cada pasada. Las que ya estaban se saltan (unique_key). Devuelve cuántas eran nuevas.
+ */
+async function guardarIgnoradas(marcaciones, conn = db) {
+    if (marcaciones.length === 0) return 0;
+    const [r] = await conn.query(
+        `INSERT IGNORE INTO molinete_marcacion
+            (unique_key, pin, cedula, departamento, lector, sentido, ocurrido_en, registrado_en_origen, resultado, motivo)
+         VALUES ?`,
+        [marcaciones.map((m) => [m.uniqueKey, m.pin, m.cedula, m.departamento, m.lector, m.sentido, m.ocurridoEn,
+            m.registradoEnOrigen, 'ignorado', m.motivo])]
+    );
+    return r.affectedRows;
+}
+
+/**
  * Marcaciones de uno o varios empleados en un día de Bogotá, [desde, hasta) en UTC.
  * Incluye las rechazadas para la auditoría; quien las use decide si las filtra.
  */
@@ -86,6 +103,7 @@ async function actualizarDesdeOrigen(idmolineteMarcacion, { uniqueKey, ocurridoE
 }
 
 module.exports = {
+    guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
     findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen
 };
