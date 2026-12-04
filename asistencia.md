@@ -5318,8 +5318,20 @@ el intermediario no las lee y el Gestor las descartaría como `fuera_de_area`.
 - **Servicios generales:** agregar el área al parámetro y reiniciar (el parámetro se guarda en memoria):
   `UPDATE asistencia_parametro SET valor = 'STAFF,ADMINISTRATIVO,TECNOLOGIA,SERVGENERALES' WHERE clave = 'molinete_departamentos';`
   y `pm2 restart gestor-backend`.
-- **AGENTES CLARO no se agrega:** entrarían los agentes, que marcan por AsisLock. A Mayra la tiene que pasar a STAFF el
-  administrador del molinete. Pendiente decidir si el Gestor filtra por persona (staff según su ficha) en vez de por área.
+- **Áreas por persona (mismo día, back siguiente a 89b5c5a):** el Gestor ya no depende de que ZKBio tenga a la persona en el
+  área correcta. Además de las áreas de staff (`molinete_departamentos`, se procesan como siempre) lee las de
+  `molinete_departamentos_por_persona` (por defecto en código: SERVGENERALES, AGENTES CLARO, FORMACION, AGENTE OBAMA,
+  CAFETERIA, ASISTE, CLIENTESCLARO, PUSHER; `'-'` = ninguna; VISITANTES no, no tienen ficha). En esas, cada marcación se
+  relaciona por cédula y se aplica solo si la ficha activa dice que la persona **no** marca por AsisLock
+  (`fuenteMarcaje.usaAsislock`: centro de staff, o cargo que no es agente/asesor/coordinador/backoffice; un jefe entra
+  aunque esté en un centro de campaña). Las de agentes cuentan `no_staff` y no se guardan; las de otras áreas,
+  `fuera_de_area`. Así los agentes siguen solo con AsisLock y Mayra o servicios generales entran solos.
+  Dominio: `molinete.areasDeLectura`, `tratamientoPorArea`, `aceptarPorFicha` (con tests); servicio:
+  `molineteService.filtrarPorArea`, que usan `recibirLote` y la lectura directa; `estadoLectura` devuelve la unión, así
+  que el **intermediario no cambia** (lee lo que el Gestor le dice). Sin migración: basta desplegar y reiniciar. El
+  `UPDATE` de SERVGENERALES en `molinete_departamentos` ya no hace falta (si se corrió, no estorba). Lo que se marcó
+  antes del despliegue no se vuelve a leer: se recupera con el script de abajo. Probado en local: Mayra (AGENTES CLARO) y
+  Maritza (SERVGENERALES) → entrada; un agente en AGENTES CLARO → `no_staff`; VISITANTES → `fuera_de_area`. 561 tests.
 - **Recuperar lo no leído:** `node scripts/recuperarMarcacionesMolinete.js --archivo=marcaciones.csv [--aplicar]`, con la
   exportación de la consulta que trae el encabezado del script. `molineteService.recuperarMarcaciones` pasa cada fila por
   el mismo `procesar()` del intermediario, sin el filtro de área; sin `--aplicar` dice a qué ficha iría cada una. Es

@@ -167,10 +167,11 @@ async function sincronizar(ahora = new Date()) {
     const params = await parametros();
     const desde = await inicioDeLectura(params, ahora);
 
-    const filas = await origenRepo.findDesde(instanteATextoBogota(desde), molinete.departamentosDe(params.molinete_departamentos), LOTE);
-    filas.sort(porHoraDeMarcacion);
+    const leidas = await origenRepo.findDesde(instanteATextoBogota(desde), molinete.areasDeLectura(params), LOTE);
+    leidas.sort(porHoraDeMarcacion);
 
     const resultados = {};
+    const filas = await filtrarPorArea(leidas, params, (clave) => { resultados[clave] = (resultados[clave] || 0) + 1; });
     for (const fila of filas) {
         try {
             const { resultado, accion } = await procesar(fila, ahora);
@@ -184,7 +185,7 @@ async function sincronizar(ahora = new Date()) {
             resultados.error = (resultados.error || 0) + 1;
         }
     }
-    return { leidas: filas.length, resultados };
+    return { leidas: leidas.length, resultados };
 }
 
 /**
@@ -197,7 +198,7 @@ async function estadoLectura(ahora = new Date()) {
     const params = await parametros();
     return {
         desde: instanteATextoBogota(await inicioDeLectura(params, ahora)),
-        departamentos: molinete.departamentosDe(params.molinete_departamentos),
+        departamentos: molinete.areasDeLectura(params),
         intervalo_seg: params.molinete_intervalo_seg,
         lote: integracion.lotePorEnvio
     };
@@ -222,25 +223,52 @@ const filaDeMarcacion = (m) => ({
 });
 
 /**
+ * Deja las marcaciones que entran a la asistencia, sin guardar las demás (asistencia.md §112):
+ * las de un área de staff, todas; las de un área "por persona" (AGENTES CLARO, SERVGENERALES…),
+ * solo las de quien según su ficha no marca por AsisLock —un jefe o un auxiliar de servicios
+ * generales mal ubicado en ZKBio—, y no las de los agentes; las de cualquier otra área, ninguna.
+ * Una consulta de ficha por cédula, una vez por lote.
+ */
+async function filtrarPorArea(filas, params, contar) {
+    const porCedula = new Map();
+    const aceptada = async (cedulaCruda) => {
+        const cedula = asislock.normalizarCedula(cedulaCruda);
+        if (!cedula) return false;
+        if (!porCedula.has(cedula)) {
+            const ids = await empleadoRepo.findPorNumeroIdentificacion(cedula);
+            const ficha = ids.length === 1 ? await empleadoRepo.findActivo(ids[0]) : null;
+            porCedula.set(cedula, molinete.aceptarPorFicha(ficha));
+        }
+        return porCedula.get(cedula);
+    };
+    const quedan = [];
+    for (const fila of filas) {
+        const tratamiento = molinete.tratamientoPorArea(fila.departamento, params);
+        if (tratamiento === 'procesar' || (tratamiento === 'por_persona' && await aceptada(fila.cedula))) {
+            quedan.push(fila);
+        } else {
+            contar(tratamiento === 'descartar' ? 'fuera_de_area' : 'no_staff');
+        }
+    }
+    return quedan;
+}
+
+/**
  * Marcaciones que empuja el intermediario (asistencia.md §80): las mismas filas de
  * molineteOrigenRepository.findDesde y el mismo procesar() que la lectura directa, así que un
- * reenvío no duplica nada (llave unique_key). Una marcación de un área que no marca por molinete se
- * descarta sin guardar.
+ * reenvío no duplica nada (llave unique_key). Lo que no es del staff se descarta sin guardar
+ * (filtrarPorArea).
  * @returns {{ recibidas: number, resultados: Object, errores: Array }}
  */
 async function recibirLote(marcaciones, ahora = new Date()) {
     const params = await parametros();
-    const areas = new Set(molinete.departamentosDe(params.molinete_departamentos));
-    const filas = marcaciones.map(filaDeMarcacion).sort(porHoraDeMarcacion);
+    const recibidas = marcaciones.map(filaDeMarcacion).sort(porHoraDeMarcacion);
 
     const resultados = {};
     const errores = [];
     const contar = (clave) => { resultados[clave] = (resultados[clave] || 0) + 1; };
+    const filas = await filtrarPorArea(recibidas, params, contar);
     for (const fila of filas) {
-        if (!areas.has(String(fila.departamento ?? '').trim().toUpperCase())) {
-            contar('fuera_de_area');
-            continue;
-        }
         try {
             const { resultado, accion } = await procesar(fila, ahora);
             contar(accion ? `${resultado}:${accion}` : resultado);
@@ -253,9 +281,9 @@ async function recibirLote(marcaciones, ahora = new Date()) {
             errores.push({ unique_key: fila.unique_key, error: 'error_interno' });
         }
     }
-    const { duplicado = 0, fuera_de_area = 0 } = resultados;
-    if (filas.length > duplicado + fuera_de_area) console.log('[molinete] intermediario', JSON.stringify(resultados));
-    return { recibidas: filas.length, resultados, errores };
+    const { duplicado = 0 } = resultados;
+    if (filas.length > duplicado) console.log('[molinete] intermediario', JSON.stringify(resultados));
+    return { recibidas: recibidas.length, resultados, errores };
 }
 
 /**
