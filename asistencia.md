@@ -5234,3 +5234,43 @@ grilla se ve igual sin ellas. Sin migración.
 
 Verificado en el navegador como Kevin Buitrago, claro y oscuro, con datos de prueba en local (semana 7-13 dic:
 intercambio #18, cambio #19, cambio #20 y libre #21 pendientes, horas extra #135 pendiente y #136 aprobada).
+
+## 109. Histórico: kit final de diseño (2026-12-04)
+
+**Pedido:** aplicar el "Kit Historico asistencia final" (instrucciones + 6 imágenes), que reemplaza los kits de §106 y
+§106.1, a la vista Histórico, la ventana de la persona y las estadísticas por centro de costo. Rediseño visual: no cambia
+reglas, permisos ni cálculos.
+
+**Ahora:**
+- **Sin cuadrícula**: ninguna tabla lleva bordes verticales; las filas se separan con una línea de 1 px. En el mes
+  cerrado, bandas de fondo en S2, S4 y S6; la columna de hoy con fondo en toda su altura.
+- **Pastillas** sin borde, radio 9, 40 px en semana ancha y 30 en el mes cerrado. Desde 110 px, dos líneas:
+  "Puntual / Entró 07:56", "Tarde · +5 min 13 s / Entró 08:05:13", "Ausente / Sin ingreso", "Vacaciones / Novedad RRHH",
+  "Libre / Aprobado", "Cambio / 10:00–19:00" (día que viene) y "En turno / Entró 07:54"; entre 64 y 110 px el estado
+  completo y debajo abreviado. Un día trabajado con cambio aprobado lleva borde azul de 2 px y "Cambio aprobado #id";
+  en turno, barra izquierda verde o ámbar y "▲ En turno" si llegó tarde.
+- **Encabezado**: caja con Hoy, Histórico, Novedades, Vacaciones, Retiros, el mes en español y Exportar.
+- **8 mosaicos** (Puntualidad, Días trabajados, Horas trabajadas, Ausencias, Días con novedad, Días de descanso, Días
+  tarde, Horas extra) con los colores del kit; el detalle (p. ej. "x de y días") en el tooltip.
+- **Grilla**: encabezado "Mar 01/12" en semana ancha y letra sobre número en el mes cerrado; círculo de iniciales;
+  etiqueta de grupo redondeada; semana cerrada de 60 px con bloque redondeado (sin datos: bloque suave con "·").
+  La columna de nombres mide 240 px y 200 en el mes cerrado, para que los 30 días quepan desde 1536 px.
+- **Estadísticas**: composición y ausentismo lado a lado (apilados bajo 1280 px) y la tabla debajo, sin líneas
+  verticales y con la fila Total destacada. El mapa de calor pasó de 5 niveles a fondo continuo
+  `rgba(214, 60, 50, 0,08 + valor × 0,57)`, siempre con el número; el selector de periodo está en la tabla y gobierna
+  composición y tabla.
+- **Ventana de la persona**: tarjetas del color de cada estado, paneles con encabezado azul, línea con área suave y
+  solo guías horizontales; días de 66 px a 1366 sin scroll horizontal.
+
+**Dato nuevo (sin migración):** cada día del resumen mensual trae `hora_entrada` ('HH:MM:SS' en Bogotá, de
+`jornada.hora_entrada_real` vía `instanteATextoBogota`) — `domain/asistencia/resumenMensual.js`; para financiera,
+`resumenMensualRepository.jornadasDiaPorCampania` suma la columna. Sin la hora, la segunda línea queda vacía (no se
+inventa).
+
+**Dato que falta:** quién aprobó el cambio de turno no viaja en el resumen del día; el tooltip no lo muestra.
+
+**Código.** Frontend: `styles/asiste-ui/historico.css` (tokens del kit), `GrillaHistorico.jsx`, `KpisHistorico.jsx`,
+`EstadisticasCentroCosto.jsx`, `EstadisticaEmpleadoModal.jsx`, `EquipoMensual.jsx`, `financiera/AsistenciaMensual.jsx`
+y `utils/historicoVisual.js` (`lineasDia`, `iniciales`, `fondoCalor`; la semana cerrada sin datos es `suave` "·"),
+con tests. Verificado en el navegador como Kevin Buitrago: mes en curso y cerrado, claro y oscuro, ventana de la
+persona; sin etiquetas cortadas a 1366, 1440 y 1536 px.

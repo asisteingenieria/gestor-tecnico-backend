@@ -3,6 +3,14 @@
 // del jefe). Sin E/S.
 
 const { novedadDelHorario } = require('./cambioTurno');
+const { instanteATextoBogota } = require('../../utils/fechaBogota');
+
+// Hora de entrada real en Bogotá ('HH:MM:SS') para la pastilla del histórico ("Entró 07:56", §109). null sin entrada.
+const horaEntrada = (instante) => {
+    if (!instante) return null;
+    const d = instante instanceof Date ? instante : new Date(instante);
+    return Number.isNaN(d.getTime()) ? null : instanteATextoBogota(d).slice(11, 19);
+};
 
 // Estados que cuentan como día trabajado (no pendiente ni ausente).
 const TRABAJADO = new Set(['en_curso', 'en_pausa', 'finalizada']);
@@ -73,6 +81,7 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
             segundos_tarde: num(j.segundos_tarde),
             minutos_trabajados: num(j.minutos_trabajados),
             minutos_extra: num(j.minutos_extra),
+            hora_entrada: horaEntrada(j.hora_entrada_real),
             novedad,
             ...(esDescanso(fecha) && libres.has(fecha) ? { libre: true } : {})
         };
