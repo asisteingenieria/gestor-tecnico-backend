@@ -262,8 +262,9 @@ async function planDeMallaCon({ buffer, rango = null, equipoDe, plantillasDe = n
         plan.plantillasNuevas = [];
         for (const f of plan.filas) { f.plantillaNueva = null; f.plantilla = null; }
     }
-    // 42 h y un descanso por semana (§90). La carga retroactiva (§76) no lo exige: corrige días que ya pasaron.
-    plan.semanas = rango ? { desajustes: [], sinValidar: [] } : await validarSemanasDelPlan(plan);
+    // 42 h por semana (§90) y los domingos al 90 % o 115 % (§107). La carga retroactiva (§76) no lo exige: corrige días
+    // que ya pasaron.
+    plan.semanas = rango ? { desajustes: [], sinValidar: [], domingos: [] } : await validarSemanasDelPlan(plan);
     return { lectura, plan, hoy };
 }
 
@@ -276,7 +277,7 @@ async function validarSemanasDelPlan(plan) {
     }
     const filas = plan.filas.filter((f) => ['nuevo', 'reemplaza', 'igual'].includes(f.estado));
     const rango = semanaMalla.rangoDeSemanas(filas.map((f) => f.fecha));
-    if (!rango) return { desajustes: [], sinValidar: [] };
+    if (!rango) return { desajustes: [], sinValidar: [], domingos: [] };
     const ids = [...new Set(filas.map((f) => f.users_company_id))];
     const diasRango = [];
     for (let f = rango.desde; f <= rango.hasta; f = sumarDias(f, 1)) diasRango.push(f);
@@ -292,7 +293,7 @@ async function validarSemanasDelPlan(plan) {
 // Mensaje cuando la malla no cuadra: no se carga nada.
 const mensajeDesajustes = (desajustes) => {
     const personas = new Set(desajustes.map((d) => d.users_company_id)).size;
-    return `No se cargó la malla: ${personas} ${personas === 1 ? 'persona no cumple' : 'personas no cumplen'} las horas semanales o el día de descanso. Corrige las filas indicadas y vuelve a subirla.`;
+    return `No se cargó la malla: ${personas} ${personas === 1 ? 'persona no cumple' : 'personas no cumplen'} las horas semanales. Corrige las filas indicadas y vuelve a subirla.`;
 };
 
 // Personas omitidas (retiradas, antes de su ingreso, no están a cargo o no existen en RRHH), una línea por persona.
@@ -323,12 +324,15 @@ function respuestaPrevia({ lectura, plan, hoy }) {
         hoy,
         resumen: {
             ...plan.resumen, errores: lectura.errores.length, sin_diligenciar: lectura.sinDiligenciar ?? 0,
-            desajustes_semana: plan.semanas.desajustes.length, semanas_sin_validar: plan.semanas.sinValidar.length
+            desajustes_semana: plan.semanas.desajustes.length, semanas_sin_validar: plan.semanas.sinValidar.length,
+            domingos: plan.semanas.domingos.length
         },
         // §90: con un solo desajuste no se carga nada. `puede_aplicar` lo dice para que la pantalla no ofrezca el botón.
         puede_aplicar: plan.semanas.desajustes.length === 0,
         desajustes_semana: plan.semanas.desajustes.slice(0, MAX_ERRORES_RESPUESTA),
         semanas_sin_validar: plan.semanas.sinValidar.slice(0, MAX_ERRORES_RESPUESTA),
+        // §107: domingos trabajados de las semanas que cuadran, con sus minutos al 90 % y al 115 %.
+        domingos: plan.semanas.domingos.slice(0, MAX_ERRORES_RESPUESTA),
         horarios: delEquipo.map((f) => ({
             fila: f.fila,
             users_company_id: f.users_company_id,
@@ -369,7 +373,8 @@ const INSTRUCCIONES = (desde, hasta) => [
     ['5. Las filas que dejes sin Entrada, Salida ni Novedad no se cargan: ese día queda como estaba.'],
     ['6. No cambies Cedula ni Fecha. Nombre, Cargo y Centro de costo son informativos.'],
     ['7. Los turnos que cruzan la medianoche (salida antes de la entrada) no se pueden cargar.'],
-    ['8. Cada persona debe sumar exactamente 42 horas por semana (lunes a domingo, sin el almuerzo) y tener al menos un día de descanso. Si una sola persona no cuadra, no se carga nada y la vista previa dice qué filas corregir. Las semanas con vacaciones, incapacidad u otra novedad no se revisan. En una semana con festivo no se exigen las 42 horas, solo no pasarse, y el festivo sin trabajar cuenta como descanso.'],
+    ['8. Cada persona debe sumar exactamente 42 horas por semana (lunes a domingo, sin el almuerzo). Si una sola persona no cuadra, no se carga nada y la vista previa dice qué filas corregir. Las semanas con vacaciones, incapacidad u otra novedad no se revisan. En una semana con festivo no se exigen las 42 horas, solo no pasarse.'],
+    ['9. Domingos: si se programa el domingo y la semana suma 42 horas, el domingo se paga como dominical al 90 %. Solo se puede pasar de 42 horas si trabaja el domingo y no descansa ningún día de la semana: lo que pasa de 42 (hasta las horas del domingo) va como extra dominical al 115 % y el resto del domingo al 90 %. Pasarse con algún descanso no se carga.'],
     [],
     ['Cuando termines, súbela en Horarios → Cargar malla. Primero verás una vista previa y después la aplicas.']
 ];
@@ -594,7 +599,7 @@ async function cargarMallaRetroactiva({ directorUsersCompanyId, buffer, desde, h
 // --- Horarios de Workforce (claude/modulo recursoshumanos.md §67) -----------------------------------------------
 // Workforce no tiene ficha ni equipo: ve, asigna y edita los horarios de cualquier empleado vigente, por campaña y
 // centro de costo, de hoy en adelante. Sin plantillas propias: los turnos quedan sin plantilla. La malla en Excel
-// sigue las mismas reglas que la del jefe (42 h y un descanso por semana, todo o nada, §90).
+// sigue las mismas reglas que la del jefe (42 h por semana y domingos de §107, todo o nada, §90).
 
 const idOpcional = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 

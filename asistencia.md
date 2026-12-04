@@ -5169,3 +5169,37 @@ periodo, que en el mapa resalta la columna elegida. Las tres salen de la misma a
 "Todos" lo quita); clic en una celda del mapa filtra el centro, abre esa semana en la grilla (prop `pedido` de
 `GrillaHistorico`) y lleva la vista hasta ella. El nivel 4 claro del kit (#c9534a, 4,36:1 con blanco) se cambió a
 #c24a41 (4,83:1) para cumplir AA. 14 pruebas en `npm test` del frontend.
+
+## 107. Domingos de la malla al 90 % y al 115 % (2026-12-04)
+
+**Pedido:** al cargar la malla en Excel, (1) si se programa el domingo y la semana cumple las 42 h, ese domingo va como
+dominical al 90 %; (2) si se programa el domingo, la semana pasa de 42 h y no descansa, el domingo va como extra
+dominical al 115 %. Y en el reporte de horas extra se ve cuando la persona cumple el turno, no al cargar la malla.
+
+Decidido con el usuario:
+- **Reporte automático:** no hay solicitud ni aprobación. El domingo entra al reporte de horas extra (jefe, financiera y
+  Workforce, Excel incluido) en las columnas "Dominicales / festivas (90%)" y "Extras dominicales / festivas (115%)".
+- **Solo el exceso va al 115 %:** lo que la semana pasa de 42 h, hasta las horas del domingo; el resto del domingo, al
+  90 %. Ej.: lunes a sábado 6 h (36 h) + domingo 8 h = 44 h → 2 h al 115 % y 6 h al 90 %.
+- **Qué se bloquea al cargar:** menos de 42 h (salvo semana con festivo, §90.3) y pasarse de 42 h salvo que trabaje el
+  domingo, no descanse ningún día y el exceso quepa en el domingo. **Ya no se exige un día de descanso por semana:**
+  42 h en siete días se carga, con el domingo al 90 %.
+- **Cuándo entra al reporte:** cuando la jornada del domingo está `finalizada` (no en curso, no ausente) y con minutos
+  trabajados. Cuenta lo trabajado hasta lo programado; si trabajó menos, la semana se recalcula con lo trabajado ese
+  domingo (programado 48 h con domingo de 6 h y trabajó 4 h → 46 h → 4 h al 115 %).
+
+**Código.** `domain/asistencia/semanaMalla.js` (puro, con tests): `validarSemanas` aplica las reglas nuevas y devuelve
+`domingos` (minutos al 90 % y 115 % de las semanas que cuadran); `clasificarDomingo` y `domingosDelReporte`, que
+clasifica cada domingo con el horario de toda su semana. `reporteHorasExtraRepository.domingosTrabajados` trae los
+domingos con turno y jornada finalizada con los mismos filtros (equipo del jefe o campaña);
+`reporteHorasExtraService.crudasDelMes` los suma a las horas extra aprobadas, y agrega la fila si la persona no tenía
+horas extra. La vista previa de la malla (`previsualizarMalla`) trae `domingos` y el modal muestra la pestaña
+"Domingos"; la hoja Instrucciones de la plantilla suma el punto 9. Se calcula en vivo desde `horario_asignado`, así
+que también cuenta los domingos asignados a mano o por Workforce. Sin migración (usa `horas_semanales_malla`, 110).
+
+**Ojo:**
+- Solo domingos; los festivos entre semana no entran por la malla (siguen por solicitud de hora extra).
+- Una hora extra aprobada **dentro** del turno del domingo ya se clasifica como dominical al 90 % (§32) y se sumaría
+  dos veces con este cálculo. Es raro (la hora extra va fuera del turno), pero si pasa hay que rechazar esa solicitud.
+
+Verificado en local: noviembre de 2026 suma 48 h al 90 % y 4 h al 115 % de 5 domingos trabajados. 548 tests.
