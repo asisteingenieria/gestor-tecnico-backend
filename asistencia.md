@@ -5337,3 +5337,47 @@ el intermediario no las lee y el Gestor las descartaría como `fuera_de_area`.
   el mismo `procesar()` del intermediario, sin el filtro de área; sin `--aplicar` dice a qué ficha iría cada una. Es
   idempotente (`unique_key`). Se corre el mismo día, antes del cierre: con la jornada cerrada la marcación se ignora.
   Probado en local (entrada, cruce y segunda corrida `duplicado`) y limpiado. Sin migración. 557 tests.
+
+## §113. Horas extra: el reporte cuenta lo cumplido, no lo aprobado (2026-12-04)
+
+**Pedido:** que las horas extra aprobadas no entren al reporte hasta que termine su franja, para saber si la persona
+cumplió; si se fue antes, que pase lo cumplido y se vea la hora de su último registro; en la hora extra después del
+turno, el último registro del día dice si se quedó.
+
+**Antes:** `reporteDelMes` sumaba los tramos de toda hora extra `aprobada` del mes: lo aprobado, aunque la franja no
+hubiera llegado (una del 20-dic salía el 4-dic) o la persona se hubiera ido a la hora normal. Lo trabajado solo llegaba
+a `jornada.minutos_extra` (histórico), no al reporte.
+
+**Ahora** (reporte del jefe, de financiera y de Workforce, el Excel y el costo de nómina del Home de financiera, que usa
+el mismo reporte):
+- **Programada** mientras la franja no termina o la jornada del día sigue abierta: sin horas ni dinero.
+- **Cumplió**: se quedó toda la franja → los tramos aprobados (con el ajuste del director, si lo hubo).
+- **Parcial**: lo cumplido = la parte de la franja entre su entrada y su **último registro del día** (último evento de
+  la jornada o última marcación válida del molinete, lo más tarde). Esa parte se vuelve a clasificar con el mismo
+  clasificador (si se fue antes, quizá no alcanzó lo nocturno); sin ventana nocturna para la fecha, se reparten los
+  tramos aprobados en proporción. Nunca más de lo aprobado.
+- **No cumplió**: nada dentro de la franja, sin jornada o ausente → 0, con su último registro a la vista.
+- **Sin franja**: horas extra viejas sin `hora_inicio`/`hora_fin` (antes de la 074) → lo aprobado, como antes.
+- Vale también para la hora extra **antes** de la entrada: cuenta desde que llegó.
+- Los domingos de la malla (§107) no cambian.
+
+Cada fila lleva `cumplimiento: { aprobadas_horas, cumplidas_horas, programadas_horas, conteo, horas_extra: [{ idhora_extra,
+fecha, hora_inicio, hora_fin, estado, minutos_aprobados, minutos_cumplidos, ultimo_registro, motivo }] }`. Una persona
+con horas extra solo programadas o no cumplidas aparece con 0 h, para que se vea.
+
+**Código.** Dominio puro `domain/asistencia/cumplimientoHoraExtra.js` (`evaluarCumplimiento`, `tramosDelReporte`,
+`ajustarTramos`, `resumenDe`, con tests). `reporteHorasExtraRepository.horasExtraAprobadasDelMes` (una fila por hora extra
+con la jornada del día; reemplaza a `reporteDelMes`); `reporteHorasExtraService.crudasDelMes` evalúa y suma, y reclasifica
+la parte de las parciales con `horaExtraService.calcularTramos`. Excel: columnas "Horas extra aprobadas (h)", "Horas extra
+cumplidas (h)", "Por cumplir (h)" y "Cumplimiento", y hoja nueva **"Cumplimiento"** con una fila por hora extra (franja,
+aprobadas, cumplidas, estado, último registro, motivo). Frontend: columna "Cumplimiento" (`CumplimientoHorasExtra.jsx`)
+en `ReporteHorasExtra` (jefe, con el CSV) y `financiera/ReportesHorasExtra` (financiera y Workforce); textos en
+`utils/reporteHorasExtra.js` (con tests). Sin migración. 573 tests backend, 22 frontend, `vite build` sin errores.
+
+Probado en local con horas extra temporales sobre la jornada 3052 (último registro 22:02:08): 20:02–21:32 cumplió 90/90,
+21:02–23:02 parcial 60/120 (reclasificada como extra nocturna), 22:12–23:12 no cumplió; borradas después.
+
+**Despliegue:** backend y frontend, sin migración. Backend primero: el frontend viejo ignora el campo nuevo.
+
+**Ojo:** el cumplimiento mide presencia entre entrada y último registro; no descuenta pausas dentro de la franja. Es un
+cálculo en vivo: si se corrige una marcación del día, el reporte cambia solo.

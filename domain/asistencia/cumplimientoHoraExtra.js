@@ -1,0 +1,112 @@
+// ¿La persona cumplió la hora extra aprobada? (asistencia.md §113). Puro: el servicio trae la franja
+// aprobada, la jornada de ese día con su entrada y su último registro (AsisLock o molinete) y el
+// instante actual; aquí se decide el estado y cuántos minutos se cumplieron.
+//
+// Reglas (decididas con el usuario, 2026-12-04):
+//   - Una hora extra no entra al reporte hasta que su franja termina y la jornada del día ya no está
+//     abierta: mientras tanto es "programada".
+//   - Cuenta lo cumplido: la parte de la franja en que la persona estuvo, entre su entrada y su
+//     último registro del día. Si se fue antes, cuenta hasta su último registro ("parcial") y se
+//     paga lo cumplido. Nunca más de lo aprobado.
+//   - Sin jornada, ausente o sin nada dentro de la franja: "no_cumplio", cero minutos.
+//   - Las horas extra viejas sin franja (antes de la 074) no se pueden medir: "sin_franja", cuentan
+//     lo aprobado, como antes.
+
+const { combinarFechaHora, sumarDias, instanteATextoBogota } = require('../../utils/fechaBogota');
+
+const ESTADOS = ['programada', 'cumplio', 'parcial', 'no_cumplio', 'sin_franja'];
+const JORNADA_ABIERTA = new Set(['en_curso', 'en_pausa']);
+
+/** Franja aprobada como instantes; la que termina a la misma hora o antes cruza la medianoche. null sin horas. */
+function franjaDe({ fecha, hora_inicio: horaInicio, hora_fin: horaFin }) {
+    if (!horaInicio || !horaFin) return null;
+    const inicio = combinarFechaHora(fecha, horaInicio);
+    let fin = combinarFechaHora(fecha, horaFin);
+    if (fin <= inicio) fin = combinarFechaHora(sumarDias(fecha, 1), horaFin);
+    return { inicio, fin };
+}
+
+const minutosEntre = (a, b) => Math.max(0, Math.floor((b.getTime() - a.getTime()) / 60000));
+const horaTexto = (instante) => (instante ? instanteATextoBogota(instante).slice(11, 19) : null);
+
+/**
+ * @param {{ fecha: string, hora_inicio: string|null, hora_fin: string|null, minutos_aprobados: number }} horaExtra
+ * @param {{ estado: string, entrada: Date|null, ultimo_registro: Date|null }|null} jornada  la del día de la hora extra
+ * @param {Date} ahora
+ * @returns {{ estado: string, minutos_aprobados: number, minutos_cumplidos: number, ultimo_registro: string|null,
+ *             cumplido_desde: Date|null, cumplido_hasta: Date|null }}
+ */
+function evaluarCumplimiento(horaExtra, jornada, ahora) {
+    const aprobados = Math.max(0, Math.round(Number(horaExtra.minutos_aprobados) || 0));
+    const ultimo = jornada?.ultimo_registro ?? jornada?.entrada ?? null;
+    const resultado = (estado, minutos = 0, desde = null, hasta = null) => ({
+        estado,
+        minutos_aprobados: aprobados,
+        minutos_cumplidos: minutos,
+        ultimo_registro: horaTexto(ultimo),
+        cumplido_desde: desde,
+        cumplido_hasta: hasta
+    });
+
+    const franja = franjaDe(horaExtra);
+    if (!franja) return resultado('sin_franja', aprobados);
+    if (ahora < franja.fin || (jornada && JORNADA_ABIERTA.has(jornada.estado))) return resultado('programada');
+    if (!jornada?.entrada) return resultado('no_cumplio');
+
+    const desde = jornada.entrada > franja.inicio ? jornada.entrada : franja.inicio;
+    const hasta = ultimo < franja.fin ? ultimo : franja.fin;
+    const minutos = Math.min(minutosEntre(desde, hasta), aprobados);
+    if (minutos <= 0) return resultado('no_cumplio');
+    return resultado(minutos >= aprobados ? 'cumplio' : 'parcial', minutos, desde, hasta);
+}
+
+/** Lleva unos tramos a un total de minutos (reparto proporcional, por mayor residuo). Si ya caben, igual. */
+function ajustarTramos(tramos, minutos) {
+    const total = tramos.reduce((acc, t) => acc + t.minutos, 0);
+    if (total <= minutos) return tramos.map((t) => ({ ...t }));
+    if (minutos <= 0) return [];
+    const partes = tramos.map((t) => {
+        const exacto = (t.minutos * minutos) / total;
+        return { clase: t.clase, minutos: Math.floor(exacto), resto: exacto - Math.floor(exacto) };
+    });
+    let faltan = minutos - partes.reduce((acc, p) => acc + p.minutos, 0);
+    for (const p of [...partes].sort((a, b) => b.resto - a.resto)) {
+        if (faltan <= 0) break;
+        p.minutos += 1;
+        faltan -= 1;
+    }
+    return partes.filter((p) => p.minutos > 0).map(({ clase, minutos: m }) => ({ clase, minutos: m }));
+}
+
+/**
+ * Tramos que van al reporte: los aprobados si cumplió (o si es vieja sin franja), los de la parte
+ * cumplida —ya clasificada por el servicio— si fue parcial, y ninguno si no cumplió o está programada.
+ */
+function tramosDelReporte(cumplimiento, tramosAprobados, tramosParte = []) {
+    if (cumplimiento.estado === 'cumplio' || cumplimiento.estado === 'sin_franja') return tramosAprobados;
+    if (cumplimiento.estado === 'parcial') return ajustarTramos(tramosParte, cumplimiento.minutos_cumplidos);
+    return [];
+}
+
+const horas = (minutos) => Math.round((minutos / 60) * 100) / 100;
+
+/**
+ * Resumen del cumplimiento de una persona en el mes a partir del detalle de sus horas extra
+ * ({ estado, minutos_aprobados, minutos_cumplidos }): horas aprobadas, cumplidas y por cumplir, y cuántas
+ * hay en cada estado.
+ */
+function resumenDe(detalle) {
+    const conteo = Object.fromEntries(ESTADOS.map((e) => [e, 0]));
+    let aprobados = 0;
+    let cumplidos = 0;
+    let programados = 0;
+    for (const d of detalle) {
+        conteo[d.estado] = (conteo[d.estado] || 0) + 1;
+        aprobados += d.minutos_aprobados;
+        cumplidos += d.minutos_cumplidos;
+        if (d.estado === 'programada') programados += d.minutos_aprobados;
+    }
+    return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
+}
+
+module.exports = { ESTADOS, franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe, horaTexto };
