@@ -15,6 +15,15 @@ const rangoQuerySchema = {
 
 // El jefe solicita por su equipo (§51): las fichas y la franja (fecha + hora inicio/fin); la clase la
 // determina el servidor para cada persona según su turno.
+// Plantilla de la malla del jefe (§75, §111): rango y, opcional, un centro de costo de su equipo.
+const plantillaMallaQuerySchema = {
+    query: {
+        desde: { tipo: 'fecha' },
+        hasta: { tipo: 'fecha' },
+        centro_costo_id: { tipo: 'entero' }
+    }
+};
+
 const solicitarHoraExtraSchema = {
     body: {
         empleados: { requerido: true, tipo: 'array', minimo: 1 },
@@ -317,6 +326,7 @@ const ajustePrimeraMarcacionSchema = {
 };
 
 module.exports = {
+    plantillaMallaQuerySchema,
     solicitarCambioTurnoSchema,
     estadoCambioTurnoQuerySchema,
     financieraCambiosTurnoQuerySchema,

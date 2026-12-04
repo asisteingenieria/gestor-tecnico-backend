@@ -30,6 +30,7 @@ const {
     iniciarPausaSchema,
     trazabilidadParamsSchema,
     rangoQuerySchema,
+    plantillaMallaQuerySchema,
     solicitarHoraExtraSchema,
     previsualizarHoraExtraSchema,
     misHorasExtraQuerySchema,
@@ -133,7 +134,7 @@ router.delete('/horarios/plantillas/:id', canDirigirEquipo, validar(idParamSchem
 
 // Malla de horarios en Excel (§55). Van antes de /horarios/:id para no confundirse con un id.
 // Plantilla de cargue con el equipo directo, una fila por persona y día (§75).
-router.get('/horarios/malla/plantilla', canDirigirEquipo, validar(rangoQuerySchema), asyncHandler(horarioController.plantillaMalla));
+router.get('/horarios/malla/plantilla', canDirigirEquipo, validar(plantillaMallaQuerySchema), asyncHandler(horarioController.plantillaMalla));
 router.post('/horarios/malla/previsualizar', canDirigirEquipo, subirMalla, asyncHandler(horarioController.previsualizarMalla));
 router.post('/horarios/malla/aplicar', canDirigirEquipo, subirMalla, asyncHandler(horarioController.aplicarMalla));
 // Horarios de Workforce (recursoshumanos §67): por campaña y centro de costo, con quién y cuándo los asignó;
