@@ -5421,3 +5421,20 @@ Sin migración. Backend y frontend juntos: el frontend nuevo filtra por `categor
   las haya pedido otro (su director, otro jefe): `horaExtraRepository.findPorSolicitante({ equipo })`. Caso de Kevin
   Buitrago en producción: financiera veía ~60 horas extra programadas de su equipo y él ninguna en "Horas extra".
   La pantalla abre en "Por aprobar" solo si hay pendientes por aprobar; si no, en "Mi equipo".
+
+### 113.2 Excepción por persona: horas extra que nacen aprobadas (2026-12-04)
+
+Pedido del usuario: Carlos Julian Salomon Romero (Jefe de operaciones, OBAMACARE) no solicita horas extra, las **crea**
+para su equipo y quedan aprobadas, como un director (§94). Mismo día, su equipo pasó a ser el centro de costo EUAL VITIEL
+más Brandon Alfonso (Backoffice Obamacare, excepción a §87) poniéndolo de `gestor_asistencia_id` con SQL de datos
+(`Descargas/equipo_julian_salomon_2026-12-04.sql`, con diagnóstico; los de otros centros que lo tienen de jefe en la ficha
+quedan para que RRHH los corrija).
+
+- Parámetro `horas_extra_autoaprobadas_cedulas` (migración 116, texto, cédulas separadas por coma; vacío = nadie). La
+  cédula de Julian va en `Descargas/116b_horas_extra_autoaprobadas_julian.sql`; luego `pm2 restart gestor-backend`.
+- `aprobacionJerarquica.autoapruebaHorasExtra({ cargo, cedula, cedulasAutoaprobadas })` = director o cédula en la lista;
+  `horaExtraService.creaHorasExtraAprobadas(ficha)` lo usa en el formulario, en el Excel (previsualizar y enviar) y en
+  `/cambios-turno/permisos` (`horas_extra_autoaprobadas`, que la pantalla ya usaba para no decir "La aprueba…").
+- Quedan aprobadas por él mismo (`aprobador_users_company_id` = su ficha) con el comentario "Aprobada al crearla: la creó
+  un director o un jefe autorizado", y el empleado recibe el aviso de hora extra aprobada.
+- Sin la 116 el código funciona igual que antes (solo directores). Backend y frontend (texto) se despliegan juntos.

@@ -24,10 +24,24 @@ function esCargoDirector(cargo) {
     return /\bDIRECTORA?\b/i.test(String(cargo || ''));
 }
 
+// Cédulas del parámetro `horas_extra_autoaprobadas_cedulas` (migración 116): lista separada por comas, espacios o
+// punto y coma; vacía o ausente = nadie.
+const cedulasDe = (texto) => String(texto || '').split(/[\s,;]+/).map((c) => c.trim()).filter(Boolean);
+
+/**
+ * ¿Las horas extra que crea esta persona nacen aprobadas? Las de un director (§94) y, como excepción por persona, las
+ * de quien esté en `horas_extra_autoaprobadas_cedulas` (§113.2: Carlos Julian Salomon, jefe de operaciones de
+ * OBAMACARE, las crea para su equipo sin que nadie se las apruebe).
+ */
+function autoapruebaHorasExtra({ cargo, cedula, cedulasAutoaprobadas }) {
+    return esCargoDirector(cargo) || (Boolean(cedula) && cedulasDe(cedulasAutoaprobadas).includes(String(cedula).trim()));
+}
+
 // Quién aprueba las horas extra que pide `solicitanteId`: el mismo director (aprobadas al crearlas) o
 // el gestor de quien pide, que no puede faltar ni ser él mismo.
-function aprobadorHoraExtra({ solicitanteId, cargoSolicitante, gestorDelSolicitanteId }) {
-    if (esCargoDirector(cargoSolicitante)) return { aprobadorId: solicitanteId, autoaprobada: true };
+// `autoaprueba` (§113.2) lo decide autoapruebaHorasExtra; sin él, solo el cargo de director.
+function aprobadorHoraExtra({ solicitanteId, cargoSolicitante, gestorDelSolicitanteId, autoaprueba = esCargoDirector(cargoSolicitante) }) {
+    if (autoaprueba) return { aprobadorId: solicitanteId, autoaprobada: true };
     assertAprobador(solicitanteId, gestorDelSolicitanteId);
     return { aprobadorId: gestorDelSolicitanteId, autoaprobada: false };
 }
@@ -66,4 +80,4 @@ const mensajesHoraExtra = {
     paraEmpleado: (fecha, inicio, fin) => recortar(`Tienes horas extra aprobadas ${franja(fecha, inicio, fin)}`)
 };
 
-module.exports = { assertAprobador, aprobadorDeNovedad, esCargoDirector, aprobadorHoraExtra, mensajesHoraExtra, formatearNombre };
+module.exports = { assertAprobador, aprobadorDeNovedad, esCargoDirector, autoapruebaHorasExtra, cedulasDe, aprobadorHoraExtra, mensajesHoraExtra, formatearNombre };

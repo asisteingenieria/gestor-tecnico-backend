@@ -372,6 +372,12 @@ async function tieneSolicitables(usersCompanyId, conn = db) {
 }
 
 // Cargo del contrato activo más reciente, para mostrarlo bajo el nombre en la barra del portal.
+// Cédula de la ficha (§113.2: excepción de horas extra autoaprobadas por persona).
+async function cedulaDe(usersCompanyId, conn = db) {
+    const [filas] = await conn.query('SELECT numero_identificacion FROM users_company WHERE id = ?', [usersCompanyId]);
+    return filas[0]?.numero_identificacion ?? null;
+}
+
 async function cargoDe(usersCompanyId, conn = db) {
     const [filas] = await conn.query(
         `SELECT car.nombre AS cargo
@@ -418,7 +424,7 @@ module.exports = {
     listaEmpleadosVigentes,
     gestorDe,
     DEL_ARBOL_SQL,
-    cargoDe,
+    cargoDe, cedulaDe,
     solicitablesDe,
     solicitablesEntre,
     tieneSolicitables,
