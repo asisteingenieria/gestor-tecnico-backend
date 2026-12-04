@@ -144,3 +144,42 @@ test('resumenDelDia cuenta las marcaciones, los cruces y el último sentido', ()
     });
     assert.equal(resumenDelDia([]), null);
 });
+
+// --- Áreas que se aceptan por persona (asistencia.md §112) ---
+const {
+    areasDeLectura,
+    tratamientoPorArea,
+    aceptarPorFicha,
+    departamentosPorPersonaDe
+} = require('../../domain/asistencia/molinete');
+
+const P_AREAS = { molinete_departamentos: 'STAFF,ADMINISTRATIVO,TECNOLOGIA' };
+
+test('se leen las áreas de staff y las de por persona, sin repetir', () => {
+    const areas = areasDeLectura({ ...P_AREAS, molinete_departamentos_por_persona: 'AGENTES CLARO, staff' });
+    assert.deepEqual(areas, ['STAFF', 'ADMINISTRATIVO', 'TECNOLOGIA', 'AGENTES CLARO']);
+});
+
+test('sin parámetro, por persona trae SERVGENERALES y AGENTES CLARO; con "-" ninguna', () => {
+    assert.ok(departamentosPorPersonaDe(undefined).includes('SERVGENERALES'));
+    assert.ok(departamentosPorPersonaDe('').includes('AGENTES CLARO'));
+    assert.ok(!departamentosPorPersonaDe(undefined).includes('VISITANTES'));
+    assert.deepEqual(departamentosPorPersonaDe('-'), []);
+});
+
+test('el área decide si se procesa, se mira la ficha o se descarta', () => {
+    assert.equal(tratamientoPorArea(' staff ', P_AREAS), 'procesar');
+    assert.equal(tratamientoPorArea('AGENTES CLARO', P_AREAS), 'por_persona');
+    assert.equal(tratamientoPorArea('SERVGENERALES', P_AREAS), 'por_persona');
+    assert.equal(tratamientoPorArea('VISITANTES', P_AREAS), 'descartar');
+    assert.equal(tratamientoPorArea(null, P_AREAS), 'descartar');
+});
+
+test('en un área por persona entra el staff y no el agente', () => {
+    // Mayra: jefe de operaciones en AGENTES CLARO; Maritza: servicios generales.
+    assert.equal(aceptarPorFicha({ cargo: 'JEFE DE OPERACIONES', centro_costo: 'DIRECCION OPERATIVA' }), true);
+    assert.equal(aceptarPorFicha({ cargo: 'AUXILIAR DE SERVICIOS GENERALES', centro_costo: 'ADMINISTRATIVO' }), true);
+    assert.equal(aceptarPorFicha({ cargo: 'AGENTE', centro_costo: 'CLARO HOGAR' }), false);
+    assert.equal(aceptarPorFicha({ cargo: 'COORDINADOR', centro_costo: 'CLARO HOGAR' }), false);
+    assert.equal(aceptarPorFicha(null), false);
+});

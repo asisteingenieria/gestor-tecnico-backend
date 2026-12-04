@@ -1,5 +1,6 @@
 const { combinarFechaHora } = require('../../utils/fechaBogota');
 const { extraAbierto, dentroDeHoraExtra } = require('./asislock');
+const { usaAsislock } = require('./fuenteMarcaje');
 
 /**
  * Reglas puras de la integración con el molinete (ZKBioSecurity) para el staff: STAFF,
@@ -31,10 +32,56 @@ function sentidoDeLector(lector) {
     return 'desconocido';
 }
 
+/**
+ * Áreas de ZKBio donde también hay staff mal ubicado (§112): servicios generales, jefes que quedaron en
+ * AGENTES CLARO… Se leen, pero cada marcación se acepta por la persona, no por el área: solo si su
+ * ficha dice que no marca por AsisLock (fuenteMarcaje.usaAsislock). Los agentes de esas áreas quedan
+ * fuera. VISITANTES no va: no tienen ficha.
+ */
+const DEPARTAMENTOS_POR_PERSONA_DEFECTO = [
+    'SERVGENERALES', 'AGENTES CLARO', 'FORMACION', 'AGENTE OBAMA', 'CAFETERIA', 'ASISTE', 'CLIENTESCLARO', 'PUSHER'
+];
+
+const lista = (valor) => String(valor ?? '').split(',').map((d) => d.trim().toUpperCase()).filter(Boolean);
+
 /** 'STAFF, administrativo,TECNOLOGIA' → ['STAFF','ADMINISTRATIVO','TECNOLOGIA']; vacío → los de defecto. */
 function departamentosDe(valor) {
-    const lista = String(valor ?? '').split(',').map((d) => d.trim().toUpperCase()).filter(Boolean);
-    return lista.length > 0 ? lista : [...DEPARTAMENTOS_DEFECTO];
+    const areas = lista(valor);
+    return areas.length > 0 ? areas : [...DEPARTAMENTOS_DEFECTO];
+}
+
+/** Áreas que se aceptan por persona; sin parámetro → las de defecto; '-' → ninguna. */
+function departamentosPorPersonaDe(valor) {
+    if (String(valor ?? '').trim() === '-') return [];
+    const areas = lista(valor);
+    return areas.length > 0 ? areas : [...DEPARTAMENTOS_POR_PERSONA_DEFECTO];
+}
+
+const normalizarArea = (departamento) => String(departamento ?? '').trim().toUpperCase();
+
+/** Todas las áreas que el intermediario debe leer, sin repetir. */
+function areasDeLectura(params) {
+    return [...new Set([
+        ...departamentosDe(params.molinete_departamentos),
+        ...departamentosPorPersonaDe(params.molinete_departamentos_por_persona)
+    ])];
+}
+
+/**
+ * Qué hacer con una marcación según su área: 'procesar' (área de staff, como siempre), 'por_persona'
+ * (hay que mirar la ficha) o 'descartar' (área que no se lee).
+ */
+function tratamientoPorArea(departamento, params) {
+    const area = normalizarArea(departamento);
+    if (departamentosDe(params.molinete_departamentos).includes(area)) return 'procesar';
+    if (departamentosPorPersonaDe(params.molinete_departamentos_por_persona).includes(area)) return 'por_persona';
+    return 'descartar';
+}
+
+/** En un área por persona, se acepta quien según su ficha no marca por AsisLock. Sin ficha activa, no. */
+function aceptarPorFicha(ficha) {
+    if (!ficha) return false;
+    return !usaAsislock({ cargo: ficha.cargo, centroCosto: ficha.centro_costo });
 }
 
 const ordenar = (eventos) => [...eventos].sort((a, b) => a.ocurrido_en - b.ocurrido_en);
@@ -121,8 +168,13 @@ function resumenDelDia(marcaciones) {
 
 module.exports = {
     DEPARTAMENTOS_DEFECTO,
+    DEPARTAMENTOS_POR_PERSONA_DEFECTO,
     sentidoDeLector,
     departamentosDe,
+    departamentosPorPersonaDe,
+    areasDeLectura,
+    tratamientoPorArea,
+    aceptarPorFicha,
     decidirMarcacion,
     salidaDeCierre,
     resumenDelDia
