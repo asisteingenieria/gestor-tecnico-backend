@@ -130,3 +130,11 @@ test('auditoría de financiera: una fila por hora extra en cualquier estado y re
     assert.equal(filas[2]['Comentario del director'], 'No hay carga');
     assert.deepEqual(resumenAuditoria(auditoria).slice(2), [['Cumplida', 1, 1.17], ['No cumplida', 1, 2], ['Rechazada', 1, 2]]);
 });
+
+test('una jornada que quedó abierta en un día pasado no deja la hora extra programada para siempre', () => {
+    const abierta = jornada('18:10:40', { estado: 'en_curso' });
+    assert.equal(evaluarCumplimiento(HE, abierta, h('23:00:00')).estado, 'programada');
+    const r = evaluarCumplimiento(HE, abierta, h('10:00:00', '2026-12-06'));
+    assert.equal(r.estado, 'parcial');
+    assert.equal(r.minutos_cumplidos, 70);
+});

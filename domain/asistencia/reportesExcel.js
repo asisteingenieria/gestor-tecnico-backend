@@ -86,7 +86,7 @@ function encabezadosHorasExtra({ conDinero }) {
     return [
         'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo',
         ...CLASES.map((c) => `${ETIQUETA_CLASE[c]} (h)`), 'Total horas',
-        'Horas extra aprobadas (h)', 'Horas extra cumplidas (h)', 'Cumplimiento',
+        'Horas extra aprobadas (h)', 'Horas extra cumplidas (h)', 'Por cumplir (h)', 'Cumplimiento',
         ...(conDinero ? ['Valor hora', ...CLASES.map((c) => `${ETIQUETA_CLASE[c]} ($)`), 'Total $'] : []),
         'Aclaraciones'
     ];
@@ -108,6 +108,7 @@ function filasHorasExtra(filas, { conDinero }) {
         const cu = f.cumplimiento;
         fila['Horas extra aprobadas (h)'] = num(cu?.aprobadas_horas ?? 0);
         fila['Horas extra cumplidas (h)'] = num(cu?.cumplidas_horas ?? 0);
+        fila['Por cumplir (h)'] = num(cu?.programadas_horas ?? 0);
         fila.Cumplimiento = textoConteo(cu?.conteo);
         if (conDinero) {
             fila['Valor hora'] = num(f.valor_hora);

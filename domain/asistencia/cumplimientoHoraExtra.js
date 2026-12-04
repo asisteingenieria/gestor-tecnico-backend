@@ -16,6 +16,10 @@ const { combinarFechaHora, sumarDias, instanteATextoBogota } = require('../../ut
 
 const ESTADOS = ['programada', 'cumplio', 'parcial', 'no_cumplio', 'sin_franja'];
 const JORNADA_ABIERTA = new Set(['en_curso', 'en_pausa']);
+// Una jornada abierta deja la hora extra "programada" solo mientras la franja es reciente: el cierre nocturno
+// (23:30) cierra la del día. Pasado este margen, una jornada que nunca se cerró (p. ej. antes de que producción
+// tuviera crontab, §77) ya no espera: se mide con el último registro que haya (§113.1).
+const ESPERA_JORNADA_ABIERTA_MS = 12 * 60 * 60 * 1000;
 
 /** Franja aprobada como instantes; la que termina a la misma hora o antes cruza la medianoche. null sin horas. */
 function franjaDe({ fecha, hora_inicio: horaInicio, hora_fin: horaFin }) {
@@ -50,7 +54,8 @@ function evaluarCumplimiento(horaExtra, jornada, ahora) {
 
     const franja = franjaDe(horaExtra);
     if (!franja) return resultado('sin_franja', aprobados);
-    if (ahora < franja.fin || (jornada && JORNADA_ABIERTA.has(jornada.estado))) return resultado('programada');
+    const esperaJornada = jornada && JORNADA_ABIERTA.has(jornada.estado) && ahora - franja.fin < ESPERA_JORNADA_ABIERTA_MS;
+    if (ahora < franja.fin || esperaJornada) return resultado('programada');
     if (!jornada?.entrada) return resultado('no_cumplio');
 
     const desde = jornada.entrada > franja.inicio ? jornada.entrada : franja.inicio;

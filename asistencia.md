@@ -5404,3 +5404,16 @@ cumplidas, y "Horas extra" mezclaba en "Aprobadas" las que ya pasaron con las qu
   cuántas y cuántas horas hay en cada estado.
 
 Sin migración. Backend y frontend juntos: el frontend nuevo filtra por `categoria` (si no viene, cae a `estado`).
+
+**Ajuste del mismo día (decisión del usuario, sin fecha de corte):**
+- **Financiera ve todas las aprobadas** en su reporte (pantalla y hoja "Horas extra" del Excel): también las por cumplir
+  y las no cumplidas, en 0 h, con su estado y último registro, y decide a quién paga. Los totales siguen sumando solo
+  lo cumplido (`crudasDelMes({ soloPagables: false })`). El jefe sigue viendo solo lo cumplido. Vuelve la columna
+  "Por cumplir (h)" del Excel.
+- **No hay fecha de corte:** las horas extra ya aprobadas en producción se miden igual, en vivo, apenas se despliega;
+  los meses anteriores también muestran lo cumplido.
+- **Jornada que nunca se cerró:** una jornada `en_curso`/`en_pausa` solo deja la hora extra "programada" durante 12 h
+  después del fin de la franja; pasado eso se mide con el último registro que haya. Antes del crontab de producción
+  (§77) hubo jornadas sin cerrar que habrían dejado su hora extra "por cumplir" para siempre.
+- **Revisión de solo lectura:** `node scripts/revisarCumplimientoHorasExtra.js --periodo=AAAA-MM [--campania=id]`
+  cuenta las horas extra del mes por estado y lista las no cumplidas, las parciales y las por cumplir. No escribe nada.

@@ -36,7 +36,9 @@ async function miReporte({ jefeUsersCompanyId, periodo }) {
 async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true }) {
     assertPeriodo(periodo);
     const { desde, hasta } = rangoDelMes(periodo);
-    const crudas = await crudasDelMes({ campaniaId, desde, hasta });
+    // Financiera ve todas las aprobadas (también por cumplir y no cumplidas) y decide a quién paga (§113.1); los
+    // totales solo suman lo cumplido.
+    const crudas = await crudasDelMes({ campaniaId, desde, hasta, soloPagables: false });
     const filas = crudas.map((c) => {
         const fila = { ...reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero }), cumplimiento: c.cumplimiento };
         if (!conDinero) delete fila.salario;
@@ -146,7 +148,7 @@ async function tramosDeLaParte(he, resultado, aprobados) {
  * domingo, como extra dominical al 115 %. No necesitan solicitud ni aprobación: salen del horario cargado y entran
  * cuando la jornada del domingo termina (finalizada); cuenta lo trabajado hasta lo programado.
  */
-async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta }, ahora = new Date()) {
+async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true }, ahora = new Date()) {
     const [horasExtra, domingos] = await Promise.all([
         reporteRepo.horasExtraDelMes({ jefeId, campaniaId, desde, hasta }),
         reporteRepo.domingosTrabajados({ jefeId, campaniaId, desde, hasta })
@@ -168,8 +170,9 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta }, 
 
     for (const he of horasExtra) {
         const resultado = cumplimiento.evaluarCumplimiento(he, he.jornada, ahora);
-        // Al reporte solo va lo que se paga (§113.1); programadas y no cumplidas se ven en "Horas extra".
-        if (!cumplimiento.esPagable(resultado.estado)) continue;
+        // El jefe ve solo lo que se paga (§113.1): programadas y no cumplidas las ve en "Horas extra". Financiera las
+        // ve todas (`soloPagables: false`), en 0 h, con su estado y su último registro.
+        if (soloPagables && !cumplimiento.esPagable(resultado.estado)) continue;
         const aprobados = tramosPorId.get(he.idhora_extra) || [];
         const parte = resultado.estado === 'parcial' ? await tramosDeLaParte(he, resultado, aprobados) : [];
         const fila = filaDe(he);
@@ -242,4 +245,5 @@ function agruparPorCampania(filas) {
     }));
 }
 
-module.exports = { miReporte, reporteFinanciera, excelFinanciera };
+module.exports = {
+    auditoriaDelMes, miReporte, reporteFinanciera, excelFinanciera };
