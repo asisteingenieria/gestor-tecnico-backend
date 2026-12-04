@@ -210,6 +210,17 @@ function iniciarVigilancia() {
 
 const texto = (v) => (v === undefined || v === null ? null : String(v));
 
+// Las columnas de molineteOrigenRepository.findDesde, como texto.
+const filaDeMarcacion = (m) => ({
+    unique_key: texto(m.unique_key),
+    pin: texto(m.pin),
+    cedula: texto(m.cedula),
+    departamento: texto(m.departamento),
+    lector: texto(m.lector),
+    event_time: m.event_time,
+    create_time: m.create_time
+});
+
 /**
  * Marcaciones que empuja el intermediario (asistencia.md §80): las mismas filas de
  * molineteOrigenRepository.findDesde y el mismo procesar() que la lectura directa, así que un
@@ -220,17 +231,7 @@ const texto = (v) => (v === undefined || v === null ? null : String(v));
 async function recibirLote(marcaciones, ahora = new Date()) {
     const params = await parametros();
     const areas = new Set(molinete.departamentosDe(params.molinete_departamentos));
-    const filas = marcaciones
-        .map((m) => ({
-            unique_key: texto(m.unique_key),
-            pin: texto(m.pin),
-            cedula: texto(m.cedula),
-            departamento: texto(m.departamento),
-            lector: texto(m.lector),
-            event_time: m.event_time,
-            create_time: m.create_time
-        }))
-        .sort(porHoraDeMarcacion);
+    const filas = marcaciones.map(filaDeMarcacion).sort(porHoraDeMarcacion);
 
     const resultados = {};
     const errores = [];
@@ -255,6 +256,38 @@ async function recibirLote(marcaciones, ahora = new Date()) {
     const { duplicado = 0, fuera_de_area = 0 } = resultados;
     if (filas.length > duplicado + fuera_de_area) console.log('[molinete] intermediario', JSON.stringify(resultados));
     return { recibidas: filas.length, resultados, errores };
+}
+
+/**
+ * Recuperación a mano de marcaciones que el Gestor no leyó porque la persona está en ZKBio en un
+ * área que no se lee (SERVGENERALES, AGENTES CLARO…; asistencia.md §112). Mismo procesar() que el
+ * intermediario, pero sin el filtro de área: quien corre el script ya eligió las filas. Idempotente
+ * por unique_key. Una marcación anterior a la entrada ya registrada pasa a ser la entrada; con la
+ * jornada ya cerrada (salida o cierre del día) se ignora, así que se corre el mismo día.
+ *
+ * Sin `aplicar` no escribe: dice por cada fila si ya está copiada y a qué ficha iría.
+ * @returns {Array<{ fila, ya_copiada?, fichas?, resultado?, accion?, motivo? }>}
+ */
+async function recuperarMarcaciones({ marcaciones, aplicar = false, ahora = new Date() }) {
+    const filas = marcaciones.map(filaDeMarcacion).sort(porHoraDeMarcacion);
+    const salida = [];
+    for (const fila of filas) {
+        if (!aplicar) {
+            const cedula = asislock.normalizarCedula(fila.cedula);
+            salida.push({
+                fila,
+                ya_copiada: (await marcacionRepo.findIdPorUniqueKey(fila.unique_key)) !== null,
+                fichas: cedula ? await empleadoRepo.findPorNumeroIdentificacion(cedula) : []
+            });
+            continue;
+        }
+        try {
+            salida.push({ fila, ...(await procesar(fila, ahora)) });
+        } catch (error) {
+            salida.push({ fila, resultado: 'error', motivo: error.message });
+        }
+    }
+    return salida;
 }
 
 let temporizador = null;
@@ -301,4 +334,4 @@ async function verificar() {
     return { configurado: true, ...(await origenRepo.probar()) };
 }
 
-module.exports = { sincronizar, iniciar, detener, verificar, estadoLectura, recibirLote, iniciarVigilancia, configurado };
+module.exports = { sincronizar, iniciar, detener, verificar, estadoLectura, recibirLote, recuperarMarcaciones, iniciarVigilancia, configurado };

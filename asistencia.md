@@ -5307,3 +5307,21 @@ de costo". El archivo se llama `plantilla_malla_cc<id>_…`. El cargue no cambia
 En "Reporte Asistencia" → Ver detalle, el calendario diario y las estadísticas por centro de costo no se veían: los
 `.hist-panel` (con `overflow: hidden`) dentro del `.ai-modal-body` en columna se encogían a alto 0. Se agregó
 `.ai-modal-body > .hist-panel { flex-shrink: 0; }` en `historico.css` (mismo arreglo que el modal del empleado). Solo frontend.
+
+## §112. Personas en un área de ZKBio que no se lee: servicios generales y Mayra Barbosa (2026-12-04)
+
+**Caso:** Maritza Reyes (auxiliar de servicios generales, centro ADMINISTRATIVO) y Mayra Barbosa (jefe de operaciones,
+DIRECCION OPERATIVA) salían "No ha llegado" aunque pasaron por el molinete. En ZKBio están en las áreas `SERVGENERALES` y
+`AGENTES CLARO`, y el Gestor solo pide las de `molinete_departamentos` (`STAFF,ADMINISTRATIVO,TECNOLOGIA`, §54, §80.1):
+el intermediario no las lee y el Gestor las descartaría como `fuera_de_area`.
+
+- **Servicios generales:** agregar el área al parámetro y reiniciar (el parámetro se guarda en memoria):
+  `UPDATE asistencia_parametro SET valor = 'STAFF,ADMINISTRATIVO,TECNOLOGIA,SERVGENERALES' WHERE clave = 'molinete_departamentos';`
+  y `pm2 restart gestor-backend`.
+- **AGENTES CLARO no se agrega:** entrarían los agentes, que marcan por AsisLock. A Mayra la tiene que pasar a STAFF el
+  administrador del molinete. Pendiente decidir si el Gestor filtra por persona (staff según su ficha) en vez de por área.
+- **Recuperar lo no leído:** `node scripts/recuperarMarcacionesMolinete.js --archivo=marcaciones.csv [--aplicar]`, con la
+  exportación de la consulta que trae el encabezado del script. `molineteService.recuperarMarcaciones` pasa cada fila por
+  el mismo `procesar()` del intermediario, sin el filtro de área; sin `--aplicar` dice a qué ficha iría cada una. Es
+  idempotente (`unique_key`). Se corre el mismo día, antes del cierre: con la jornada cerrada la marcación se ignora.
+  Probado en local (entrada, cruce y segunda corrida `duplicado`) y limpiado. Sin migración. 557 tests.
