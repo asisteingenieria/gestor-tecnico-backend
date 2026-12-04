@@ -133,7 +133,8 @@ async function plantillaMalla(req, res) {
     const r = await horarioService.plantillaMallaExcel({
         directorUsersCompanyId: req.user.users_company_id,
         desde: req.query.desde,
-        hasta: req.query.hasta
+        hasta: req.query.hasta,
+        centroCostoId: req.query.centro_costo_id
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);

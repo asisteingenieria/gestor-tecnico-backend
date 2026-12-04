@@ -5274,3 +5274,30 @@ inventa).
 y `utils/historicoVisual.js` (`lineasDia`, `iniciales`, `fondoCalor`; la semana cerrada sin datos es `suave` "·"),
 con tests. Verificado en el navegador como Kevin Buitrago: mes en curso y cerrado, claro y oscuro, ventana de la
 persona; sin etiquetas cortadas a 1366, 1440 y 1536 px.
+
+## §110. Alerta de personas sin horario después de cargar la malla (2026-12-04)
+
+Pedido: cuando el jefe carga una malla y sale bien, el programa revisa si **toda** su gente a cargo quedó con horario y,
+si no, le muestra quiénes faltan para que los cargue.
+
+- **Cuándo**: después del commit de `POST /api/asistencia/horarios/malla/aplicar` (`horarioService.aplicarMalla`), también
+  cuando la malla no traía cambios. La respuesta suma `cobertura: { desde, hasta, total_personas, personas }`; cada persona
+  trae `users_company_id, nombre, cedula, cargo, centro_costo, fechas` (días sin horario).
+- **Qué días**: de la primera a la última fecha de la malla desde hoy (no se revisa el pasado).
+- **A quién**: el equipo directo del jefe (`equipoRepo.listaEmpleadosACargo`, el mismo de la plantilla y del cargue).
+- **Qué no es faltante**: un día con horario (turno, descanso o libre), un día con novedad de RRHH (`novedadEquipoRepo.vigentesDe`)
+  y los días anteriores a la fecha de ingreso. Regla pura en `domain/asistencia/coberturaMalla.js` (con tests).
+- Si la consulta falla, el cargue ya está guardado: se registra el error y `cobertura` va en `null` (la pantalla no muestra la alerta).
+- La malla de Workforce no la usa (no tiene "equipo"; Workforce tiene su propia vista "Sin horario", §70).
+- **Frontend**: `AlertaSinHorario.jsx` en Horarios del jefe: recuadro ámbar con "N de M personas a tu cargo quedaron sin
+  horario del … al …" y la tabla persona · cédula · cargo y centro de costo · días sin horario (los primeros 8 y "Ver las N
+  personas"); si todos quedaron cubiertos, un aviso verde. Se queda hasta que el jefe lo cierra. Textos en `utils/coberturaMalla.js` (con test).
+- Sin migración.
+
+## §111. Plantilla de la malla del jefe por centro de costo (2026-12-04)
+
+En "Cargar malla (Excel)", además de Desde y Hasta, el jefe puede elegir **Centro de costo** (los de su equipo; arranca en el
+que tenga filtrado en la grilla). Con centro, la plantilla trae solo las personas de ese centro; sin elegir ("Todo mi
+equipo") trae a todos, como antes. `GET /api/asistencia/horarios/malla/plantilla?desde&hasta&centro_costo_id` (opcional,
+entero; `plantillaMallaQuerySchema`); un centro sin personal del jefe responde 422 "No tienes personal a cargo en ese centro
+de costo". El archivo se llama `plantilla_malla_cc<id>_…`. El cargue no cambia: valida contra todo el equipo. Sin migración.

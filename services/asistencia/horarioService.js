@@ -10,6 +10,7 @@ const plantillaMalla = require('../../domain/asistencia/plantillaMalla');
 const mallaRetroactiva = require('../../domain/asistencia/mallaRetroactiva');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
 const { marcasHorario } = require('../../domain/asistencia/marcasHorario');
+const { coberturaMalla } = require('../../domain/asistencia/coberturaMalla');
 const solicitudCambioTurnoRepo = require('../../repositories/asistencia/solicitudCambioTurnoRepository');
 const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
@@ -454,9 +455,22 @@ function libroPlantillaMalla(filas, desde, hasta) {
  * Plantilla de cargue de la malla con el equipo directo del jefe (§75): cédula, nombre, cargo y centro de costo de
  * cada persona, una fila por día del rango (por defecto, hoy y los 6 días siguientes), con lo que ya tenga asignado.
  */
-async function plantillaMallaExcel({ directorUsersCompanyId, desde, hasta }) {
+/**
+ * Plantilla de la malla del jefe (§75) con su equipo directo; con `centroCostoId` (§111), solo las personas de ese centro
+ * de costo. Sin centro, todo el equipo, como antes.
+ */
+async function plantillaMallaExcel({ directorUsersCompanyId, desde, hasta, centroCostoId = null }) {
     requireUsersCompanyId(directorUsersCompanyId);
-    return plantillaMallaDe({ desde, hasta, equipoDe: () => equipoRepo.listaEmpleadosACargo(directorUsersCompanyId), sinPersonal: 'No tienes personal a cargo para armar la plantilla' });
+    const centro = centroCostoId == null || centroCostoId === '' ? null : Number(centroCostoId);
+    const equipoDe = async () => {
+        const equipo = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+        return centro == null ? equipo : equipo.filter((e) => Number(e.centro_costo_id) === centro);
+    };
+    return plantillaMallaDe({
+        desde, hasta, equipoDe,
+        sinPersonal: centro == null ? 'No tienes personal a cargo para armar la plantilla' : 'No tienes personal a cargo en ese centro de costo',
+        prefijo: centro == null ? 'plantilla_malla' : `plantilla_malla_cc${centro}`
+    });
 }
 
 async function plantillaMallaDe({ desde, hasta, equipoDe, sinPersonal, prefijo = 'plantilla_malla' }) {
@@ -488,7 +502,32 @@ async function plantillaMallaDe({ desde, hasta, equipoDe, sinPersonal, prefijo =
  */
 async function aplicarMalla({ directorUsersCompanyId, buffer, creadoPor }) {
     const { plan, hoy } = await planDeMalla(directorUsersCompanyId, buffer);
-    return aplicarPlanMalla({ plan, hoy, directorUsersCompanyId, creadoPor });
+    const resultado = await aplicarPlanMalla({ plan, hoy, directorUsersCompanyId, creadoPor });
+    return { ...resultado, cobertura: await coberturaDespuesDeMalla({ directorUsersCompanyId, plan, hoy }) };
+}
+
+/**
+ * Después de cargar la malla (§110): quién del equipo directo del jefe quedó con días sin horario en los días que cubre
+ * la malla, de hoy en adelante. Los horarios ya están guardados: si esta consulta falla, el cargue sigue siendo exitoso
+ * y la pantalla simplemente no muestra la alerta (null).
+ */
+async function coberturaDespuesDeMalla({ directorUsersCompanyId, plan, hoy }) {
+    try {
+        const fechasMalla = plan.filas.map((f) => f.fecha).filter((f) => f && f >= hoy).sort();
+        if (fechasMalla.length === 0) return null;
+        const fechas = [];
+        for (let f = fechasMalla[0]; f <= fechasMalla[fechasMalla.length - 1]; f = sumarDias(f, 1)) fechas.push(f);
+        const equipo = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+        const ids = equipo.map((e) => e.users_company_id);
+        const [horarios, novedadesRrhh] = ids.length === 0 ? [[], []] : await Promise.all([
+            horarioAsignadoRepo.findRangoPorEmpleados(ids, fechas[0], fechas[fechas.length - 1]),
+            novedadEquipoRepo.vigentesDe(ids, fechas[0], fechas[fechas.length - 1])
+        ]);
+        return coberturaMalla({ equipo, fechas, horarios, novedadesRrhh });
+    } catch (error) {
+        console.error('Cobertura de la malla (§110):', error);
+        return null;
+    }
 }
 
 async function aplicarPlanMalla({ plan, hoy, directorUsersCompanyId, creadoPor }) {
