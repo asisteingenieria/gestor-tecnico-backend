@@ -5383,3 +5383,24 @@ Probado en local con horas extra temporales sobre la jornada 3052 (último regis
 
 **Ojo:** el cumplimiento mide presencia entre entrada y último registro; no descuenta pausas dentro de la franja. Es un
 cálculo en vivo: si se corrige una marcación del día, el reporte cambia solo.
+
+### 113.1 Cada pantalla con lo suyo: "Horas extra" vigila, el reporte paga (2026-12-04)
+
+Pedido del usuario: el jefe tiene dos vistas y se pisaban; el reporte mostraba filas en 0 h de horas programadas o no
+cumplidas, y "Horas extra" mezclaba en "Aprobadas" las que ya pasaron con las que vienen.
+
+- **"Horas extra"** (jefe, director y empleado): los mosaicos filtran por **categoría**, que calcula el servidor
+  (`cumplimientoHoraExtra.categoriaDe`) y viaja en cada fila de `/horas-extra/mias`, `/solicitadas` y `/bandeja`
+  (`horaExtraService.adjuntarTramos` → `categoria` y `cumplimiento {estado, minutos_cumplidos, ultimo_registro}`, con
+  la jornada de `horaExtraRepository.jornadasDe`): **Pendientes** (por aprobar), **Por cumplir** (aprobada, la franja
+  no termina), **Cumplidas** (cumplió, parcial o vieja sin franja), **No cumplidas** (con su último registro) y
+  **Rechazadas** (con el motivo del director). Cada mosaico muestra cuántas y sus horas.
+- **Reporte de horas extra** (jefe y financiera): solo lo que se paga (`cumplimiento.esPagable`: cumplió, parcial, sin
+  franja). Quien solo tiene programadas o no cumplidas no aparece; se quitó "por cumplir" del reporte y la columna
+  "Por cumplir (h)" del Excel.
+- **Excel de financiera, hoja "Cumplimiento"**: auditoría con **todas** las horas extra del mes en cualquier estado
+  (`reporteHorasExtraService.auditoriaDelMes`, `reporteHorasExtraRepository.horasExtraDelMes({estados})`): estado,
+  detalle, solicitadas/aprobadas/cumplidas, último registro, motivo y comentario del director. La hoja "Resumen" suma
+  cuántas y cuántas horas hay en cada estado.
+
+Sin migración. Backend y frontend juntos: el frontend nuevo filtra por `categoria` (si no viene, cae a `estado`).

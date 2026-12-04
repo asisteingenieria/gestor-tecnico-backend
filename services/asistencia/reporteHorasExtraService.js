@@ -54,13 +54,15 @@ async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true 
 /** El mismo reporte en Excel (hoja "Horas extra" y hoja "Resumen"). */
 async function excelFinanciera({ periodo, campaniaId = null, conDinero = true }) {
     const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero });
+    const { desde, hasta } = rangoDelMes(periodo);
+    const auditoria = await auditoriaDelMes({ campaniaId, desde, hasta });
     const libro = XLSX.utils.book_new();
     const header = reportesExcel.encabezadosHorasExtra({ conDinero });
     const ws = XLSX.utils.json_to_sheet(reportesExcel.filasHorasExtra(reporte.filas, { conDinero }), { header });
     ws['!cols'] = header.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, Math.min(h.length + 2, 30)) }));
     ws['!autofilter'] = { ref: ws['!ref'] };
     XLSX.utils.book_append_sheet(libro, ws, 'Horas extra');
-    const wsCumplimiento = XLSX.utils.json_to_sheet(reportesExcel.filasCumplimiento(reporte.filas), { header: reportesExcel.ENCABEZADOS_CUMPLIMIENTO });
+    const wsCumplimiento = XLSX.utils.json_to_sheet(reportesExcel.filasCumplimiento(auditoria), { header: reportesExcel.ENCABEZADOS_CUMPLIMIENTO });
     wsCumplimiento['!cols'] = reportesExcel.ENCABEZADOS_CUMPLIMIENTO.map((h) => ({ wch: h === 'Nombre' || h === 'Motivo' ? 36 : Math.max(10, h.length + 2) }));
     wsCumplimiento['!autofilter'] = { ref: wsCumplimiento['!ref'] };
     XLSX.utils.book_append_sheet(libro, wsCumplimiento, 'Cumplimiento');
@@ -71,6 +73,7 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true })
         ['Empleados', t.empleados],
         ['Total horas', t.total_horas],
         ...(conDinero ? [['Total $', t.total_dinero ?? 0]] : []),
+        ...reportesExcel.resumenAuditoria(auditoria),
         [],
         ['Campaña', 'Empleados', 'Horas', ...(conDinero ? ['Costo $'] : [])],
         ...reporte.por_campania.map((g) => [g.campania, g.totales.empleados, g.totales.total_horas, ...(conDinero ? [g.totales.total_dinero ?? 0] : [])])
@@ -81,6 +84,34 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true })
         nombre: `horas_extra_${periodo}.xlsx`,
         buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
     };
+}
+
+/**
+ * Auditoría del mes para financiera (§113.1): todas las horas extra del mes en cualquier estado —pendientes,
+ * por cumplir, cumplidas, no cumplidas, rechazadas y canceladas—, una fila por hora extra, para conciliar lo
+ * solicitado y aprobado con lo cumplido.
+ */
+async function auditoriaDelMes({ campaniaId = null, desde, hasta }, ahora = new Date()) {
+    const horasExtra = await reporteRepo.horasExtraDelMes({
+        campaniaId, desde, hasta, estados: ['pendiente', 'aprobada', 'rechazada', 'cancelada']
+    });
+    return horasExtra.map((he) => {
+        const r = he.estado === 'aprobada' ? cumplimiento.evaluarCumplimiento(he, he.jornada, ahora) : null;
+        return {
+            ...datosEmpleado(he),
+            fecha: he.fecha,
+            hora_inicio: hhmm(he.hora_inicio),
+            hora_fin: hhmm(he.hora_fin),
+            categoria: cumplimiento.categoriaDe(he.estado, r?.estado),
+            estado_cumplimiento: r?.estado ?? null,
+            minutos_solicitados: he.minutos_estimados,
+            minutos_aprobados: r ? r.minutos_aprobados : 0,
+            minutos_cumplidos: r && cumplimiento.esPagable(r.estado) ? r.minutos_cumplidos : 0,
+            ultimo_registro: r?.ultimo_registro ?? null,
+            motivo: he.motivo || null,
+            comentario_director: he.comentario_director || null
+        };
+    });
 }
 
 const sinMinutos = () => Object.fromEntries(reglas.CLASES.map((c) => [c, 0]));
@@ -107,8 +138,9 @@ async function tramosDeLaParte(he, resultado, aprobados) {
  *
  * Una hora extra aprobada entra al reporte cuando su franja terminó y la jornada de ese día ya no está abierta, y
  * cuenta lo cumplido entre la entrada y el último registro del día (§113): completa si cumplió, la parte que estuvo
- * si se fue antes (reclasificada), nada si no cumplió. Cada persona lleva además `cumplimiento` con el detalle de
- * cada hora extra (aprobado, cumplido, estado y último registro) para que el jefe y financiera vean si se quedó.
+ * si se fue antes (reclasificada). Las programadas y las no cumplidas no entran (§113.1): se ven en "Horas extra" y en
+ * la hoja de auditoría del Excel. Cada persona lleva además `cumplimiento` con el detalle de cada hora extra pagada
+ * (aprobado, cumplido, estado y último registro).
  *
  * El domingo de una semana de 42 h va como dominical al 90 % y lo que la semana pasa de 42 h, hasta las horas del
  * domingo, como extra dominical al 115 %. No necesitan solicitud ni aprobación: salen del horario cargado y entran
@@ -116,7 +148,7 @@ async function tramosDeLaParte(he, resultado, aprobados) {
  */
 async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta }, ahora = new Date()) {
     const [horasExtra, domingos] = await Promise.all([
-        reporteRepo.horasExtraAprobadasDelMes({ jefeId, campaniaId, desde, hasta }),
+        reporteRepo.horasExtraDelMes({ jefeId, campaniaId, desde, hasta }),
         reporteRepo.domingosTrabajados({ jefeId, campaniaId, desde, hasta })
     ]);
 
@@ -136,6 +168,8 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta }, 
 
     for (const he of horasExtra) {
         const resultado = cumplimiento.evaluarCumplimiento(he, he.jornada, ahora);
+        // Al reporte solo va lo que se paga (§113.1); programadas y no cumplidas se ven en "Horas extra".
+        if (!cumplimiento.esPagable(resultado.estado)) continue;
         const aprobados = tramosPorId.get(he.idhora_extra) || [];
         const parte = resultado.estado === 'parcial' ? await tramosDeLaParte(he, resultado, aprobados) : [];
         const fila = filaDe(he);

@@ -1,5 +1,6 @@
 const db = require('../../config/db');
 const { gestorDe } = require('./equipoRepository');
+const { jornadaComoCumplimiento } = require('./horaExtraRepository');
 
 // Reporte mensual de horas extras calculado en vivo desde `hora_extra` (asistencia.md §32). No hay
 // tablas de reporte: se leen las horas aprobadas del mes con la jornada de su día, y el servicio suma
@@ -22,14 +23,15 @@ const SALARIO_VIGENTE = `(SELECT hs.salario FROM historial_salarial hs
                           ORDER BY hs.idhistorial_salarial DESC LIMIT 1)`;
 
 /**
- * Cada hora extra aprobada del mes, con los datos del empleado y la jornada de ese día para medir si
- * se cumplió (asistencia.md §113): su estado, la entrada y el último registro —el último evento de la
+ * Cada hora extra del mes en los `estados` pedidos (por defecto las aprobadas, las del reporte; la auditoría de
+ * financiera las pide todas), con los datos del empleado y la jornada de ese día para medir si se cumplió
+ * (asistencia.md §113): su estado, la entrada y el último registro —el último evento de la
  * jornada o la última marcación válida del molinete, lo que sea más tarde—. Mismos filtros que el
  * reporte. Los tramos aprobados se leen aparte (horaExtraRepository.findTramosPorHorasExtra).
  */
-async function horasExtraAprobadasDelMes({ jefeId = null, campaniaId = null, desde, hasta }, conn = db) {
-    const condiciones = ["he.estado = 'aprobada'", 'he.fecha BETWEEN ? AND ?'];
-    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
+async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta, estados = ['aprobada'] }, conn = db) {
+    const condiciones = ['he.estado IN (?)', 'he.fecha BETWEEN ? AND ?'];
+    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, estados, desde, hasta];
     if (jefeId != null) {
         condiciones.push(`${gestorDe('c')} = ?`);
         parametros.push(jefeId);
@@ -43,8 +45,11 @@ async function horasExtraAprobadasDelMes({ jefeId = null, campaniaId = null, des
                 DATE_FORMAT(he.fecha, '%Y-%m-%d') AS fecha,
                 TIME_FORMAT(he.hora_inicio, '%H:%i:%s') AS hora_inicio,
                 TIME_FORMAT(he.hora_fin, '%H:%i:%s') AS hora_fin,
+                he.estado,
+                he.minutos_estimados,
                 he.minutos_aprobados,
                 he.motivo,
+                he.comentario_director,
                 uc.id AS users_company_id,
                 uc.numero_identificacion AS documento,
                 ${NOMBRE} AS nombre,
@@ -69,12 +74,12 @@ async function horasExtraAprobadasDelMes({ jefeId = null, campaniaId = null, des
          ORDER BY cam.nombre, nombre, he.fecha, he.hora_inicio, he.idhora_extra`,
         parametros
     );
-    const instante = (v) => (v ? new Date(v) : null);
     return filas.map((f) => {
-        const evento = instante(f.ultimo_evento);
-        const marcacion = instante(f.ultima_marcacion);
         return {
             idhora_extra: f.idhora_extra,
+            estado: f.estado,
+            minutos_estimados: Number(f.minutos_estimados) || 0,
+            comentario_director: f.comentario_director,
             fecha: f.fecha,
             hora_inicio: f.hora_inicio,
             hora_fin: f.hora_fin,
@@ -88,11 +93,10 @@ async function horasExtraAprobadasDelMes({ jefeId = null, campaniaId = null, des
             centro_costo: f.centro_costo,
             cargo: f.cargo,
             salario: f.salario != null ? Number(f.salario) : null,
-            jornada: f.jornada_estado ? {
-                estado: f.jornada_estado,
-                entrada: instante(f.jornada_entrada),
-                ultimo_registro: evento && marcacion ? (evento > marcacion ? evento : marcacion) : (evento || marcacion)
-            } : null
+            jornada: f.jornada_estado ? jornadaComoCumplimiento({
+                estado: f.jornada_estado, hora_entrada_real: f.jornada_entrada,
+                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion
+            }) : null
         };
     });
 }
@@ -150,4 +154,4 @@ async function domingosTrabajados({ jefeId = null, campaniaId = null, desde, has
     }));
 }
 
-module.exports = { horasExtraAprobadasDelMes, domingosTrabajados };
+module.exports = { horasExtraDelMes, domingosTrabajados };

@@ -68,6 +68,38 @@ async function findTramosPorHorasExtra(ids, conn = db) {
     return filas;
 }
 
+/**
+ * La jornada del día de cada hora extra, para medir si se cumplió (asistencia.md §113): estado, entrada y
+ * último registro —último evento de la jornada o última marcación válida del molinete, lo más tarde—.
+ * Map idhora_extra → { estado, entrada, ultimo_registro }; sin jornada ese día, no está.
+ */
+async function jornadasDe(ids, conn = db) {
+    if (!ids || ids.length === 0) return new Map();
+    const [filas] = await conn.query(
+        `SELECT he.idhora_extra, j.estado, j.hora_entrada_real,
+                (SELECT MAX(je.ocurrido_en) FROM jornada_evento je WHERE je.jornada_id = j.idjornada) AS ultimo_evento,
+                (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
+                  WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion
+           FROM hora_extra he
+           JOIN jornada j ON j.users_company_id = he.users_company_id AND j.fecha = he.fecha
+          WHERE he.idhora_extra IN (?)`,
+        [ids]
+    );
+    return new Map(filas.map((f) => [f.idhora_extra, jornadaComoCumplimiento(f)]));
+}
+
+// Fila con estado, hora_entrada_real, ultimo_evento y ultima_marcacion → la jornada que espera cumplimientoHoraExtra.
+function jornadaComoCumplimiento(f) {
+    const instante = (v) => (v ? new Date(v) : null);
+    const evento = instante(f.ultimo_evento);
+    const marcacion = instante(f.ultima_marcacion);
+    return {
+        estado: f.estado,
+        entrada: instante(f.hora_entrada_real),
+        ultimo_registro: evento && marcacion ? (evento > marcacion ? evento : marcacion) : (evento || marcacion)
+    };
+}
+
 async function findPorEmpleado(usersCompanyId, { estado } = {}, conn = db) {
     const condiciones = ['users_company_id = ?'];
     const parametros = [usersCompanyId];
@@ -162,6 +194,7 @@ async function findActivasPorEmpleadosEntre(usersCompanyIds, desde, hasta, conn 
 }
 
 module.exports = {
+    jornadasDe, jornadaComoCumplimiento,
     findActivasPorEmpleadosEntre,
     findAprobadasPorEmpleadoYFecha,
     findAprobadasPorEmpleadosYFecha,

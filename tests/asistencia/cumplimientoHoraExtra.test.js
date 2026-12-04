@@ -102,3 +102,31 @@ test('resumen por persona: aprobadas, cumplidas, por cumplir y conteo', () => {
     assert.equal(r.conteo.parcial, 1);
     assert.equal(r.conteo.programada, 1);
 });
+
+test('categoría de cada hora extra para los filtros y la auditoría', () => {
+    const { categoriaDe, esPagable } = require('../../domain/asistencia/cumplimientoHoraExtra');
+    assert.equal(categoriaDe('pendiente'), 'pendiente');
+    assert.equal(categoriaDe('rechazada'), 'rechazada');
+    assert.equal(categoriaDe('cancelada'), 'cancelada');
+    assert.equal(categoriaDe('aprobada', 'programada'), 'por_cumplir');
+    assert.equal(categoriaDe('aprobada', 'cumplio'), 'cumplida');
+    assert.equal(categoriaDe('aprobada', 'parcial'), 'cumplida');
+    assert.equal(categoriaDe('aprobada', 'sin_franja'), 'cumplida');
+    assert.equal(categoriaDe('aprobada', 'no_cumplio'), 'no_cumplida');
+    assert.deepEqual(['cumplio', 'parcial', 'sin_franja', 'programada', 'no_cumplio'].map(esPagable), [true, true, true, false, false]);
+});
+
+test('auditoría de financiera: una fila por hora extra en cualquier estado y resumen por estado', () => {
+    const { filasCumplimiento, resumenAuditoria } = require('../../domain/asistencia/reportesExcel');
+    const base = { documento: '1', nombre: 'A', campania: 'T&T', centro_costo: 'X', fecha: '2026-12-03', hora_inicio: '17:00', hora_fin: '19:00', minutos_solicitados: 120 };
+    const auditoria = [
+        { ...base, categoria: 'cumplida', estado_cumplimiento: 'parcial', minutos_aprobados: 120, minutos_cumplidos: 70, ultimo_registro: '18:10:40' },
+        { ...base, categoria: 'no_cumplida', estado_cumplimiento: 'no_cumplio', minutos_aprobados: 120, minutos_cumplidos: 0 },
+        { ...base, categoria: 'rechazada', estado_cumplimiento: null, minutos_aprobados: 0, minutos_cumplidos: 0, comentario_director: 'No hay carga' }
+    ];
+    const filas = filasCumplimiento(auditoria);
+    assert.deepEqual(filas.map((f) => [f.Estado, f.Detalle, f['Cumplidas (h)']]),
+        [['Cumplida', 'Parcial', 1.17], ['No cumplida', 'No cumplió', 0], ['Rechazada', '', 0]]);
+    assert.equal(filas[2]['Comentario del director'], 'No hay carga');
+    assert.deepEqual(resumenAuditoria(auditoria).slice(2), [['Cumplida', 1, 1.17], ['No cumplida', 1, 2], ['Rechazada', 1, 2]]);
+});

@@ -32,33 +32,53 @@ function textoConteo(conteo) {
     return Object.entries(conteo).filter(([, n]) => n > 0).map(([e, n]) => `${n} ${(ETIQUETA_CUMPLIMIENTO[e] || e).toLowerCase()}`).join(' · ');
 }
 
+// Categorías de la auditoría (§113.1), en el orden del flujo.
+const ETIQUETA_CATEGORIA = {
+    pendiente: 'Pendiente por aprobar',
+    por_cumplir: 'Aprobada por cumplir',
+    cumplida: 'Cumplida',
+    no_cumplida: 'No cumplida',
+    rechazada: 'Rechazada',
+    cancelada: 'Cancelada'
+};
+
 const ENCABEZADOS_CUMPLIMIENTO = [
-    'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Fecha', 'Franja aprobada', 'Aprobadas (h)', 'Cumplidas (h)',
-    'Estado', 'Último registro del día', 'Motivo'
+    'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Fecha', 'Franja', 'Estado', 'Detalle',
+    'Solicitadas (h)', 'Aprobadas (h)', 'Cumplidas (h)', 'Último registro del día', 'Motivo', 'Comentario del director'
 ];
 
-/** Una fila por hora extra aprobada del mes, con su cumplimiento (hoja "Cumplimiento"). */
-function filasCumplimiento(filas) {
-    const salida = [];
-    for (const f of filas) {
-        for (const h of f.cumplimiento?.horas_extra ?? []) {
-            salida.push({
-                'N°': salida.length + 1,
-                Documento: texto(f.documento),
-                Nombre: texto(f.nombre),
-                'Campaña': texto(f.campania),
-                'Centro de costo': texto(f.centro_costo),
-                Fecha: texto(h.fecha),
-                'Franja aprobada': h.hora_inicio && h.hora_fin ? `${h.hora_inicio} – ${h.hora_fin}` : '',
-                'Aprobadas (h)': horasDe(h.minutos_aprobados),
-                'Cumplidas (h)': horasDe(h.minutos_cumplidos),
-                Estado: ETIQUETA_CUMPLIMIENTO[h.estado] || h.estado,
-                'Último registro del día': texto(h.ultimo_registro),
-                Motivo: texto(h.motivo)
-            });
-        }
+/** Una fila por hora extra del mes en cualquier estado (hoja "Cumplimiento", auditoría de financiera). */
+function filasCumplimiento(auditoria) {
+    return auditoria.map((h, i) => ({
+        'N°': i + 1,
+        Documento: texto(h.documento),
+        Nombre: texto(h.nombre),
+        'Campaña': texto(h.campania),
+        'Centro de costo': texto(h.centro_costo),
+        Fecha: texto(h.fecha),
+        Franja: h.hora_inicio && h.hora_fin ? `${h.hora_inicio} – ${h.hora_fin}` : '',
+        Estado: ETIQUETA_CATEGORIA[h.categoria] || h.categoria,
+        Detalle: h.estado_cumplimiento ? (ETIQUETA_CUMPLIMIENTO[h.estado_cumplimiento] || h.estado_cumplimiento) : '',
+        'Solicitadas (h)': horasDe(h.minutos_solicitados),
+        'Aprobadas (h)': horasDe(h.minutos_aprobados),
+        'Cumplidas (h)': horasDe(h.minutos_cumplidos),
+        'Último registro del día': texto(h.ultimo_registro),
+        Motivo: texto(h.motivo),
+        'Comentario del director': texto(h.comentario_director)
+    }));
+}
+
+/** Filas de la hoja "Resumen": cuántas horas extra hay en cada estado y sus horas. */
+function resumenAuditoria(auditoria) {
+    const filas = [[], ['Horas extra del mes por estado', 'Cantidad', 'Horas']];
+    for (const [categoria, etiqueta] of Object.entries(ETIQUETA_CATEGORIA)) {
+        const de = auditoria.filter((h) => h.categoria === categoria);
+        if (de.length === 0) continue;
+        const minutos = de.reduce((acc, h) => acc + (categoria === 'cumplida' ? h.minutos_cumplidos
+            : ['pendiente', 'rechazada', 'cancelada'].includes(categoria) ? h.minutos_solicitados : h.minutos_aprobados), 0);
+        filas.push([etiqueta, de.length, horasDe(minutos)]);
     }
-    return salida;
+    return filas;
 }
 
 /** Encabezados del reporte de horas extras; `conDinero` suma valor hora y pesos (solo financiera). */
@@ -66,7 +86,7 @@ function encabezadosHorasExtra({ conDinero }) {
     return [
         'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo',
         ...CLASES.map((c) => `${ETIQUETA_CLASE[c]} (h)`), 'Total horas',
-        'Horas extra aprobadas (h)', 'Horas extra cumplidas (h)', 'Por cumplir (h)', 'Cumplimiento',
+        'Horas extra aprobadas (h)', 'Horas extra cumplidas (h)', 'Cumplimiento',
         ...(conDinero ? ['Valor hora', ...CLASES.map((c) => `${ETIQUETA_CLASE[c]} ($)`), 'Total $'] : []),
         'Aclaraciones'
     ];
@@ -88,7 +108,6 @@ function filasHorasExtra(filas, { conDinero }) {
         const cu = f.cumplimiento;
         fila['Horas extra aprobadas (h)'] = num(cu?.aprobadas_horas ?? 0);
         fila['Horas extra cumplidas (h)'] = num(cu?.cumplidas_horas ?? 0);
-        fila['Por cumplir (h)'] = num(cu?.programadas_horas ?? 0);
         fila.Cumplimiento = textoConteo(cu?.conteo);
         if (conDinero) {
             fila['Valor hora'] = num(f.valor_hora);
@@ -302,7 +321,7 @@ function filasHorarios(empleados, fechas, horarios) {
 
 module.exports = {
     ENCABEZADOS_HORARIOS, filasHorarios,
-    ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ETIQUETA_CUMPLIMIENTO, ENCABEZADOS_CUMPLIMIENTO, filasCumplimiento, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
+    ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ETIQUETA_CUMPLIMIENTO, ETIQUETA_CATEGORIA, ENCABEZADOS_CUMPLIMIENTO, filasCumplimiento, resumenAuditoria, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
     ENCABEZADOS_ASISTENCIA_CAMPANIAS, filasAsistenciaCampanias,
     ENCABEZADOS_ASISTENCIA_EMPLEADOS, filasAsistenciaEmpleados,
     ENCABEZADOS_ASISTENCIA_DIAS, filasAsistenciaDias

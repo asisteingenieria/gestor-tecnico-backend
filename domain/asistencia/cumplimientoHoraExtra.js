@@ -88,6 +88,22 @@ function tramosDelReporte(cumplimiento, tramosAprobados, tramosParte = []) {
     return [];
 }
 
+// Lo que se paga (§113): cumplió, parcial y las viejas sin franja. Programadas y no cumplidas no van al reporte.
+const PAGABLES = new Set(['cumplio', 'parcial', 'sin_franja']);
+const esPagable = (estadoCumplimiento) => PAGABLES.has(estadoCumplimiento);
+
+/**
+ * Categoría única de una hora extra para los filtros de "Horas extra" y la auditoría de financiera:
+ * pendiente (por aprobar), por_cumplir (aprobada, la franja no ha terminado), cumplida (cumplió, parcial o
+ * vieja sin franja), no_cumplida, rechazada o cancelada.
+ */
+function categoriaDe(estadoSolicitud, estadoCumplimiento = null) {
+    if (estadoSolicitud !== 'aprobada') return estadoSolicitud; // pendiente | rechazada | cancelada
+    if (estadoCumplimiento === 'programada') return 'por_cumplir';
+    if (estadoCumplimiento === 'no_cumplio') return 'no_cumplida';
+    return 'cumplida';
+}
+
 const horas = (minutos) => Math.round((minutos / 60) * 100) / 100;
 
 /**
@@ -109,4 +125,4 @@ function resumenDe(detalle) {
     return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
 }
 
-module.exports = { ESTADOS, franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe, horaTexto };
+module.exports = { ESTADOS, franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
