@@ -1,0 +1,140 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+    franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe
+} = require('../../domain/asistencia/cumplimientoHoraExtra');
+const { combinarFechaHora } = require('../../utils/fechaBogota');
+
+// Turno 08:00–17:00 y hora extra aprobada 17:00–19:00 (120 min) el 4-dic-2026 (asistencia.md §113).
+const FECHA = '2026-12-04';
+const h = (hora, fecha = FECHA) => combinarFechaHora(fecha, hora);
+const HE = { fecha: FECHA, hora_inicio: '17:00:00', hora_fin: '19:00:00', minutos_aprobados: 120 };
+const jornada = (ultimo, extra = {}) => ({ estado: 'finalizada', entrada: h('07:55:00'), ultimo_registro: h(ultimo), ...extra });
+const DESPUES = h('23:00:00');
+
+test('la franja que termina antes de empezar cruza la medianoche; sin horas no hay franja', () => {
+    const f = franjaDe({ fecha: FECHA, hora_inicio: '22:00:00', hora_fin: '02:00:00' });
+    assert.deepEqual([f.inicio, f.fin], [h('22:00:00'), h('02:00:00', '2026-12-05')]);
+    assert.equal(franjaDe({ fecha: FECHA, hora_inicio: null, hora_fin: null }), null);
+});
+
+test('se quedó toda la franja: cumplió con lo aprobado', () => {
+    const r = evaluarCumplimiento(HE, jornada('19:02:10'), DESPUES);
+    assert.equal(r.estado, 'cumplio');
+    assert.equal(r.minutos_cumplidos, 120);
+    assert.equal(r.ultimo_registro, '19:02:10');
+});
+
+test('se fue antes: parcial hasta su último registro, con la parte cumplida', () => {
+    const r = evaluarCumplimiento(HE, jornada('18:10:40'), DESPUES);
+    assert.equal(r.estado, 'parcial');
+    assert.equal(r.minutos_cumplidos, 70);
+    assert.equal(r.ultimo_registro, '18:10:40');
+    assert.deepEqual([r.cumplido_desde, r.cumplido_hasta], [h('17:00:00'), h('18:10:40')]);
+});
+
+test('se fue con el turno normal: no cumplió, y se ve a qué hora fue su último registro', () => {
+    const r = evaluarCumplimiento(HE, jornada('17:00:00'), DESPUES);
+    assert.equal(r.estado, 'no_cumplio');
+    assert.equal(r.minutos_cumplidos, 0);
+    assert.equal(r.ultimo_registro, '17:00:00');
+});
+
+test('sin jornada o ausente: no cumplió', () => {
+    assert.equal(evaluarCumplimiento(HE, null, DESPUES).estado, 'no_cumplio');
+    assert.equal(evaluarCumplimiento(HE, { estado: 'ausente', entrada: null, ultimo_registro: null }, DESPUES).estado, 'no_cumplio');
+});
+
+test('antes de que termine la franja, o con la jornada abierta, sigue programada', () => {
+    assert.equal(evaluarCumplimiento(HE, jornada('18:30:00', { estado: 'en_curso' }), h('18:30:00')).estado, 'programada');
+    assert.equal(evaluarCumplimiento(HE, null, h('10:00:00')).estado, 'programada');
+    assert.equal(evaluarCumplimiento(HE, jornada('19:30:00', { estado: 'en_curso' }), DESPUES).estado, 'programada');
+});
+
+test('hora extra antes de la entrada: cuenta desde que llegó', () => {
+    const antes = { fecha: FECHA, hora_inicio: '06:00:00', hora_fin: '08:00:00', minutos_aprobados: 120 };
+    const r = evaluarCumplimiento(antes, jornada('17:01:00', { entrada: h('06:30:00') }), DESPUES);
+    assert.equal(r.estado, 'parcial');
+    assert.equal(r.minutos_cumplidos, 90);
+});
+
+test('nunca cuenta más de lo aprobado', () => {
+    const r = evaluarCumplimiento({ ...HE, minutos_aprobados: 60 }, jornada('19:00:00'), DESPUES);
+    assert.equal(r.estado, 'cumplio');
+    assert.equal(r.minutos_cumplidos, 60);
+});
+
+test('las horas extra viejas sin franja cuentan lo aprobado', () => {
+    const r = evaluarCumplimiento({ fecha: FECHA, hora_inicio: null, hora_fin: null, minutos_aprobados: 90 }, null, DESPUES);
+    assert.equal(r.estado, 'sin_franja');
+    assert.equal(r.minutos_cumplidos, 90);
+});
+
+test('ajustarTramos reparte en proporción hasta el total, por mayor residuo', () => {
+    const tramos = [{ clase: 'extras_diurnas', minutos: 60 }, { clase: 'extras_nocturnas', minutos: 30 }];
+    assert.deepEqual(ajustarTramos(tramos, 45), [{ clase: 'extras_diurnas', minutos: 30 }, { clase: 'extras_nocturnas', minutos: 15 }]);
+    assert.deepEqual(ajustarTramos(tramos, 100), tramos);
+    assert.deepEqual(ajustarTramos(tramos, 0), []);
+    const r = ajustarTramos([{ clase: 'a', minutos: 1 }, { clase: 'b', minutos: 1 }, { clase: 'c', minutos: 1 }], 2);
+    assert.equal(r.reduce((s, t) => s + t.minutos, 0), 2);
+});
+
+test('al reporte van los aprobados si cumplió, la parte si fue parcial y nada si no cumplió', () => {
+    const aprobados = [{ clase: 'extras_diurnas', minutos: 120 }];
+    const parte = [{ clase: 'extras_diurnas', minutos: 70 }];
+    assert.deepEqual(tramosDelReporte({ estado: 'cumplio', minutos_cumplidos: 120 }, aprobados, []), aprobados);
+    assert.deepEqual(tramosDelReporte({ estado: 'parcial', minutos_cumplidos: 70 }, aprobados, parte), parte);
+    assert.deepEqual(tramosDelReporte({ estado: 'no_cumplio', minutos_cumplidos: 0 }, aprobados, []), []);
+    assert.deepEqual(tramosDelReporte({ estado: 'programada', minutos_cumplidos: 0 }, aprobados, []), []);
+});
+
+test('resumen por persona: aprobadas, cumplidas, por cumplir y conteo', () => {
+    const r = resumenDe([
+        { estado: 'cumplio', minutos_aprobados: 120, minutos_cumplidos: 120 },
+        { estado: 'parcial', minutos_aprobados: 120, minutos_cumplidos: 70 },
+        { estado: 'programada', minutos_aprobados: 60, minutos_cumplidos: 0 }
+    ]);
+    assert.equal(r.aprobadas_horas, 5);
+    assert.equal(r.cumplidas_horas, 3.17);
+    assert.equal(r.programadas_horas, 1);
+    assert.equal(r.conteo.cumplio, 1);
+    assert.equal(r.conteo.parcial, 1);
+    assert.equal(r.conteo.programada, 1);
+});
+
+test('categoría de cada hora extra para los filtros y la auditoría', () => {
+    const { categoriaDe, esPagable } = require('../../domain/asistencia/cumplimientoHoraExtra');
+    assert.equal(categoriaDe('pendiente'), 'pendiente');
+    assert.equal(categoriaDe('rechazada'), 'rechazada');
+    assert.equal(categoriaDe('cancelada'), 'cancelada');
+    assert.equal(categoriaDe('aprobada', 'programada'), 'por_cumplir');
+    assert.equal(categoriaDe('aprobada', 'cumplio'), 'cumplida');
+    assert.equal(categoriaDe('aprobada', 'parcial'), 'cumplida');
+    assert.equal(categoriaDe('aprobada', 'sin_franja'), 'cumplida');
+    assert.equal(categoriaDe('aprobada', 'no_cumplio'), 'no_cumplida');
+    assert.deepEqual(['cumplio', 'parcial', 'sin_franja', 'programada', 'no_cumplio'].map(esPagable), [true, true, true, false, false]);
+});
+
+test('auditoría de financiera: una fila por hora extra en cualquier estado y resumen por estado', () => {
+    const { filasCumplimiento, resumenAuditoria } = require('../../domain/asistencia/reportesExcel');
+    const base = { documento: '1', nombre: 'A', campania: 'T&T', centro_costo: 'X', fecha: '2026-12-03', hora_inicio: '17:00', hora_fin: '19:00', minutos_solicitados: 120 };
+    const auditoria = [
+        { ...base, categoria: 'cumplida', estado_cumplimiento: 'parcial', minutos_aprobados: 120, minutos_cumplidos: 70, ultimo_registro: '18:10:40' },
+        { ...base, categoria: 'no_cumplida', estado_cumplimiento: 'no_cumplio', minutos_aprobados: 120, minutos_cumplidos: 0 },
+        { ...base, categoria: 'rechazada', estado_cumplimiento: null, minutos_aprobados: 0, minutos_cumplidos: 0, comentario_director: 'No hay carga' }
+    ];
+    const filas = filasCumplimiento(auditoria);
+    assert.deepEqual(filas.map((f) => [f.Estado, f.Detalle, f['Cumplidas (h)']]),
+        [['Cumplida', 'Parcial', 1.17], ['No cumplida', 'No cumplió', 0], ['Rechazada', '', 0]]);
+    assert.equal(filas[2]['Comentario del director'], 'No hay carga');
+    assert.deepEqual(resumenAuditoria(auditoria).slice(2), [['Cumplida', 1, 1.17], ['No cumplida', 1, 2], ['Rechazada', 1, 2]]);
+});
+
+test('una jornada que quedó abierta en un día pasado no deja la hora extra programada para siempre', () => {
+    const abierta = jornada('18:10:40', { estado: 'en_curso' });
+    assert.equal(evaluarCumplimiento(HE, abierta, h('23:00:00')).estado, 'programada');
+    const r = evaluarCumplimiento(HE, abierta, h('10:00:00', '2026-12-06'));
+    assert.equal(r.estado, 'parcial');
+    assert.equal(r.minutos_cumplidos, 70);
+});

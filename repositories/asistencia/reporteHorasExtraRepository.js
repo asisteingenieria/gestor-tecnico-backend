@@ -1,9 +1,11 @@
 const db = require('../../config/db');
 const { gestorDe } = require('./equipoRepository');
+const { jornadaComoCumplimiento } = require('./horaExtraRepository');
 
 // Reporte mensual de horas extras calculado en vivo desde `hora_extra` (asistencia.md §32). No hay
-// tablas de reporte: se agregan las horas aprobadas del mes por empleado y clase. El salario sale
-// del historial salarial vigente (para que financiera calcule el dinero). Todo parametrizado.
+// tablas de reporte: se leen las horas aprobadas del mes con la jornada de su día, y el servicio suma
+// lo cumplido (§113). El salario sale del historial salarial vigente (para que financiera calcule el
+// dinero). Todo parametrizado.
 
 const NOMBRE = "TRIM(CONCAT_WS(' ', uc.primer_nombre, uc.segundo_nombre, uc.primer_apellido, uc.segundo_apellido))";
 const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
@@ -20,20 +22,17 @@ const SALARIO_VIGENTE = `(SELECT hs.salario FROM historial_salarial hs
                           WHERE hs.contrato_idcontrato = c.idcontrato AND hs.fecha_vigencia_fin IS NULL
                           ORDER BY hs.idhistorial_salarial DESC LIMIT 1)`;
 
-// Los minutos por clase salen de los tramos (una hora extra puede repartirse en varias clases,
-// migración 074). El LEFT JOIN multiplica la hora extra por sus tramos; el SUM los recompone.
-const sumaClase = (clase) => `SUM(CASE WHEN het.clase = '${clase}' THEN het.minutos ELSE 0 END)`;
-
 /**
- * Horas extra aprobadas del mes, una fila por empleado con los minutos sumados por clase, sus datos
- * y el salario vigente. `jefeId` limita al equipo de un jefe de área; `campaniaId` filtra por
- * campaña (ambos opcionales: financiera los omite para ver a todos).
+ * Cada hora extra del mes en los `estados` pedidos (por defecto las aprobadas, las del reporte; la auditoría de
+ * financiera las pide todas), con los datos del empleado y la jornada de ese día para medir si se cumplió
+ * (asistencia.md §113): su estado, la entrada y el último registro —el último evento de la
+ * jornada o la última marcación válida del molinete, lo que sea más tarde—. Mismos filtros que el
+ * reporte. Los tramos aprobados se leen aparte (horaExtraRepository.findTramosPorHorasExtra).
  */
-async function reporteDelMes({ jefeId = null, campaniaId = null, desde, hasta }, conn = db) {
-    const condiciones = ["he.estado = 'aprobada'", 'he.fecha BETWEEN ? AND ?'];
-    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
+async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta, estados = ['aprobada'] }, conn = db) {
+    const condiciones = ['he.estado IN (?)', 'he.fecha BETWEEN ? AND ?'];
+    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, estados, desde, hasta];
     if (jefeId != null) {
-        // El equipo que gestiona (082, §44; backoffice §87): el mismo de "Equipo hoy" y de los horarios.
         condiciones.push(`${gestorDe('c')} = ?`);
         parametros.push(jefeId);
     }
@@ -41,9 +40,17 @@ async function reporteDelMes({ jefeId = null, campaniaId = null, desde, hasta },
         condiciones.push('c.campania_idcampania = ?');
         parametros.push(campaniaId);
     }
-
     const [filas] = await conn.query(
-        `SELECT uc.id AS users_company_id,
+        `SELECT he.idhora_extra,
+                DATE_FORMAT(he.fecha, '%Y-%m-%d') AS fecha,
+                TIME_FORMAT(he.hora_inicio, '%H:%i:%s') AS hora_inicio,
+                TIME_FORMAT(he.hora_fin, '%H:%i:%s') AS hora_fin,
+                he.estado,
+                he.minutos_estimados,
+                he.minutos_aprobados,
+                he.motivo,
+                he.comentario_director,
+                uc.id AS users_company_id,
                 uc.numero_identificacion AS documento,
                 ${NOMBRE} AS nombre,
                 cam.idcampania,
@@ -51,43 +58,47 @@ async function reporteDelMes({ jefeId = null, campaniaId = null, desde, hasta },
                 cc.nombre AS centro_costo,
                 car.nombre AS cargo,
                 ${SALARIO_VIGENTE} AS salario,
-                ${sumaClase('recargo_nocturno')} AS recargo_nocturno,
-                ${sumaClase('extras_diurnas')} AS extras_diurnas,
-                ${sumaClase('extras_nocturnas')} AS extras_nocturnas,
-                ${sumaClase('dominicales_festivas')} AS dominicales_festivas,
-                ${sumaClase('extras_dominicales_festivas')} AS extras_dominicales_festivas,
-                GROUP_CONCAT(DISTINCT NULLIF(TRIM(he.motivo), '') ORDER BY he.fecha SEPARATOR ' | ') AS aclaraciones
+                j.estado AS jornada_estado,
+                j.hora_entrada_real AS jornada_entrada,
+                (SELECT MAX(je.ocurrido_en) FROM jornada_evento je WHERE je.jornada_id = j.idjornada) AS ultimo_evento,
+                (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
+                  WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion
          FROM hora_extra he
-         LEFT JOIN hora_extra_tramo het ON het.idhora_extra = he.idhora_extra
          JOIN users_company uc ON uc.id = he.users_company_id
          JOIN contrato c ON ${CONTRATO_HE}
          LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
+         LEFT JOIN jornada j ON j.users_company_id = he.users_company_id AND j.fecha = he.fecha
          WHERE ${condiciones.join(' AND ')}
-         GROUP BY uc.id, uc.numero_identificacion, nombre, cam.idcampania, cam.nombre, cc.nombre, car.nombre, salario
-         ORDER BY cam.nombre, nombre`,
+         ORDER BY cam.nombre, nombre, he.fecha, he.hora_inicio, he.idhora_extra`,
         parametros
     );
-    // Los minutos por clase vienen como minutos (enteros); el dominio los pasa a horas.
-    return filas.map((f) => ({
-        users_company_id: f.users_company_id,
-        documento: f.documento,
-        nombre: f.nombre,
-        idcampania: f.idcampania,
-        campania: f.campania,
-        centro_costo: f.centro_costo,
-        cargo: f.cargo,
-        salario: f.salario != null ? Number(f.salario) : null,
-        minutos: {
-            recargo_nocturno: Number(f.recargo_nocturno) || 0,
-            extras_diurnas: Number(f.extras_diurnas) || 0,
-            extras_nocturnas: Number(f.extras_nocturnas) || 0,
-            dominicales_festivas: Number(f.dominicales_festivas) || 0,
-            extras_dominicales_festivas: Number(f.extras_dominicales_festivas) || 0
-        },
-        aclaraciones: f.aclaraciones || null
-    }));
+    return filas.map((f) => {
+        return {
+            idhora_extra: f.idhora_extra,
+            estado: f.estado,
+            minutos_estimados: Number(f.minutos_estimados) || 0,
+            comentario_director: f.comentario_director,
+            fecha: f.fecha,
+            hora_inicio: f.hora_inicio,
+            hora_fin: f.hora_fin,
+            minutos_aprobados: Number(f.minutos_aprobados) || 0,
+            motivo: f.motivo,
+            users_company_id: f.users_company_id,
+            documento: f.documento,
+            nombre: f.nombre,
+            idcampania: f.idcampania,
+            campania: f.campania,
+            centro_costo: f.centro_costo,
+            cargo: f.cargo,
+            salario: f.salario != null ? Number(f.salario) : null,
+            jornada: f.jornada_estado ? jornadaComoCumplimiento({
+                estado: f.jornada_estado, hora_entrada_real: f.jornada_entrada,
+                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion
+            }) : null
+        };
+    });
 }
 
 /**
@@ -143,4 +154,4 @@ async function domingosTrabajados({ jefeId = null, campaniaId = null, desde, has
     }));
 }
 
-module.exports = { reporteDelMes, domingosTrabajados };
+module.exports = { horasExtraDelMes, domingosTrabajados };

@@ -1,4 +1,5 @@
 const db = require('../../config/db');
+const cumplimiento = require('../../domain/asistencia/cumplimientoHoraExtra');
 const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository');
 const equipoRepo = require('../../repositories/asistencia/equipoRepository');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
@@ -69,7 +70,22 @@ async function adjuntarTramos(filas) {
         if (!porId.has(t.idhora_extra)) porId.set(t.idhora_extra, []);
         porId.get(t.idhora_extra).push({ clase: t.clase, minutos: t.minutos });
     }
-    return filas.map((f) => ({ ...f, tramos: porId.get(f.idhora_extra) || [] }));
+    const jornadas = await horaExtraRepo.jornadasDe(filas.filter((f) => f.estado === 'aprobada').map((f) => f.idhora_extra));
+    const ahora = new Date();
+    return filas.map((f) => ({ ...f, tramos: porId.get(f.idhora_extra) || [], ...cumplimientoDe(f, jornadas.get(f.idhora_extra) ?? null, ahora) }));
+}
+
+const fechaTexto = (fecha) => (fecha instanceof Date ? fecha.toISOString().slice(0, 10) : String(fecha).slice(0, 10));
+
+// Para los filtros de "Horas extra" (§113.1): la categoría (pendiente, por_cumplir, cumplida, no_cumplida,
+// rechazada, cancelada) y, de las aprobadas, cuánto se cumplió y el último registro del día.
+function cumplimientoDe(f, jornada, ahora) {
+    if (f.estado !== 'aprobada') return { categoria: cumplimiento.categoriaDe(f.estado), cumplimiento: null };
+    const r = cumplimiento.evaluarCumplimiento({ ...f, fecha: fechaTexto(f.fecha) }, jornada, ahora);
+    return {
+        categoria: cumplimiento.categoriaDe(f.estado, r.estado),
+        cumplimiento: { estado: r.estado, minutos_cumplidos: r.minutos_cumplidos, ultimo_registro: r.ultimo_registro }
+    };
 }
 
 // Solo a la gente que el jefe gestiona directamente (una consulta para todos).
