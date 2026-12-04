@@ -219,10 +219,11 @@ async function misHorasExtra({ usersCompanyId, estado }) {
     return adjuntarTramos(filas);
 }
 
-// Las que pidió este jefe, con su estado.
+// Las que pidió este jefe y las de la gente que gestiona aunque las haya pedido otro (§113.1), con su estado.
 async function misSolicitudes({ jefeUsersCompanyId, estado }) {
     requireUsersCompanyId(jefeUsersCompanyId);
-    return adjuntarTramos(await horaExtraRepo.findPorSolicitante(jefeUsersCompanyId, { estado }));
+    const equipo = (await equipoRepo.listaEmpleadosACargo(jefeUsersCompanyId)).map((e) => e.users_company_id);
+    return adjuntarTramos(await horaExtraRepo.findPorSolicitante(jefeUsersCompanyId, { estado, equipo }));
 }
 
 async function bandeja({ directorUsersCompanyId, estado }) {

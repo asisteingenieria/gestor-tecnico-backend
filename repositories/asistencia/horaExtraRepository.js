@@ -146,9 +146,13 @@ async function findBandeja(aprobadorUsersCompanyId, empleadosDirectos, { estado 
     return filas;
 }
 
-async function findPorSolicitante(solicitanteUsersCompanyId, { estado } = {}, conn = db) {
-    const condiciones = ['he.solicitante_users_company_id = ?'];
-    const parametros = [solicitanteUsersCompanyId];
+// Las que pidió este jefe y las de su gente (`equipo`), las haya pedido quien sea (§113.1): una hora extra que pidió
+// otro —el director, otro jefe— para alguien de su equipo también es suya de vigilar.
+async function findPorSolicitante(solicitanteUsersCompanyId, { estado, equipo = [] } = {}, conn = db) {
+    const condiciones = [equipo.length > 0
+        ? '(he.solicitante_users_company_id = ? OR he.users_company_id IN (?))'
+        : 'he.solicitante_users_company_id = ?'];
+    const parametros = equipo.length > 0 ? [solicitanteUsersCompanyId, equipo] : [solicitanteUsersCompanyId];
     if (estado) {
         condiciones.push('he.estado = ?');
         parametros.push(estado);

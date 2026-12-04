@@ -5417,3 +5417,7 @@ Sin migración. Backend y frontend juntos: el frontend nuevo filtra por `categor
   (§77) hubo jornadas sin cerrar que habrían dejado su hora extra "por cumplir" para siempre.
 - **Revisión de solo lectura:** `node scripts/revisarCumplimientoHorasExtra.js --periodo=AAAA-MM [--campania=id]`
   cuenta las horas extra del mes por estado y lista las no cumplidas, las parciales y las por cumplir. No escribe nada.
+- **"Mi equipo" (antes "Mis solicitudes"):** el jefe ve las horas extra que pidió y las de la gente que gestiona aunque
+  las haya pedido otro (su director, otro jefe): `horaExtraRepository.findPorSolicitante({ equipo })`. Caso de Kevin
+  Buitrago en producción: financiera veía ~60 horas extra programadas de su equipo y él ninguna en "Horas extra".
+  La pantalla abre en "Por aprobar" solo si hay pendientes por aprobar; si no, en "Mi equipo".
