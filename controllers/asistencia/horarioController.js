@@ -41,6 +41,17 @@ async function eliminarPlantilla(req, res) {
     res.json(resultado);
 }
 
+// Marcas de la grilla (§108): cambios, intercambios, libres y horas extra de la semana.
+async function marcasHorarios(req, res) {
+    res.json(await horarioService.marcasDeHorarios({
+        directorUsersCompanyId: req.user.users_company_id,
+        desde: req.query.desde,
+        hasta: req.query.hasta,
+        alcance: req.query.alcance,
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null
+    }));
+}
+
 async function consultarHorarios(req, res) {
     const resultado = await horarioService.consultarHorarios({
         directorUsersCompanyId: req.user.users_company_id,
@@ -224,6 +235,7 @@ module.exports = {
     actualizarPlantilla,
     eliminarPlantilla,
     consultarHorarios,
+    marcasHorarios,
     asignarMasivo,
     actualizarAsignacion,
     eliminarAsignacion

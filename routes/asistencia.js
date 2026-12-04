@@ -148,6 +148,7 @@ router.post('/workforce/horarios/malla/aplicar', isWorkforce, subirMalla, asyncH
 router.post('/workforce/horarios', isWorkforce, validar(asignarHorarioWorkforceSchema), asyncHandler(horarioController.asignarWorkforce));
 router.put('/workforce/horarios/:id', isWorkforce, validar(actualizarHorarioWorkforceSchema), asyncHandler(horarioController.actualizarWorkforce));
 router.get('/horarios', canDirigirEquipo, validar(consultarHorariosQuerySchema), asyncHandler(horarioController.consultarHorarios));
+router.get('/horarios/marcas', canDirigirEquipo, validar(consultarHorariosQuerySchema), asyncHandler(horarioController.marcasHorarios));
 router.post('/horarios', canDirigirEquipo, validar(asignarHorarioSchema), asyncHandler(horarioController.asignarMasivo));
 router.put('/horarios/:id', canDirigirEquipo, validar(actualizarAsignacionSchema), asyncHandler(horarioController.actualizarAsignacion));
 router.delete('/horarios/:id', canDirigirEquipo, validar(idParamSchema), asyncHandler(horarioController.eliminarAsignacion));

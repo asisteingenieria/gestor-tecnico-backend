@@ -5203,3 +5203,34 @@ que también cuenta los domingos asignados a mano o por Workforce. Sin migració
   dos veces con este cálculo. Es raro (la hora extra va fuera del turno), pero si pasa hay que rechazar esa solicitud.
 
 Verificado en local: noviembre de 2026 suma 48 h al 90 % y 4 h al 115 % de 5 domingos trabajados. 548 tests.
+
+## 108. Horarios del jefe: intercambios, pendientes y horas extra en la grilla (2026-12-04)
+
+**Pedido:** que en Horarios de los jefes se distinga un cambio de turno, un intercambio entre dos personas (detallado,
+que se entienda) y las horas extra asignadas.
+
+**Antes:** el cambio de turno aprobado salía con borde azul y "Cambio aprobado #N" y el libre en morado (§103.2), leídos
+de las notas del horario. El intercambio se veía igual que un cambio, sin decir con quién; las horas extra y las
+solicitudes pendientes no se veían.
+
+**Ahora** cada celda muestra, además del turno:
+- **Intercambio** aprobado: borde verde azulado y "⇄ con Nombre Apellido" en las dos personas.
+- **Cambio de turno** aprobado: borde azul y "Cambio aprobado #N" (igual que antes). **Libre** aprobado: morado.
+- **Pendiente de aprobar** (cambio, intercambio o libre): debajo del turno, en ámbar punteado: "Pendiente: 08:00–15:30",
+  "Pendiente: libre" o "Pendiente: ⇄ con …".
+- **Horas extra**: "+2 h extra (pend.)" punteada si está pendiente y rellena si está aprobada.
+- Al pasar el mouse, el detalle: tipo, número, estado, turno nuevo y el de antes (en el intercambio, el turno que toma
+  de la otra persona), motivo; en la hora extra, franja, minutos, clase (diurna, nocturna, dominical/festiva) y motivo.
+- La leyenda de la grilla suma estos cinco colores.
+
+**Código.** `GET /api/asistencia/horarios/marcas?desde=&hasta=` (`canDirigirEquipo`, mismos parámetros y alcance que
+`GET /horarios`, incluido el de solo lectura de §68/§101) → `horarioService.marcasDeHorarios` →
+`solicitudCambioTurnoRepository.findDiasEntre` (días de solicitudes pendientes o aprobadas, con el turno anterior que
+ya guardaba `solicitud_cambio_turno_dia`), `findDias` para nombrar a la otra persona del intercambio aunque no esté en la
+grilla, `horaExtraRepository.findActivasPorEmpleadosEntre` (ahora con motivo y minutos; la fecha va como texto) y sus
+tramos. Lo arma el dominio puro `domain/asistencia/marcasHorario.js` (con tests). Frontend: `GestionHorarios.jsx`
+(componente `MarcasDia`, leyenda) y los textos en `utils/novedadesAsistencia.js`; si la consulta de marcas falla, la
+grilla se ve igual sin ellas. Sin migración.
+
+Verificado en el navegador como Kevin Buitrago, claro y oscuro, con datos de prueba en local (semana 7-13 dic:
+intercambio #18, cambio #19, cambio #20 y libre #21 pendientes, horas extra #135 pendiente y #136 aprobada).

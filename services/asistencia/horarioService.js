@@ -9,6 +9,9 @@ const mallaHorarios = require('../../domain/asistencia/mallaHorarios');
 const plantillaMalla = require('../../domain/asistencia/plantillaMalla');
 const mallaRetroactiva = require('../../domain/asistencia/mallaRetroactiva');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
+const { marcasHorario } = require('../../domain/asistencia/marcasHorario');
+const solicitudCambioTurnoRepo = require('../../repositories/asistencia/solicitudCambioTurnoRepository');
+const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
 const festivoRepo = require('../../repositories/asistencia/festivoRepository');
@@ -162,6 +165,30 @@ async function consultarHorarios({ directorUsersCompanyId, empleadoId, desde, ha
     const empleados = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
     const listas = await Promise.all(empleados.map((e) => horarioAsignadoRepo.findRango(e.users_company_id, desde, hasta)));
     return listas.flat();
+}
+
+/**
+ * Marcas de la grilla de Horarios (§108): novedades de asistencia (cambio de horario, intercambio, libre) pendientes o
+ * aprobadas y horas extra pendientes o aprobadas de las mismas personas y días que `consultarHorarios`.
+ */
+async function marcasDeHorarios({ directorUsersCompanyId, desde, hasta, alcance, campaniaId }) {
+    requireUsersCompanyId(directorUsersCompanyId);
+    const consulta = alcanceDeConsulta({ alcance, campaniaId });
+    const personas = consulta.tipo !== 'equipo'
+        ? await equipoService.rosterDeConsulta(directorUsersCompanyId, consulta)
+        : await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+    const ids = personas.map((e) => e.users_company_id);
+    if (ids.length === 0) return { cambios: [], horas_extra: [] };
+    const [diasSolicitud, horasExtra] = await Promise.all([
+        solicitudCambioTurnoRepo.findDiasEntre(ids, desde, hasta),
+        horaExtraRepo.findActivasPorEmpleadosEntre(ids, desde, hasta)
+    ]);
+    const intercambios = [...new Set(diasSolicitud.filter((d) => d.tipo === 'intercambio').map((d) => d.solicitud_id))];
+    const [diasContraparte, tramos] = await Promise.all([
+        solicitudCambioTurnoRepo.findDias(intercambios),
+        horaExtraRepo.findTramosPorHorasExtra(horasExtra.map((h) => h.idhora_extra))
+    ]);
+    return marcasHorario({ diasSolicitud, diasContraparte, horasExtra, tramos });
 }
 
 async function actualizarAsignacion({ directorUsersCompanyId, idhorarioAsignado, campos, modificadoPor = null }) {
@@ -751,6 +778,7 @@ async function aplicarMallaWorkforce({ buffer, creadoPor }) {
 }
 
 module.exports = {
+    marcasDeHorarios,
     horariosWorkforce,
     sinHorarioWorkforce,
     excelHorariosWorkforce,
