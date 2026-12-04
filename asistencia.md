@@ -5301,3 +5301,9 @@ que tenga filtrado en la grilla). Con centro, la plantilla trae solo las persona
 equipo") trae a todos, como antes. `GET /api/asistencia/horarios/malla/plantilla?desde&hasta&centro_costo_id` (opcional,
 entero; `plantillaMallaQuerySchema`); un centro sin personal del jefe responde 422 "No tienes personal a cargo en ese centro
 de costo". El archivo se llama `plantilla_malla_cc<id>_…`. El cargue no cambia: valida contra todo el equipo. Sin migración.
+
+### §109.1. Arreglo: histórico en blanco en el detalle de campaña de financiera y Workforce (2026-12-04)
+
+En "Reporte Asistencia" → Ver detalle, el calendario diario y las estadísticas por centro de costo no se veían: los
+`.hist-panel` (con `overflow: hidden`) dentro del `.ai-modal-body` en columna se encogían a alto 0. Se agregó
+`.ai-modal-body > .hist-panel { flex-shrink: 0; }` en `historico.css` (mismo arreglo que el modal del empleado). Solo frontend.
