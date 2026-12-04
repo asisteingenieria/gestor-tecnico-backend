@@ -15,7 +15,8 @@ const { notificarCambioJornada } = require('./notificacionService');
 const {
     MAX_DIAS_CAMBIO_TURNO, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre, resumenSolicitud, mensajes
 } = require('../../domain/asistencia/cambioTurno');
-const { assertAprobador, aprobadorDeNovedad, esCargoDirector } = require('../../domain/asistencia/aprobacionJerarquica');
+const { assertAprobador, aprobadorDeNovedad } = require('../../domain/asistencia/aprobacionJerarquica');
+const horaExtraService = require('./horaExtraService');
 const { fechaLaboral, sumarDias, normalizarFecha } = require('../../utils/fechaBogota');
 const {
     NoAutorizadoError, NoEncontradoError, ConflictoJornadaError, ReglaAsistenciaError, ValidacionError
@@ -47,16 +48,16 @@ async function puedeSolicitar(usersCompanyId) {
 // `puede_aprobar_novedades` (§86): gestiona a alguien, así que le pueden llegar las novedades de sus coordinadores.
 async function permisos({ usersCompanyId }) {
     if (!usersCompanyId) return { puede_solicitar: false, puede_aprobar: false, puede_aprobar_novedades: false, horas_extra_autoaprobadas: false };
-    const [puedeSolicitarNovedad, gestiona, tieneJefes, cargo] = await Promise.all([
+    const [puedeSolicitarNovedad, gestiona, tieneJefes, horasExtraAutoaprobadas] = await Promise.all([
         equipoRepo.tieneSolicitables(usersCompanyId),
         equipoRepo.tieneEmpleadosACargo(usersCompanyId),
         equipoRepo.tieneJefesACargo(usersCompanyId),
-        equipoRepo.cargoDe(usersCompanyId)
+        horaExtraService.creaHorasExtraAprobadas(usersCompanyId)
     ]);
     return {
         puede_solicitar: puedeSolicitarNovedad, puede_aprobar: tieneJefes, puede_aprobar_novedades: gestiona || tieneJefes,
-        // Las horas extra que pide un director nacen aprobadas (§94): la pantalla no dice "La aprueba…".
-        horas_extra_autoaprobadas: esCargoDirector(cargo)
+        // Las horas extra que crea un director (§94) o un jefe autorizado (§113.2) nacen aprobadas: la pantalla no dice "La aprueba…".
+        horas_extra_autoaprobadas: horasExtraAutoaprobadas
     };
 }
 

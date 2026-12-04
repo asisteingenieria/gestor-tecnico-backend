@@ -68,3 +68,18 @@ test('aprobadorHoraExtra: el jefe que no es director va a su gestor y sin gestor
         { aprobadorId: 21, autoaprobada: false });
     assert.throws(() => aprobadorHoraExtra({ solicitanteId: 25, cargoSolicitante: 'JEFE DE OPERACIONES', gestorDelSolicitanteId: null }), ReglaAsistenciaError);
 });
+
+test('excepción por persona: las horas extra de un jefe autorizado por cédula nacen aprobadas (§113.2)', () => {
+    const { autoapruebaHorasExtra, cedulasDe } = require('../../domain/asistencia/aprobacionJerarquica');
+    assert.deepEqual(cedulasDe(' 111, 222;333  444 '), ['111', '222', '333', '444']);
+    assert.deepEqual(cedulasDe(''), []);
+    assert.equal(autoapruebaHorasExtra({ cargo: 'JEFE DE OPERACIONES', cedula: '222', cedulasAutoaprobadas: '111,222' }), true);
+    assert.equal(autoapruebaHorasExtra({ cargo: 'JEFE DE OPERACIONES', cedula: '999', cedulasAutoaprobadas: '111,222' }), false);
+    assert.equal(autoapruebaHorasExtra({ cargo: 'JEFE DE OPERACIONES', cedula: '222', cedulasAutoaprobadas: undefined }), false);
+    assert.equal(autoapruebaHorasExtra({ cargo: 'DIRECTOR DE OPERACIONES', cedula: '999', cedulasAutoaprobadas: '' }), true);
+    const { aprobadorHoraExtra } = require('../../domain/asistencia/aprobacionJerarquica');
+    assert.deepEqual(aprobadorHoraExtra({ solicitanteId: 79, cargoSolicitante: 'JEFE DE OPERACIONES', gestorDelSolicitanteId: 20, autoaprueba: true }),
+        { aprobadorId: 79, autoaprobada: true });
+    assert.deepEqual(aprobadorHoraExtra({ solicitanteId: 79, cargoSolicitante: 'JEFE DE OPERACIONES', gestorDelSolicitanteId: 20 }),
+        { aprobadorId: 20, autoaprobada: false });
+});

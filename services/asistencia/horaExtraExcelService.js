@@ -5,11 +5,11 @@ const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsigna
 const equipoRepo = require('../../repositories/asistencia/equipoRepository');
 const empleadoRepo = require('../../repositories/asistencia/empleadoRepository');
 const notificacionRepo = require('../../repositories/asistencia/notificacionAsistenciaRepository');
-const { calcularTramos, aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar } = require('./horaExtraService');
+const { calcularTramos, aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar, creaHorasExtraAprobadas } = require('./horaExtraService');
 const horaExtraExcel = require('../../domain/asistencia/horaExtraExcel');
 const { homologarPpt } = require('../../domain/asistencia/mallaHorarios');
 const { totalMinutos, claseDominante } = require('../../domain/asistencia/clasificarHoraExtra');
-const { mensajesHoraExtra, esCargoDirector } = require('../../domain/asistencia/aprobacionJerarquica');
+const { mensajesHoraExtra } = require('../../domain/asistencia/aprobacionJerarquica');
 const { textoHoras, lunesDe, diasDeSemana } = require('../../domain/asistencia/semanaMalla');
 const { validarLimites } = require('../../domain/asistencia/limitesHoraExtra');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
@@ -211,15 +211,14 @@ const resumenDe = (solicitudes) => ({
 /** Lee el Excel y dice qué se enviaría, sin guardar nada. */
 async function previsualizar({ jefeUsersCompanyId, buffer }) {
     const { lectura, solicitudes, errores, avisos } = await planDelArchivo(jefeUsersCompanyId, buffer);
-    const [aprobador, cargo] = await Promise.all([equipoRepo.gestorConNombreDe(jefeUsersCompanyId), equipoRepo.cargoDe(jefeUsersCompanyId)]);
-    const autoaprobada = esCargoDirector(cargo);
+    const [aprobador, autoaprobada] = await Promise.all([equipoRepo.gestorConNombreDe(jefeUsersCompanyId), creaHorasExtraAprobadas(jefeUsersCompanyId)]);
     const resumen = resumenDe(solicitudes);
     return {
         success: true,
         hoja: lectura.hoja,
         resumen: { ...resumen, horas: textoHoras(resumen.minutos), errores: errores.length, vacias: lectura.vacias },
         aprobador: autoaprobada ? null : aprobador?.gestor ?? null,
-        // §94: si quien sube es director, se aprueban al enviarlas y no necesita gestor.
+        // §94 y §113.2: si quien sube es director o jefe autorizado, se aprueban al enviarlas y no necesita gestor.
         autoaprobada,
         puede_enviar: errores.length === 0 && solicitudes.length > 0 && (autoaprobada || Boolean(aprobador?.gestor_id)),
         solicitudes: solicitudes.map((s) => ({

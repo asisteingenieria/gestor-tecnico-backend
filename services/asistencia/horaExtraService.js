@@ -12,7 +12,8 @@ const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
 const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
 const { clasificarHoraExtra, totalMinutos, claseDominante } = require('../../domain/asistencia/clasificarHoraExtra');
 const { CLASES } = require('../../domain/asistencia/reporteHorasExtra');
-const { aprobadorHoraExtra, esCargoDirector, mensajesHoraExtra } = require('../../domain/asistencia/aprobacionJerarquica');
+const { aprobadorHoraExtra, autoapruebaHorasExtra, mensajesHoraExtra } = require('../../domain/asistencia/aprobacionJerarquica');
+const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const { sumarDias, normalizarFecha } = require('../../utils/fechaBogota');
 const { NoAutorizadoError, NoEncontradoError, ConflictoJornadaError, ValidacionError } = require('../../errors/AppError');
 
@@ -99,12 +100,22 @@ async function assertEquipoDirecto(jefeUsersCompanyId, empleados, conn = db) {
 
 // Quién aprueba lo que pide este jefe (§94): si es director (por cargo), él mismo y la solicitud nace
 // aprobada; si no, su gestor (§51). Lo usan la pantalla y el Excel (§91).
-async function aprobadorDeSolicitud(jefeUsersCompanyId, conn = db) {
-    const [cargo, gestor] = await Promise.all([equipoRepo.cargoDe(jefeUsersCompanyId, conn), equipoRepo.jefeAreaDe(jefeUsersCompanyId, conn)]);
-    return aprobadorHoraExtra({ solicitanteId: jefeUsersCompanyId, cargoSolicitante: cargo, gestorDelSolicitanteId: gestor });
+/** ¿Las horas extra que crea esta ficha nacen aprobadas? Director (§94) o excepción por cédula (§113.2). */
+async function creaHorasExtraAprobadas(usersCompanyId, conn = db) {
+    const [cargo, cedula, params] = await Promise.all([
+        equipoRepo.cargoDe(usersCompanyId, conn), equipoRepo.cedulaDe(usersCompanyId, conn), parametroRepo.obtener(conn)
+    ]);
+    return autoapruebaHorasExtra({ cargo, cedula, cedulasAutoaprobadas: params.horas_extra_autoaprobadas_cedulas });
 }
 
-const COMENTARIO_AUTOAPROBADA = 'Aprobada al solicitarla: la pidió un director';
+async function aprobadorDeSolicitud(jefeUsersCompanyId, conn = db) {
+    const [cargo, gestor, autoaprueba] = await Promise.all([
+        equipoRepo.cargoDe(jefeUsersCompanyId, conn), equipoRepo.jefeAreaDe(jefeUsersCompanyId, conn), creaHorasExtraAprobadas(jefeUsersCompanyId, conn)
+    ]);
+    return aprobadorHoraExtra({ solicitanteId: jefeUsersCompanyId, cargoSolicitante: cargo, gestorDelSolicitanteId: gestor, autoaprueba });
+}
+
+const COMENTARIO_AUTOAPROBADA = 'Aprobada al crearla: la creó un director o un jefe autorizado';
 
 // Aprueba, dentro de la transacción de quien la crea, una solicitud que pidió un director (§94): mismo
 // camino que la aprobación del director (§88, recalcula la jornada del día) con la clasificación calculada.
@@ -131,12 +142,11 @@ function avisarDespuesDeSolicitar(notificaciones, autoaprobada, empleadosIds) {
 // /cambios-turno/empleados, que desde §86 es solo del coordinador y dejaba al jefe con "No se pudo cargar tu equipo".
 async function equipoParaSolicitar({ jefeUsersCompanyId }) {
     requireUsersCompanyId(jefeUsersCompanyId);
-    const [empleados, gestor, cargo] = await Promise.all([
+    const [empleados, gestor, autoaprobada] = await Promise.all([
         equipoRepo.listaEmpleadosACargo(jefeUsersCompanyId),
         equipoRepo.gestorConNombreDe(jefeUsersCompanyId),
-        equipoRepo.cargoDe(jefeUsersCompanyId)
+        creaHorasExtraAprobadas(jefeUsersCompanyId)
     ]);
-    const autoaprobada = esCargoDirector(cargo);
     const gestorValido = gestor?.gestor_id && gestor.gestor_id !== jefeUsersCompanyId;
     return empleados.map((e) => ({
         users_company_id: e.users_company_id,
@@ -399,6 +409,7 @@ async function rechazar({ directorUsersCompanyId, idhoraExtra, comentario, aprob
 }
 
 module.exports = {
+    creaHorasExtraAprobadas,
     solicitar, previsualizar, misHorasExtra, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, calcularTramos,
     aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar, equipoParaSolicitar
 };
