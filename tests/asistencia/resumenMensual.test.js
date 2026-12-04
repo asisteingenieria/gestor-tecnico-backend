@@ -76,3 +76,41 @@ test('novedades de asistencia aprobadas: marcan el día y el cambio de mañana e
     assert.equal(dia('2026-12-06'), undefined);
     assert.equal(r.dias_trabajados, 1);
 });
+
+test('semanaCompleta: del lunes de la semana del 1 al domingo de la del último (§105)', () => {
+    const { semanaCompleta } = require('../../utils/fechaBogota');
+    assert.deepEqual(semanaCompleta('2026-12-01', '2026-12-31'), { lunes: '2026-11-30', domingo: '2027-01-03' });
+    // Noviembre de 2026 empieza en domingo y termina en lunes.
+    assert.deepEqual(semanaCompleta('2026-11-01', '2026-11-30'), { lunes: '2026-10-26', domingo: '2026-12-06' });
+    // Un mes que empieza en lunes y termina en domingo no se extiende.
+    assert.deepEqual(semanaCompleta('2027-02-01', '2027-02-28'), { lunes: '2027-02-01', domingo: '2027-02-28' });
+});
+
+test('resumenConSemanas: totales y grilla del mes; los días de la semana que cruza van aparte (§105)', () => {
+    const { resumenConSemanas } = require('../../domain/asistencia/resumenMensual');
+    const r = resumenConSemanas({
+        jornadas: [
+            j('2026-11-30', 'finalizada', { minutos_tarde: 5, minutos_trabajados: 450 }),
+            j('2026-12-01', 'finalizada', { minutos_trabajados: 450 }),
+            j('2026-12-02', 'ausente')
+        ],
+        descansos: new Set(['2026-11-29', '2026-12-06']),
+        novedades: new Map([['2026-11-28', { tipo: 'Incapacidad', cubre_dia: true }]])
+    }, '2026-12-01', '2026-12-31');
+    assert.equal(r.dias_trabajados, 1);
+    assert.equal(r.dias_tarde, 0);
+    assert.equal(r.ausencias, 1);
+    assert.equal(r.dias_descanso, 1);
+    assert.equal(r.dias_novedad, 0);
+    assert.deepEqual(r.dias.map((d) => d.fecha), ['2026-12-01', '2026-12-02', '2026-12-06']);
+    assert.deepEqual(r.dias_fuera_mes.map((d) => [d.fecha, d.estado]), [['2026-11-28', 'novedad'], ['2026-11-29', 'descanso'], ['2026-11-30', 'finalizada']]);
+});
+
+test('cada día lleva la hora de entrada en Bogotá para la pastilla del histórico (§109); sin entrada, null', () => {
+    const r = resumenDeJornadas([
+        j('2026-12-01', 'finalizada', { minutos_trabajados: 480, hora_entrada_real: new Date('2026-12-01T12:56:07.000Z') }),
+        j('2026-12-02', 'ausente', { hora_entrada_real: null })
+    ]);
+    assert.equal(r.dias[0].hora_entrada, '07:56:07');
+    assert.equal(r.dias[1].hora_entrada, null);
+});

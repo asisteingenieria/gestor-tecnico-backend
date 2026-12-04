@@ -151,7 +151,8 @@ async function resolver(id, { estado, minutosAprobados, clase, comentario, aprob
 async function findActivasPorEmpleadosEntre(usersCompanyIds, desde, hasta, conn = db) {
     if (usersCompanyIds.length === 0) return [];
     const [filas] = await conn.query(
-        `SELECT idhora_extra, users_company_id, fecha, hora_inicio, hora_fin, estado
+        `SELECT idhora_extra, users_company_id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, hora_inicio, hora_fin, estado,
+                motivo, minutos_estimados, minutos_aprobados
            FROM hora_extra
           WHERE users_company_id IN (?) AND fecha BETWEEN ? AND ? AND estado IN ('pendiente', 'aprobada')
           ORDER BY users_company_id, fecha, idhora_extra`,

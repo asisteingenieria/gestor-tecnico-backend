@@ -5076,3 +5076,201 @@ que una novedad ya aprobada para mañana se vea en su cuadrito y en el horario.
   libre aprobado dice "Libre · Aprobado #id" en violeta.
 - Sin migración. 542 tests, `npm run build` sin errores. Probado en local y borrado: Kevin sube un cambio para el 4-dic a
   Adriannys Guédez → en su histórico el 4-dic sale `programado` con `{ cambio_turno, id 17, 13:30–21:00 }`.
+
+## 104. Filtro "Estado" en Equipo hoy para jefes, directores y coordinadores (2026-12-03)
+
+**Pedido:** filtrar por estado (Conectado, No ha llegado, Sin iniciar…) en el Equipo de jefes, directores y coordinadores.
+
+Solo frontend. Un selector "Estado" (`FiltroEstadoMonitor.jsx`; opciones y regla en `utils/monitorAsistencia.js`:
+`ESTADOS_FILTRO`, `pasaFiltroEstado`) con el estado fino de cada persona en este momento (`estadoMonitor`): Conectado,
+Break, Baño, Almuerzo, Capacitación, Desconectado, No ha llegado, Sin iniciar, Ausente, Finalizado, Novedad RRHH y
+Descanso o libre, cada uno con cuántas personas tiene. Está en `EquipoAsistencia` (jefes, directores y también
+financiera) y en `MonitorEquipo` (coordinador); se combina con los mosaicos, la búsqueda y centro de costo/cargo, y
+"Ver todos" quita los dos filtros. Si nadie de la tabla usa AsisLock (staff), sin pausas y "Conectado" dice "Presente".
+Sin migración ni cambios de backend.
+
+## 105. Histórico por semanas, estadística por persona y por centro de costo (2026-12-03)
+
+**Pedido:** en la grilla de colores del histórico distinguir las semanas de calendario (lunes a domingo, p. ej. lunes 30
+al domingo 6); con un clic en el nombre, una ventana con gráfica de torta y la estadística de la persona semana a semana
+hasta hoy; quitar las gráficas y la tabla de abajo y poner estadísticas por centro de costo; la grilla a todo el ancho.
+La semana que cruza de mes se cuenta completa. En todos los históricos: jefes, directores y coordinadores
+(`EquipoMensual`) y financiera y Workforce (`AsistenciaMensual`, detalle de una campaña).
+
+- **Backend (sin migración):** `fechaBogota.semanaCompleta(desde, hasta)` → lunes de la semana del 1 y domingo de la del
+  último. `resumenMensualEquipo` y el detalle de campaña de `financieraService.resumenMensual` leen jornadas, horarios y
+  novedades de ese rango y arman la fila con `resumenMensual.resumenConSemanas`: totales y `dias` siguen siendo solo del
+  mes (comparado con el código anterior en nov y dic: idénticos) y `dias_fuera_mes` trae los días de antes del 1 y después
+  del último con la misma regla. La respuesta suma `semanas_desde`/`semanas_hasta`. En financiera, `turno`/`turnos`
+  siguen siendo del mes. Tests de los dos (544).
+- **Frontend:** `utils/historicoSemanas.js` (semanas del mes, categoría de cada día, estadística hasta hoy, suma);
+  la grilla tiene una fila "Sem N · 30 nov – 6 dic" y una línea antes de cada lunes, y los cuadros se reparten el ancho.
+  Clic en el nombre → `EstadisticaEmpleadoModal` (torta del mes con la puntualidad al centro, conteos por categoría,
+  tiempo tarde, horas trabajadas y extra, y una tabla por semana con sus 7 días —clic en un día abre su trazabilidad—,
+  cambios de turno ya trabajados y programados). En lugar de las gráficas (`GraficasEquipoMes`, borrado) y la tabla por
+  empleado va `EstadisticasCentroCosto`: por centro, del mes o de una semana, con personas, puntualidad, días trabajados,
+  puntual/tarde/ausente/novedad/descanso/libre/sin cerrar, tiempo tarde y horas; clic en un centro filtra la grilla. La
+  exportación a CSV sigue con el detalle por empleado. En financiera la ventana de la campaña pasa a casi todo el ancho.
+- Comprobado con datos locales: la estadística de la pantalla da lo mismo que los totales del servidor (persona y equipo
+  de nov-2026) y la semana 6 de noviembre (30 nov – 6 dic) suma los días de diciembre. No se revisó en el navegador
+  (backend local detenido por falta de memoria).
+
+### 105.1 Grilla con líneas, semanas y centros de costo desplegables (2026-12-03)
+
+**Pedido:** que en la tabla se noten filas y columnas; la semana actual abierta y las de atrás o adelante desplegables
+y ocultables; el personal listado por centro de costo, también desplegable.
+
+Solo frontend. La grilla pasa a un componente común, `GrillaHistorico.jsx`, que usan `EquipoMensual` (jefes, directores
+y coordinadores) y `AsistenciaMensual` (financiera y Workforce, que ahora también agrupa por centro de costo y usa los
+colores de `llegadaAsistencia`):
+- bordes en cada celda y una línea más gruesa antes de cada lunes; el día de hoy resaltado;
+- en el mes en curso solo la semana de hoy queda abierta y las demás cerradas en una columna con una barra de cómo
+  fueron sus días (semana completa, aunque cruce de mes; las que no han llegado solo muestran sus novedades aprobadas);
+  un clic en la semana la abre o la cierra, "Ver todas" / "Solo la actual". En un mes pasado se abren todas;
+- cada grupo (centro de costo, o cargo si se agrupa así) se despliega o se contrae, con "Desplegar todos" / "Contraer todos".
+Revisado en el navegador con la coordinadora de prueba (noviembre y diciembre).
+
+### 106 Rediseño del histórico con el kit de Claude Design (2026-12-03)
+
+**Pedido:** implementar el "Kit Historico asistencia" (Descargas: instrucciones + imágenes claro/oscuro de la grilla y la
+ventana de la persona). Solo frontend; sin cambios de reglas, endpoints, permisos ni cálculos. Vale para jefes,
+directores, coordinadores (`EquipoMensual`) y financiera/Workforce (`AsistenciaMensual`, ventana de la campaña).
+
+- **Tokens** `--hist-*` en `src/styles/asiste-ui/historico.css`, un valor por tema con el `data-theme` que ya existía
+  (sin selector nuevo); los componentes no llevan colores fijos.
+- **Días**: cuadro lleno con texto, completo si cabe (~64 px, 72 para Incapacidad/Vacaciones), abreviado si no, y mínimo
+  en columnas de 38 px ("▲ Tur.", sin "⇄"; letra de 9,5 px); nunca se corta. Ya no hay puntos: trabajado con cambio =
+  su color + borde del acento y "⇄"; en turno = fondo de hoy + barra verde/ámbar. Tooltip y aria-label con persona,
+  fecha, estado, retraso exacto, novedad y cambio aprobado. Lógica pura en `src/utils/historicoVisual.js`.
+- **Grilla**: líneas de 1 px y 3 px por semana; encabezado de semana y de día (letra + número), fin de semana y hoy
+  marcados; columnas finales Punt. % y Aus.; semana cerrada = un cuadro con lo más grave ("2 aus." / "1 tarde",
+  "7 incap.", "5 punt."; futuras "—" o programados); la semana actual se centra con el scroll; encabezados, fila de
+  grupo y nombres fijos (sticky); ancho de día calculado para llenar el panel, con mínimo de 38 px y scroll horizontal.
+  Leyenda frecuente en el encabezado y botón "Leyenda" con el resto. No se virtualizó: 100 personas × 31 días fluye.
+- **KPIs** en una franja con divisores (`KpisHistorico.jsx`), sobre las personas filtradas (`totalesDeEmpleados`);
+  puntualidad "—" sin días trabajados. **Selector de mes** en español con anterior/siguiente (antes "November 2026").
+- **Ventana de la persona**: min(1380px, 96vw), foco atrapado y devuelto al nombre, dona y línea semanal en SVG
+  (hueco en semanas sin días trabajados; eje Y desde la decena inferior − 10), rejilla 4 × 2, tabla semana por semana
+  con días de 44 px y los de otro mes punteados; sin scroll horizontal desde 1366 px (verificado a 1311 px de ventana).
+- **Centros de costo**: mismas líneas; un clic filtra, otro clic o "Todos" quita el filtro; filas con teclado.
+- Exportar CSV sin cambios. Pruebas: `npm test` en el frontend (`node --test`, sin librerías nuevas), 11 pruebas de
+  etiquetas, semana cerrada, eje, meses y totales.
+
+#### 106.1 Gráficas por centro de costo (kit v2, 2026-12-03)
+
+El kit actualizado (`Kit Historico asistencia (1).zip`) agrega gráficas a las estadísticas por centro de costo. Se
+implementan solo la 1 y la 4, como pide: **Composición de los días** (barras apiladas al 100 %: Puntual, Tarde,
+Ausente, Novedad RRHH, Descanso y libre, Sin cerrar; ancho por el valor real, % entero que suma 100 por mayor residuo,
+etiqueta solo si cabe y nota con los que no) y **Ausentismo por semana** (tabla centros × todas las semanas del mes,
+días ausentes / días con estado de la semana completa hasta hoy, cinco niveles de rojo entre 0 y el máximo visible con
+su leyenda; 0 % sin color, semana en curso "parcial", futura "—"). Orden: composición, mapa, tabla; un solo selector de
+periodo, que en el mapa resalta la columna elegida. Las tres salen de la misma agregación (`agregarPorCentro` en
+`src/utils/historicoVisual.js`), así las cifras coinciden. Clic en barra, nombre o fila filtra la grilla (otro clic o
+"Todos" lo quita); clic en una celda del mapa filtra el centro, abre esa semana en la grilla (prop `pedido` de
+`GrillaHistorico`) y lleva la vista hasta ella. El nivel 4 claro del kit (#c9534a, 4,36:1 con blanco) se cambió a
+#c24a41 (4,83:1) para cumplir AA. 14 pruebas en `npm test` del frontend.
+
+## 107. Domingos de la malla al 90 % y al 115 % (2026-12-04)
+
+**Pedido:** al cargar la malla en Excel, (1) si se programa el domingo y la semana cumple las 42 h, ese domingo va como
+dominical al 90 %; (2) si se programa el domingo, la semana pasa de 42 h y no descansa, el domingo va como extra
+dominical al 115 %. Y en el reporte de horas extra se ve cuando la persona cumple el turno, no al cargar la malla.
+
+Decidido con el usuario:
+- **Reporte automático:** no hay solicitud ni aprobación. El domingo entra al reporte de horas extra (jefe, financiera y
+  Workforce, Excel incluido) en las columnas "Dominicales / festivas (90%)" y "Extras dominicales / festivas (115%)".
+- **Solo el exceso va al 115 %:** lo que la semana pasa de 42 h, hasta las horas del domingo; el resto del domingo, al
+  90 %. Ej.: lunes a sábado 6 h (36 h) + domingo 8 h = 44 h → 2 h al 115 % y 6 h al 90 %.
+- **Qué se bloquea al cargar:** menos de 42 h (salvo semana con festivo, §90.3) y pasarse de 42 h salvo que trabaje el
+  domingo, no descanse ningún día y el exceso quepa en el domingo. **Ya no se exige un día de descanso por semana:**
+  42 h en siete días se carga, con el domingo al 90 %.
+- **Cuándo entra al reporte:** cuando la jornada del domingo está `finalizada` (no en curso, no ausente) y con minutos
+  trabajados. Cuenta lo trabajado hasta lo programado; si trabajó menos, la semana se recalcula con lo trabajado ese
+  domingo (programado 48 h con domingo de 6 h y trabajó 4 h → 46 h → 4 h al 115 %).
+
+**Código.** `domain/asistencia/semanaMalla.js` (puro, con tests): `validarSemanas` aplica las reglas nuevas y devuelve
+`domingos` (minutos al 90 % y 115 % de las semanas que cuadran); `clasificarDomingo` y `domingosDelReporte`, que
+clasifica cada domingo con el horario de toda su semana. `reporteHorasExtraRepository.domingosTrabajados` trae los
+domingos con turno y jornada finalizada con los mismos filtros (equipo del jefe o campaña);
+`reporteHorasExtraService.crudasDelMes` los suma a las horas extra aprobadas, y agrega la fila si la persona no tenía
+horas extra. La vista previa de la malla (`previsualizarMalla`) trae `domingos` y el modal muestra la pestaña
+"Domingos"; la hoja Instrucciones de la plantilla suma el punto 9. Se calcula en vivo desde `horario_asignado`, así
+que también cuenta los domingos asignados a mano o por Workforce. Sin migración (usa `horas_semanales_malla`, 110).
+
+**Ojo:**
+- Solo domingos; los festivos entre semana no entran por la malla (siguen por solicitud de hora extra).
+- Una hora extra aprobada **dentro** del turno del domingo ya se clasifica como dominical al 90 % (§32) y se sumaría
+  dos veces con este cálculo. Es raro (la hora extra va fuera del turno), pero si pasa hay que rechazar esa solicitud.
+
+Verificado en local: noviembre de 2026 suma 48 h al 90 % y 4 h al 115 % de 5 domingos trabajados. 548 tests.
+
+## 108. Horarios del jefe: intercambios, pendientes y horas extra en la grilla (2026-12-04)
+
+**Pedido:** que en Horarios de los jefes se distinga un cambio de turno, un intercambio entre dos personas (detallado,
+que se entienda) y las horas extra asignadas.
+
+**Antes:** el cambio de turno aprobado salía con borde azul y "Cambio aprobado #N" y el libre en morado (§103.2), leídos
+de las notas del horario. El intercambio se veía igual que un cambio, sin decir con quién; las horas extra y las
+solicitudes pendientes no se veían.
+
+**Ahora** cada celda muestra, además del turno:
+- **Intercambio** aprobado: borde verde azulado y "⇄ con Nombre Apellido" en las dos personas.
+- **Cambio de turno** aprobado: borde azul y "Cambio aprobado #N" (igual que antes). **Libre** aprobado: morado.
+- **Pendiente de aprobar** (cambio, intercambio o libre): debajo del turno, en ámbar punteado: "Pendiente: 08:00–15:30",
+  "Pendiente: libre" o "Pendiente: ⇄ con …".
+- **Horas extra**: "+2 h extra (pend.)" punteada si está pendiente y rellena si está aprobada.
+- Al pasar el mouse, el detalle: tipo, número, estado, turno nuevo y el de antes (en el intercambio, el turno que toma
+  de la otra persona), motivo; en la hora extra, franja, minutos, clase (diurna, nocturna, dominical/festiva) y motivo.
+- La leyenda de la grilla suma estos cinco colores.
+
+**Código.** `GET /api/asistencia/horarios/marcas?desde=&hasta=` (`canDirigirEquipo`, mismos parámetros y alcance que
+`GET /horarios`, incluido el de solo lectura de §68/§101) → `horarioService.marcasDeHorarios` →
+`solicitudCambioTurnoRepository.findDiasEntre` (días de solicitudes pendientes o aprobadas, con el turno anterior que
+ya guardaba `solicitud_cambio_turno_dia`), `findDias` para nombrar a la otra persona del intercambio aunque no esté en la
+grilla, `horaExtraRepository.findActivasPorEmpleadosEntre` (ahora con motivo y minutos; la fecha va como texto) y sus
+tramos. Lo arma el dominio puro `domain/asistencia/marcasHorario.js` (con tests). Frontend: `GestionHorarios.jsx`
+(componente `MarcasDia`, leyenda) y los textos en `utils/novedadesAsistencia.js`; si la consulta de marcas falla, la
+grilla se ve igual sin ellas. Sin migración.
+
+Verificado en el navegador como Kevin Buitrago, claro y oscuro, con datos de prueba en local (semana 7-13 dic:
+intercambio #18, cambio #19, cambio #20 y libre #21 pendientes, horas extra #135 pendiente y #136 aprobada).
+
+## 109. Histórico: kit final de diseño (2026-12-04)
+
+**Pedido:** aplicar el "Kit Historico asistencia final" (instrucciones + 6 imágenes), que reemplaza los kits de §106 y
+§106.1, a la vista Histórico, la ventana de la persona y las estadísticas por centro de costo. Rediseño visual: no cambia
+reglas, permisos ni cálculos.
+
+**Ahora:**
+- **Sin cuadrícula**: ninguna tabla lleva bordes verticales; las filas se separan con una línea de 1 px. En el mes
+  cerrado, bandas de fondo en S2, S4 y S6; la columna de hoy con fondo en toda su altura.
+- **Pastillas** sin borde, radio 9, 40 px en semana ancha y 30 en el mes cerrado. Desde 110 px, dos líneas:
+  "Puntual / Entró 07:56", "Tarde · +5 min 13 s / Entró 08:05:13", "Ausente / Sin ingreso", "Vacaciones / Novedad RRHH",
+  "Libre / Aprobado", "Cambio / 10:00–19:00" (día que viene) y "En turno / Entró 07:54"; entre 64 y 110 px el estado
+  completo y debajo abreviado. Un día trabajado con cambio aprobado lleva borde azul de 2 px y "Cambio aprobado #id";
+  en turno, barra izquierda verde o ámbar y "▲ En turno" si llegó tarde.
+- **Encabezado**: caja con Hoy, Histórico, Novedades, Vacaciones, Retiros, el mes en español y Exportar.
+- **8 mosaicos** (Puntualidad, Días trabajados, Horas trabajadas, Ausencias, Días con novedad, Días de descanso, Días
+  tarde, Horas extra) con los colores del kit; el detalle (p. ej. "x de y días") en el tooltip.
+- **Grilla**: encabezado "Mar 01/12" en semana ancha y letra sobre número en el mes cerrado; círculo de iniciales;
+  etiqueta de grupo redondeada; semana cerrada de 60 px con bloque redondeado (sin datos: bloque suave con "·").
+  La columna de nombres mide 240 px y 200 en el mes cerrado, para que los 30 días quepan desde 1536 px.
+- **Estadísticas**: composición y ausentismo lado a lado (apilados bajo 1280 px) y la tabla debajo, sin líneas
+  verticales y con la fila Total destacada. El mapa de calor pasó de 5 niveles a fondo continuo
+  `rgba(214, 60, 50, 0,08 + valor × 0,57)`, siempre con el número; el selector de periodo está en la tabla y gobierna
+  composición y tabla.
+- **Ventana de la persona**: tarjetas del color de cada estado, paneles con encabezado azul, línea con área suave y
+  solo guías horizontales; días de 66 px a 1366 sin scroll horizontal.
+
+**Dato nuevo (sin migración):** cada día del resumen mensual trae `hora_entrada` ('HH:MM:SS' en Bogotá, de
+`jornada.hora_entrada_real` vía `instanteATextoBogota`) — `domain/asistencia/resumenMensual.js`; para financiera,
+`resumenMensualRepository.jornadasDiaPorCampania` suma la columna. Sin la hora, la segunda línea queda vacía (no se
+inventa).
+
+**Dato que falta:** quién aprobó el cambio de turno no viaja en el resumen del día; el tooltip no lo muestra.
+
+**Código.** Frontend: `styles/asiste-ui/historico.css` (tokens del kit), `GrillaHistorico.jsx`, `KpisHistorico.jsx`,
+`EstadisticasCentroCosto.jsx`, `EstadisticaEmpleadoModal.jsx`, `EquipoMensual.jsx`, `financiera/AsistenciaMensual.jsx`
+y `utils/historicoVisual.js` (`lineasDia`, `iniciales`, `fondoCalor`; la semana cerrada sin datos es `suave` "·"),
+con tests. Verificado en el navegador como Kevin Buitrago: mes en curso y cerrado, claro y oscuro, ventana de la
+persona; sin etiquetas cortadas a 1366, 1440 y 1536 px.

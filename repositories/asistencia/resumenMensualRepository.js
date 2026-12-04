@@ -79,7 +79,7 @@ async function jornadasDiaPorCampania({ campaniaId, desde, hasta }, conn = db) {
     const [filas] = await conn.query(
         `SELECT j.users_company_id,
                 DATE_FORMAT(j.fecha, '%Y-%m-%d') AS fecha,
-                j.estado, j.minutos_tarde, j.segundos_tarde, j.minutos_trabajados, j.minutos_extra
+                j.estado, j.minutos_tarde, j.segundos_tarde, j.minutos_trabajados, j.minutos_extra, j.hora_entrada_real
          FROM jornada j
          JOIN contrato c ON ${CONTRATO_ACTIVO}
          WHERE j.fecha BETWEEN ? AND ? AND c.campania_idcampania = ?
@@ -93,7 +93,8 @@ async function jornadasDiaPorCampania({ campaniaId, desde, hasta }, conn = db) {
         minutos_tarde: Number(f.minutos_tarde) || 0,
         segundos_tarde: Number(f.segundos_tarde) || 0,
         minutos_trabajados: Number(f.minutos_trabajados) || 0,
-        minutos_extra: Number(f.minutos_extra) || 0
+        minutos_extra: Number(f.minutos_extra) || 0,
+        hora_entrada_real: f.hora_entrada_real
     }));
 }
 

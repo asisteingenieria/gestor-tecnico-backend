@@ -2,9 +2,9 @@ const empleadoRepo = require('../../repositories/asistencia/empleadoRepository')
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const resumenMensualRepo = require('../../repositories/asistencia/resumenMensualRepository');
 const equipoService = require('./equipoService');
-const { totalesEquipo, resumenDeJornadas, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
+const { totalesEquipo, resumenConSemanas, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
 const { porEmpleado, novedadesPorFecha, ajustarAgregado } = require('../../domain/asistencia/novedadesAsistencia');
-const { rangoDelMes, fechaLaboral } = require('../../utils/fechaBogota');
+const { rangoDelMes, fechaLaboral, semanaCompleta } = require('../../utils/fechaBogota');
 const { NoEncontradoError, ValidacionError } = require('../../errors/AppError');
 const reportesExcel = require('../../domain/asistencia/reportesExcel');
 const XLSX = require('xlsx');
@@ -106,10 +106,15 @@ async function resumenMensual({ periodo, campaniaId = null }) {
     let campania = null;
     if (campaniaId != null) {
         const roster = await empleadoRepo.findActivosPorCampania(campaniaId);
-        const [dias, horarios] = await Promise.all([
-            resumenMensualRepo.jornadasDiaPorCampania({ campaniaId, desde, hasta }),
-            horarioAsignadoRepo.findRangoPorEmpleados(roster.map((r) => r.users_company_id), desde, hasta)
+        // La grilla lee de lunes a domingo de las semanas que cruzan el mes (§105), para la estadística semanal.
+        const { lunes, domingo } = semanaCompleta(desde, hasta);
+        const hastaHoySemanas = domingo < hoy ? domingo : hoy;
+        const [dias, horarios, novedadesSemanas] = await Promise.all([
+            resumenMensualRepo.jornadasDiaPorCampania({ campaniaId, desde: lunes, hasta: domingo }),
+            horarioAsignadoRepo.findRangoPorEmpleados(roster.map((r) => r.users_company_id), lunes, domingo),
+            lunes <= hastaHoySemanas ? resumenMensualRepo.novedadesDeActivos({ desde: lunes, hasta: hastaHoySemanas }) : []
         ]);
+        const novedadesSemanasDe = porEmpleado(novedadesSemanas);
         const aggPorEmp = new Map((aggMapa.get(Number(campaniaId)) || aggMapa.get(String(campaniaId)) || []).map((e) => [e.users_company_id, e]));
         const diasPorEmp = new Map();
         for (const d of dias) {
@@ -126,13 +131,14 @@ async function resumenMensual({ periodo, campaniaId = null }) {
                 es_libre: !!h.es_libre
             });
         }
-        const hastaHoy = hasta < hoy ? hasta : hoy;
+        const fechaDe = (t) => (t.fecha instanceof Date ? t.fecha.toISOString().slice(0, 10) : String(t.fecha).slice(0, 10));
+        const turnosDelMes = (id) => (turnosPorEmp.get(id) || []).filter((t) => fechaDe(t) >= desde && fechaDe(t) <= hasta);
         const empleadosCampania = roster.map((r) => {
             const agg = aggPorEmp.get(r.users_company_id) || resumenCero();
-            // Grilla con los días con novedad marcados (también los que no tienen jornada), como la del jefe.
-            const novedadesMes = novedadesPorFecha(mes.novedadesDe.get(r.users_company_id), desde, hastaHoy);
+            // Grilla con los días con novedad marcados (también los que no tienen jornada), como la del jefe; de las
+            // semanas completas que cruzan el mes (§105), hasta hoy.
+            const novedadesDias = novedadesPorFecha(novedadesSemanasDe.get(r.users_company_id), lunes, hastaHoySemanas);
             // Días de descanso de su malla (§73): marcados en la grilla y contados en `dias_descanso`.
-            const fechaDe = (t) => (t.fecha instanceof Date ? t.fecha.toISOString().slice(0, 10) : String(t.fecha).slice(0, 10));
             const turnosDelEmp = turnosPorEmp.get(r.users_company_id) || [];
             const descansos = new Set(turnosDelEmp.filter((t) => t.es_descanso).map(fechaDe));
             // Días libres aprobados (§86): descansos que la grilla muestra como "Libre".
@@ -140,8 +146,10 @@ async function resumenMensual({ periodo, campaniaId = null }) {
             const resumenDiasDe = () => {
                 // Cambios de turno y libres aprobados, también los que vienen (§103.2).
                 const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === r.users_company_id));
-                const { dias, dias_descanso } = resumenDeJornadas(diasPorEmp.get(r.users_company_id) || [], novedadesMes, descansos, libres, aprobadas);
-                return { dias, dias_descanso };
+                const { dias, dias_descanso, dias_fuera_mes } = resumenConSemanas({
+                    jornadas: diasPorEmp.get(r.users_company_id) || [], novedades: novedadesDias, descansos, libres, aprobadas
+                }, desde, hasta);
+                return { dias, dias_descanso, dias_fuera_mes };
             };
             return {
                 ...agg,
@@ -150,8 +158,8 @@ async function resumenMensual({ periodo, campaniaId = null }) {
                 documento: r.cedula,
                 cargo: r.cargo,
                 centro_costo: r.centro_costo,
-                turno: ultimoTurno(turnosPorEmp.get(r.users_company_id) || []),
-                turnos: turnosPorEmp.get(r.users_company_id) || [],
+                turno: ultimoTurno(turnosDelMes(r.users_company_id)),
+                turnos: turnosDelMes(r.users_company_id),
                 ...resumenDiasDe(r.users_company_id)
             };
         });
@@ -161,7 +169,9 @@ async function resumenMensual({ periodo, campaniaId = null }) {
             idcampania: Number(campaniaId),
             nombre: roster[0]?.campania || por_campania.find((c) => String(c.idcampania) === String(campaniaId))?.campania || null,
             empleados: empleadosCampania,
-            totales: totalesCampania
+            totales: totalesCampania,
+            semanas_desde: lunes,
+            semanas_hasta: domingo
         };
     }
 

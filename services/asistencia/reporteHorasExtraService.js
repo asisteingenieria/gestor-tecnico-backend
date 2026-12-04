@@ -1,4 +1,7 @@
 const reporteRepo = require('../../repositories/asistencia/reporteHorasExtraRepository');
+const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
+const parametroRepo = require('../../repositories/asistencia/parametroRepository');
+const semanaMalla = require('../../domain/asistencia/semanaMalla');
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
 const { rangoDelMes } = require('../../utils/fechaBogota');
 const { ValidacionError } = require('../../errors/AppError');
@@ -17,7 +20,7 @@ function assertPeriodo(periodo) {
 async function miReporte({ jefeUsersCompanyId, periodo }) {
     assertPeriodo(periodo);
     const { desde, hasta } = rangoDelMes(periodo);
-    const crudas = await reporteRepo.reporteDelMes({ jefeId: jefeUsersCompanyId, desde, hasta });
+    const crudas = await crudasDelMes({ jefeId: jefeUsersCompanyId, desde, hasta });
     const filas = crudas.map((c) => reglas.filaReporte(datosEmpleado(c), c.minutos));
     return { periodo, filas, totales: reglas.totalesDe(filas) };
 }
@@ -30,7 +33,7 @@ async function miReporte({ jefeUsersCompanyId, periodo }) {
 async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true }) {
     assertPeriodo(periodo);
     const { desde, hasta } = rangoDelMes(periodo);
-    const crudas = await reporteRepo.reporteDelMes({ campaniaId, desde, hasta });
+    const crudas = await crudasDelMes({ campaniaId, desde, hasta });
     const filas = crudas.map((c) => {
         const fila = reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero });
         if (!conDinero) delete fila.salario;
@@ -71,6 +74,41 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true })
         nombre: `horas_extra_${periodo}.xlsx`,
         buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
     };
+}
+
+/**
+ * Horas extra aprobadas del mes más los domingos trabajados con turno (§107): el domingo de una semana de 42 h va como
+ * dominical al 90 % y lo que la semana pasa de 42 h, hasta las horas del domingo, como extra dominical al 115 %. No
+ * necesitan solicitud ni aprobación: salen del horario cargado y entran cuando la jornada del domingo termina (finalizada),
+ * no al cargar la malla; cuenta lo trabajado hasta lo programado.
+ */
+async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta }) {
+    const [crudas, domingos] = await Promise.all([
+        reporteRepo.reporteDelMes({ jefeId, campaniaId, desde, hasta }),
+        reporteRepo.domingosTrabajados({ jefeId, campaniaId, desde, hasta })
+    ]);
+    if (domingos.length === 0) return crudas;
+    const { horas_semanales_malla: horasSemana } = await parametroRepo.obtener();
+    if (!Number.isFinite(horasSemana) || horasSemana <= 0) return crudas; // sin la 110 no hay con qué separar el 115 %
+    const ids = [...new Set(domingos.map((d) => d.users_company_id))];
+    const primerLunes = semanaMalla.lunesDe(domingos.map((d) => d.fecha).sort()[0]);
+    const horarios = await horarioAsignadoRepo.findRangoPorEmpleados(ids, primerLunes, hasta);
+    const porPersona = semanaMalla.domingosDelReporte({ domingos, horarios, minutosSemana: horasSemana * 60 });
+
+    const filas = new Map(crudas.map((c) => [c.users_company_id, { ...c, minutos: { ...c.minutos } }]));
+    for (const [id, m] of porPersona) {
+        if (!filas.has(id)) {
+            const d = domingos.find((x) => x.users_company_id === id);
+            filas.set(id, {
+                ...datosEmpleado(d), aclaraciones: null,
+                minutos: { recargo_nocturno: 0, extras_diurnas: 0, extras_nocturnas: 0, dominicales_festivas: 0, extras_dominicales_festivas: 0 }
+            });
+        }
+        const fila = filas.get(id);
+        fila.minutos.dominicales_festivas += m.dominicales_festivas;
+        fila.minutos.extras_dominicales_festivas += m.extras_dominicales_festivas;
+    }
+    return [...filas.values()].sort((a, b) => (a.campania ?? '').localeCompare(b.campania ?? '') || (a.nombre ?? '').localeCompare(b.nombre ?? ''));
 }
 
 const datosEmpleado = (c) => ({

@@ -34,6 +34,16 @@ function rangoDelMes(periodo) {
     return { desde: `${periodo}-01`, hasta: `${periodo}-${String(ultimo).padStart(2, '0')}` };
 }
 
+// Semanas completas de calendario (lunes a domingo) que cubren el rango: el lunes de la semana de `desde` y el
+// domingo de la de `hasta`. El histórico cuenta así la semana que cruza de mes (asistencia.md §105).
+function semanaCompleta(desde, hasta) {
+    const diaSemana = (f) => new Date(`${normalizarFecha(f)}T00:00:00Z`).getUTCDay(); // 0 domingo … 6 sábado
+    return {
+        lunes: sumarDias(desde, -((diaSemana(desde) + 6) % 7)),
+        domingo: sumarDias(hasta, (7 - diaSemana(hasta)) % 7)
+    };
+}
+
 // Mes 'YYYY-MM' desplazado `n` meses (negativo hacia atrás).
 function sumarMeses(periodo, n) {
     const [anio, mes] = periodo.split('-').map(Number);
@@ -62,6 +72,6 @@ function instanteATextoBogota(instante) {
 }
 
 module.exports = {
-    fechaLaboral, combinarFechaHora, sumarDias, rangoDelMes, normalizarFecha, sumarMeses, periodosHasta,
+    fechaLaboral, combinarFechaHora, sumarDias, rangoDelMes, semanaCompleta, normalizarFecha, sumarMeses, periodosHasta,
     textoBogotaAInstante, instanteATextoBogota
 };

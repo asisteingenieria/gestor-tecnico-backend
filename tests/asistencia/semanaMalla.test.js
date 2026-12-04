@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validarSemanas, rangoDeSemanas, lunesDe, minutosDelDia, textoHoras } = require('../../domain/asistencia/semanaMalla');
+const { validarSemanas, rangoDeSemanas, lunesDe, minutosDelDia, textoHoras, clasificarDomingo, domingosDelReporte } = require('../../domain/asistencia/semanaMalla');
 
 // Semana del lunes 7 al domingo 13 de diciembre de 2026.
 const SEMANA = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
@@ -56,12 +56,57 @@ test('más de 42 h: desajuste', () => {
     assert.match(r.desajustes[0].problemas[0], /se pasa 1 h 30 min/);
 });
 
-test('sin día de descanso: desajuste aunque sume 42 h', () => {
-    // Siete días de 6 h = 42 h, pero ninguno de descanso.
-    const filas = SEMANA.map((f) => turno(f, '08:00', '14:00', 0));
-    const r = validar(filas);
-    assert.equal(r.desajustes.length, 1);
-    assert.deepEqual(r.desajustes[0].problemas, ['No tiene ningún día de descanso en la semana']);
+test('§107: domingo en una semana de 42 h, sin descanso, va todo al 90 %', () => {
+    // Siete días de 6 h = 42 h, ninguno de descanso: ya no es desajuste.
+    const r = validar(SEMANA.map((f) => turno(f, '08:00', '14:00', 0)));
+    assert.equal(r.desajustes.length, 0);
+    assert.equal(r.domingos.length, 1);
+    assert.equal(r.domingos[0].fecha, '2026-12-13');
+    assert.deepEqual([r.domingos[0].minutos_dominical, r.domingos[0].minutos_extra_dominical], [360, 0]);
+    // Domingo en descanso: no hay domingo que clasificar.
+    assert.equal(validar(semanaBien()).domingos.length, 0);
+});
+
+test('§107: más de 42 h trabajando el domingo sin descanso: el exceso del domingo va al 115 %', () => {
+    // Lunes a sábado 7 h (42 h) + domingo 6 h = 48 h: 6 h de exceso, todas del domingo.
+    const filas = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '15:30')), turno(SEMANA[6], '08:00', '14:00', 0)];
+    let r = validar(filas);
+    assert.equal(r.desajustes.length, 0);
+    assert.deepEqual([r.domingos[0].minutos_dominical, r.domingos[0].minutos_extra_dominical], [0, 360]);
+    // Lunes a sábado 6 h (36 h) + domingo 8 h = 44 h: 2 h al 115 % y 6 h al 90 %.
+    const parcial = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '14:00', 0)), turno(SEMANA[6], '08:00', '16:00', 0)];
+    r = validar(parcial);
+    assert.deepEqual([r.domingos[0].minutos_dominical, r.domingos[0].minutos_extra_dominical], [360, 120]);
+});
+
+test('§107: pasarse con descanso, sin trabajar el domingo o con más exceso que domingo no se carga', () => {
+    const conDescanso = [...SEMANA.slice(0, 5).map((f) => turno(f, '08:00', '17:30', 0)), descanso(SEMANA[5]), turno(SEMANA[6], '08:00', '12:00', 0)];
+    assert.match(validar(conDescanso).desajustes[0].problemas[0], /no descansa ningún día.*1 día de descanso/);
+    const sinDomingo = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '16:00')), descanso(SEMANA[6])];
+    assert.match(validar(sinDomingo).desajustes[0].problemas[0], /el domingo no tiene horas/);
+    const excesoGrande = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '16:30')), turno(SEMANA[6], '08:00', '10:00', 0)];
+    assert.match(validar(excesoGrande).desajustes[0].problemas[0], /el domingo solo tiene 2 h/);
+});
+
+test('§107: clasificación del domingo', () => {
+    assert.deepEqual(clasificarDomingo({ minutosSemana: MIN_42, minutosTotales: MIN_42, minutosDomingo: 420 }), { minutos_dominical: 420, minutos_extra_dominical: 0 });
+    assert.deepEqual(clasificarDomingo({ minutosSemana: MIN_42, minutosTotales: MIN_42 + 60, minutosDomingo: 420 }), { minutos_dominical: 360, minutos_extra_dominical: 60 });
+    assert.deepEqual(clasificarDomingo({ minutosSemana: MIN_42, minutosTotales: 2000, minutosDomingo: 300 }), { minutos_dominical: 300, minutos_extra_dominical: 0 });
+});
+
+test('§107: reporte con lo programado de la semana y lo trabajado el domingo', () => {
+    const h = (fecha, entrada, salida, extra = {}) => ({ users_company_id: 1, fecha: new Date(`${fecha}T00:00:00Z`), es_descanso: 0, hora_entrada: entrada, hora_salida: salida, minutos_almuerzo: 0, notas: null, ...extra });
+    // Lunes a sábado 7 h + domingo 6 h = 48 h programadas.
+    const horarios = [...SEMANA.slice(0, 6).map((f) => h(f, '08:00:00', '15:00:00')), h(SEMANA[6], '08:00:00', '14:00:00')];
+    let r = domingosDelReporte({ domingos: [{ users_company_id: 1, fecha: SEMANA[6], minutos_trabajados: 400 }], horarios, minutosSemana: MIN_42 });
+    assert.deepEqual(r.get(1), { dominicales_festivas: 0, extras_dominicales_festivas: 360 });
+    // Trabajó solo 4 h del domingo: la semana real queda en 46 h → 4 h al 115 %.
+    r = domingosDelReporte({ domingos: [{ users_company_id: 1, fecha: SEMANA[6], minutos_trabajados: 240 }], horarios, minutosSemana: MIN_42 });
+    assert.deepEqual(r.get(1), { dominicales_festivas: 0, extras_dominicales_festivas: 240 });
+    // Semana de 36 h + domingo 6 h = 42 h: todo al 90 %.
+    const cortos = [...SEMANA.slice(0, 6).map((f) => h(f, '08:00:00', '14:00:00')), h(SEMANA[6], '08:00:00', '14:00:00')];
+    r = domingosDelReporte({ domingos: [{ users_company_id: 1, fecha: SEMANA[6], minutos_trabajados: 500 }], horarios: cortos, minutosSemana: MIN_42 });
+    assert.deepEqual(r.get(1), { dominicales_festivas: 360, extras_dominicales_festivas: 0 });
 });
 
 test('semana incompleta se completa con lo ya cargado', () => {

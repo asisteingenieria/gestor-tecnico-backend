@@ -116,6 +116,24 @@ async function findPendientesEntre(empleadoIds, desde, hasta, conn = db) {
     return filas;
 }
 
+// Días de solicitudes pendientes o aprobadas de unas personas en un rango, con el tipo, el estado y el motivo: las
+// marcas de la grilla de Horarios del jefe (§108).
+async function findDiasEntre(empleadoIds, desde, hasta, conn = db) {
+    if (empleadoIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT d.*, DATE_FORMAT(d.fecha, '%Y-%m-%d') AS fecha, s.tipo, s.estado, s.motivo,
+                ${nombreDe('uc')} AS empleado, hp.nombre AS plantilla
+         FROM solicitud_cambio_turno_dia d
+         JOIN solicitud_cambio_turno s ON s.idsolicitud_cambio_turno = d.solicitud_id
+         JOIN users_company uc ON uc.id = d.users_company_id
+         LEFT JOIN horario_plantilla hp ON hp.idhorario_plantilla = d.horario_plantilla_id
+         WHERE s.estado IN ('pendiente', 'aprobada') AND d.users_company_id IN (?) AND d.fecha BETWEEN ? AND ?
+         ORDER BY d.users_company_id, d.fecha, d.solicitud_id`,
+        [empleadoIds, desde, hasta]
+    );
+    return filas;
+}
+
 // Solicitudes (cualquier estado) que tocan a un empleado en una fecha, con su día y los nombres de quien pidió,
 // quien aprueba y quien resolvió: la traza de novedades de asistencia del día (§86).
 async function findPorEmpleadoYFecha(empleadoId, fecha, conn = db) {
@@ -147,4 +165,4 @@ async function resolver(id, { estado, motivoRechazo, comentario, resueltoPorUser
     return resultado.affectedRows > 0;
 }
 
-module.exports = { findPendientesEntre, insertar, insertarDias, findByIdParaActualizar, findListado, findById, findDias, findPendientesQueChocan, findPorEmpleadoYFecha, resolver };
+module.exports = { findDiasEntre, findPendientesEntre, insertar, insertarDias, findByIdParaActualizar, findListado, findById, findDias, findPendientesQueChocan, findPorEmpleadoYFecha, resolver };
