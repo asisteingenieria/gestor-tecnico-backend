@@ -5438,3 +5438,18 @@ quedan para que RRHH los corrija).
 - Quedan aprobadas por él mismo (`aprobador_users_company_id` = su ficha) con el comentario "Aprobada al crearla: la creó
   un director o un jefe autorizado", y el empleado recibe el aviso de hora extra aprobada.
 - Sin la 116 el código funciona igual que antes (solo directores). Backend y frontend (texto) se despliegan juntos.
+
+## §114. Hellen Martinez (Jefe de Backoffice) gestiona a 5 personas que no son backoffice por cargo (2026-12-09)
+
+**Pedido:** que Hellen vea y les cargue horario (pantalla y malla) a Yoliceth Sarmiento (Agente), Hilder Ramírez
+(Coordinador), Lina Páez (BackOffice PE), Ana Carolina Martinez y Yessica Tibaduiza (Legalizadoras), aunque haya
+excepciones.
+
+**Causa:** por regla (§87) a la Jefe de Backoffice solo le llegan los cargos con BACKOFFICE; el resto la gestiona
+`gestorDe` = `gestor_asistencia_id` o, si no hay, el jefe de área. Las legalizadoras la tienen de jefe inmediato, pero
+eso no basta para gestionar (solo para consulta).
+
+**Arreglo (solo datos, sin código ni migración):** `Downloads/equipo_hellen_martinez_2026-12-09.sql` (con cédulas, no se
+versiona): diagnóstico, `gestor_asistencia_id` = Hellen en el contrato vigente más reciente de las 5 y verificación.
+Idempotente; no hace falta reiniciar el backend. Probado en local: su equipo pasa de 19 a 23 (Hilder no existe en la
+BD local). Un contrato nuevo (traspaso) no copia el gestor: habría que volver a correrlo. **Corrido en producción el 2026-12-09.**
