@@ -3939,3 +3939,27 @@ los 10 muestran la fecha de ayer), que no es la fecha de retiro del contrato.
   mostraba los registrados ayer, porque su fecha de retiro era anterior). Con cualquier otro estado, sobre la de
   ingreso. Igual en el listado de RRHH/financiera, la descarga en Excel (`parsearFiltros`) y la pantalla de Workforce,
   que antes siempre usaba la de ingreso. Elegido a mano en "Rango sobre", ya no se mueve solo.
+
+## 72. Consulta del admin: Excel de lo filtrado, sin "Descargar jefaturas" (2026-12-09)
+
+**Pedido:** que el admin del sistema, en su vista de solo lectura "Empleados RRHH", descargue en Excel cédula, nombre
+completo, estado (activo / retirado) y campaña de lo que filtra en pantalla (p. ej. una fecha de registro), y quitar
+el botón "Descargar jefaturas".
+
+- **Solo frontend, sin backend ni migración.** El botón "Descargar Excel (N)" de `AgentManagement` (cuando es
+  `soloLectura` sin `consultaRrhh`: el admin y quien tiene `ver_empleados_rrhh`) descarga `empleadosOrdenados`:
+  la lista que muestra la tabla con todos sus filtros (búsqueda, campaña, estado, cargo, analista, documentos, fecha
+  de registro, de ingreso y de retiro), en el mismo orden y sin paginar. N es cuántos van a salir.
+- `src/utils/excelEmpleadosConsulta.js` (con tests en `tests/excelEmpleadosConsulta.test.js`) arma la hoja
+  "Empleados" con xlsx en el navegador (import dinámico): Número de cédula, Nombre completo, Estado, Campaña.
+  Estado: Activo = activo, periodo de prueba o suspendido; Retirado = retirado o inactivo; "Sin contrato" si no tiene.
+  Archivo `empleados_<AAAA-MM-DD>.xlsx` con el día de Bogotá.
+- **"Descargar jefaturas" ya no aparece en ninguna vista** (antes solo quedaba en la de solo lectura, §56). El endpoint
+  `GET /api/users-company/export/jefaturas` y `userCompanyService.exportarJefaturas` siguen en el código, sin uso en
+  esta pantalla.
+- La Directora de Gestión Humana (`consultaRrhh`) sigue con su "Descargar empleados" completo.
+- **Sin ninguna fecha elegida** (registro, ingreso y retiro en "Todas"), el botón abre una ventana para elegir
+  desde/hasta por **fecha de registro** (la misma de la columna: el registro del retiro si es retirado, la creación de
+  la ficha si no; día de Bogotá), con el conteo en vivo de cuántos saldrán; se combina con los demás filtros y sin
+  fechas descarga todo lo que muestra la tabla. Con alguna fecha elegida descarga directo. `filtrarPorRango` en
+  `excelEmpleadosConsulta.js`, con test.
