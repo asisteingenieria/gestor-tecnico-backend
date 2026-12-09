@@ -325,7 +325,14 @@ const ajustePrimeraMarcacionSchema = {
     }
 };
 
+const miAjustePrimeraMarcacionSchema = {
+    body: {
+        fecha: { requerido: true, tipo: 'fecha' }
+    }
+};
+
 module.exports = {
+    miAjustePrimeraMarcacionSchema,
     plantillaMallaQuerySchema,
     solicitarCambioTurnoSchema,
     estadoCambioTurnoQuerySchema,

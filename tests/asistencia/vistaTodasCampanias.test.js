@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { veTodasLasCampanias, alcanceDeConsulta, normalizarCargo, esCoordinador } = require('../../domain/asistencia/vistaTodasCampanias');
+const { veTodasLasCampanias, alcanceDeConsulta, normalizarCargo, esCoordinador, ajustaSuPrimeraMarcacion } = require('../../domain/asistencia/vistaTodasCampanias');
 
 test('coordinador por cargo (§98)', () => {
     assert.equal(esCoordinador('COORDINADOR DE OPERACIONES'), true);
@@ -36,4 +36,10 @@ test('el alcance por defecto es su equipo', () => {
 test('una campaña o todas', () => {
     assert.deepEqual(alcanceDeConsulta({ campaniaId: '7' }), { tipo: 'campania', campaniaId: 7 });
     assert.deepEqual(alcanceDeConsulta({ alcance: 'todas', campaniaId: 7 }), { tipo: 'todas', campaniaId: null });
+});
+
+test('solo el Director de Tecnología ajusta su propia marcación del molinete (§118)', () => {
+    assert.equal(ajustaSuPrimeraMarcacion('Director de Tecnología'), true);
+    assert.equal(ajustaSuPrimeraMarcacion('DIRECTOR DE OPERACIONES'), false);
+    assert.equal(ajustaSuPrimeraMarcacion(null), false);
 });

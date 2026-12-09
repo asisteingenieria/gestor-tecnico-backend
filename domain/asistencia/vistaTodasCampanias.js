@@ -29,6 +29,15 @@ function veraPersonalEquipo({ gestiona, cargo }) {
     return Boolean(gestiona) && !esCoordinador(cargo);
 }
 
+// Ajuste de SU primera marcación del molinete desde Mi jornada → Estadísticas (§118): cargos que pueden traer a la
+// visual del Gestor la hora corregida en ZKBio de su propia marcación, sin pasar por financiera. Solo la suya.
+const CARGOS_AJUSTE_PROPIO_MOLINETE = ['DIRECTOR DE TECNOLOGIA'];
+
+function ajustaSuPrimeraMarcacion(cargo) {
+    const normalizado = normalizarCargo(cargo);
+    return normalizado !== '' && CARGOS_AJUSTE_PROPIO_MOLINETE.includes(normalizado);
+}
+
 // Alcance pedido por la pantalla de Equipo: su equipo (por defecto), todas las campañas o una.
 // `alcance` = 'todas' gana sobre `campania_id`.
 function alcanceDeConsulta({ alcance, campaniaId } = {}) {
@@ -37,4 +46,4 @@ function alcanceDeConsulta({ alcance, campaniaId } = {}) {
     return { tipo: 'equipo', campaniaId: null };
 }
 
-module.exports = { CARGOS_VISTA_TODAS_CAMPANIAS, normalizarCargo, veTodasLasCampanias, esCoordinador, veraPersonalEquipo, alcanceDeConsulta };
+module.exports = { CARGOS_VISTA_TODAS_CAMPANIAS, CARGOS_AJUSTE_PROPIO_MOLINETE, ajustaSuPrimeraMarcacion, normalizarCargo, veTodasLasCampanias, esCoordinador, veraPersonalEquipo, alcanceDeConsulta };
