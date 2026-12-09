@@ -34,4 +34,15 @@ function validarEnvioMolinete(body) {
     return errores.slice(0, 50);
 }
 
-module.exports = { validarEnvioMolinete };
+// Respuesta del intermediario a una lectura pedida por el Gestor (§117): la primera marcación del día, con la
+// misma forma de una marcación del envío, o null si no hay ninguna; o un error de lectura.
+function validarRespuestaAjuste(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return ['El cuerpo debe ser { "marcacion": {...} | null } o { "error": "..." }'];
+    if (body.error !== undefined) {
+        return typeof body.error === 'string' && body.error.length > 0 && body.error.length <= 500 ? [] : ['error debe ser texto de hasta 500 caracteres'];
+    }
+    if (!('marcacion' in body)) return ['Falta marcacion (la primera marcación del día, o null si no hay)'];
+    return body.marcacion === null ? [] : validarMarcacion(body.marcacion, 0).map((e) => e.replace('marcaciones[0]', 'marcacion'));
+}
+
+module.exports = { validarEnvioMolinete, validarRespuestaAjuste };

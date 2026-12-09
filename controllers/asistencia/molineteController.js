@@ -1,4 +1,5 @@
 const molineteService = require('../../services/asistencia/molineteService');
+const molineteAjusteService = require('../../services/asistencia/molineteAjusteService');
 
 // API del intermediario del molinete (asistencia.md §80).
 
@@ -15,4 +16,9 @@ async function recibirMarcaciones(req, res) {
     res.json({ success: true, ...(await molineteService.recibirLote(req.body.marcaciones)) });
 }
 
-module.exports = { salud, estadoLectura, recibirMarcaciones };
+// Respuesta a una lectura de ZKBio que pidió el Gestor para ajustar la primera marcación (§117).
+async function recibirLecturaAjuste(req, res) {
+    res.json({ success: true, ...molineteAjusteService.recibirLectura(req.params.id, req.body) });
+}
+
+module.exports = { salud, estadoLectura, recibirMarcaciones, recibirLecturaAjuste };

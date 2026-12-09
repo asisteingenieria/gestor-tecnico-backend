@@ -6,7 +6,7 @@ const validarCuerpo = require('../middleware/validarCuerpo');
 const asyncHandler = require('../middleware/asyncHandler');
 const { AppError, ValidacionError } = require('../errors/AppError');
 const molineteController = require('../controllers/asistencia/molineteController');
-const { validarEnvioMolinete } = require('../validators/molineteSchemas');
+const { validarEnvioMolinete, validarRespuestaAjuste } = require('../validators/molineteSchemas');
 
 // API máquina-a-máquina del intermediario del molinete (asistencia.md §80). Como la de AsisLock,
 // autentica antes de parsear el cuerpo y con su propio límite de tamaño.
@@ -17,6 +17,8 @@ router.use(express.json({ limit: config.limiteCuerpo }));
 router.get('/salud', asyncHandler(molineteController.salud));
 router.get('/estado', asyncHandler(molineteController.estadoLectura));
 router.post('/marcaciones', validarCuerpo(validarEnvioMolinete), asyncHandler(molineteController.recibirMarcaciones));
+// Respuesta a una lectura de ZKBio que pidió el Gestor (ajuste de la primera marcación, asistencia.md §117).
+router.post('/ajustes/:id', validarCuerpo(validarRespuestaAjuste), asyncHandler(molineteController.recibirLecturaAjuste));
 
 router.use((err, req, res, next) => {
     if (err.type === 'entity.too.large') {

@@ -86,6 +86,19 @@ async function findRegistradasDelDiaParaActualizar(usersCompanyId, desde, hasta,
     return filas;
 }
 
+/** Las marcaciones registradas del día, sin bloqueo (para saber con qué cédula buscar en ZKBio). */
+async function findRegistradasDelDia(usersCompanyId, desde, hasta, conn = db) {
+    const [filas] = await conn.query(
+        `SELECT idmolinete_marcacion, unique_key, cedula, ocurrido_en
+           FROM molinete_marcacion
+          WHERE users_company_id = ? AND resultado = ?
+            AND ocurrido_en >= ? AND ocurrido_en < ?
+          ORDER BY ocurrido_en, idmolinete_marcacion`,
+        [usersCompanyId, 'registrado', desde, hasta]
+    );
+    return filas;
+}
+
 /** id de la fila que ya tiene esa unique_key, o null. */
 async function findIdPorUniqueKey(uniqueKey, conn = db) {
     const [filas] = await conn.query('SELECT idmolinete_marcacion FROM molinete_marcacion WHERE unique_key = ?', [uniqueKey]);
@@ -105,5 +118,5 @@ async function actualizarDesdeOrigen(idmolineteMarcacion, { uniqueKey, ocurridoE
 module.exports = {
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
-    findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen
+    findRegistradasDelDia, findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen
 };

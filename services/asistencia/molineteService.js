@@ -1,4 +1,5 @@
 const db = require('../../config/db');
+const lecturasPendientes = require('./molineteLecturasPendientes');
 const { configurado } = require('../../config/molinete');
 const origenRepo = require('../../repositories/asistencia/molineteOrigenRepository');
 const marcacionRepo = require('../../repositories/asistencia/molineteMarcacionRepository');
@@ -200,7 +201,9 @@ async function estadoLectura(ahora = new Date()) {
         desde: instanteATextoBogota(await inicioDeLectura(params, ahora)),
         departamentos: molinete.areasDeLectura(params),
         intervalo_seg: params.molinete_intervalo_seg,
-        lote: integracion.lotePorEnvio
+        lote: integracion.lotePorEnvio,
+        // Lecturas de ZKBio que espera el Gestor (ajuste de la primera marcación, §117). Un intermediario viejo las ignora.
+        ajustes_pendientes: lecturasPendientes.cola.listar()
     };
 }
 

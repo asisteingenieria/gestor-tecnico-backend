@@ -5475,10 +5475,77 @@ sin documentos ni información personal, y un botón "Personal" que descargue en
 - **API:** `GET /api/asistencia/personal-equipo` y `GET /api/asistencia/personal-equipo/excel` (hojas "Personal" y
   "Resumen", `personal_equipo_<AAAA-MM-DD>.xlsx`). `personalEquipoService` / `personalEquipoController`.
 - **Frontend:** pestaña "Personal" en `SelectorVistaEquipo` (`soloGestion`), pantalla `PersonalEquipo.jsx` en
-  `/operaciones/equipo/personal`: mosaicos (personas, gestión directa, campañas, centros), búsqueda, filtros de campaña,
-  centro de costo y "solo gestión directa", tabla y botón "Personal" (el Excel trae todo el equipo, sin los filtros de pantalla).
+  `/operaciones/equipo/personal`: mosaicos (personas, gestión directa, sin gestión directa, campañas, centros; los de gestión
+  filtran al hacer clic), búsqueda, filtros de campaña, centro de costo y gestión (toda / directa / sin gestión directa: está
+  en su equipo por RRHH pero la gestiona otra persona, p. ej. Lina Páez con Kevin tras §114), tabla y botón "Personal" (el Excel trae todo el equipo, sin los filtros de pantalla).
   Cada fila tiene un ojo que abre la ficha laboral completa (los mismos campos del Excel en Contrato, Puesto y Jefaturas),
   con los datos que ya trajo la lista: no hay otra petición.
   La lista (y el Excel) va del registro más reciente al más antiguo (`users_company.created_at`), con la columna
   "Registro" (día de Bogotá) al inicio, y se pagina de a 20 (20/50/100) con el `Pagination` de RRHH.
 - Probado en local: la coordinadora del seed recibe 403 y no ve la pestaña; Hellen (Jefe de Backoffice) ve 25 (23 directas). Sin migración; backend y frontend juntos.
+
+## §116. Kevin Buitrago ve 4 agentes de HOGAR en su Equipo (2026-12-09, pendiente de RRHH)
+
+**Caso.** En producción, Kevin Yobany Buitrago Ladino (Jefe de Operaciones, T&T) ve en Equipo → Personal la campaña
+HOGAR: 2 campañas, 4 centros de costo y 127 personas, 121 de gestión directa. Las 4 personas de HOGAR son agentes de
+**HOGAR · CBAH OUTBOUND** con jefe inmediato **Diana Marcela Sastre Quintero** y jefe de área **Carlos Julian Salomon
+Romero**: Laura Valentina Ladino Quintero, Raul Andres Cala Carmona, Bairon Israel Benavides y David Ismael Hernandez
+Mendoza.
+
+**Diagnóstico** (`Descargas/diagnostico_kevin_hogar_2026-12-09.sql`, solo lectura, con cédula, no se versiona):
+- El árbol de Kevin (tres líneas de mando, en cascada, §57) trae **4 filas de HOGAR**.
+- **Ninguna** tiene a Kevin como jefe inmediato, jefe de área ni gestor (consulta 2: 0 filas).
+- Llegan en cascada: **Diana Marcela Sastre está en el árbol de Kevin** (en su ficha figura Kevin, o alguien de su
+  equipo, como su jefe), y el árbol arrastra a quienes ella tiene de jefe inmediato. No son de gestión directa de Kevin:
+  sus horarios los gestiona Julian (`COALESCE(gestor, jefe_area)`).
+
+**No es un error del código**: pasa en todas las pestañas de Equipo (Hoy, Histórico, Novedades, Personal…), no solo en
+Personal. Es un dato de la ficha. Falta definir con RRHH cuál de los dos casos es:
+1. Diana es de HOGAR, con Julian, y en su ficha quedó Kevin (o una coordinadora suya) como jefe → se corrige el jefe
+   en la ficha de Diana y los 4 dejan de salirle a Kevin.
+2. Diana sí es del equipo de Kevin (T&T) y los 4 agentes de HOGAR le quedaron asignados por error → se les cambia el
+   jefe inmediato a la coordinadora de HOGAR que corresponda.
+
+Para confirmarlo: en Personal de Kevin, buscar "Sastre" con todas las campañas y abrir el ojo (campaña y Jefaturas).
+Cuando RRHH defina, la corrección va por la ficha o por un SQL de datos en Descargas (diagnóstico, cambio, verificación),
+como el de §114.
+
+**Arreglo de pantalla del mismo día** (frontend, sin migración): en Personal, el filtro de centro de costo depende de la
+campaña elegida y cada opción muestra cuántas personas tiene; antes se podía elegir HOGAR con CBAH OUTBOUND, no
+coincidía nadie y salía "Nadie coincide con los filtros". Además, el mosaico y el filtro "Sin gestión directa".
+
+## §117. El ajuste de la primera marcación funciona en producción, por el intermediario (2026-12-09)
+
+**Problema:** `POST /api/asistencia/molinete/primera-marcacion` (§99) respondía en producción 503
+`MOLINETE_NO_CONFIGURADO`: el servidor del Gestor no alcanza la base de ZKBio (§80) y el endpoint la leía directo.
+Ese día se corrigió a mano con la receta SQL (`Descargas/ajuste_primera_marcacion_1071168306_2026-12-09.sql`:
+entrada de 09:04:39 a 08:54:39, marcación 17791, evento 24827, jornada 9340 de producción).
+
+**Cómo funciona ahora** (sin migración):
+1. Postman/financiera o admin hace el mismo POST `{ cedula, fecha }`.
+2. Si el Gestor tiene conexión directa (`MOLINETE_PG_*`, local) lee ZKBio como antes. Si no, pero tiene
+   `MOLINETE_API_KEY` (producción), deja la lectura en una **cola en memoria**
+   (`services/asistencia/molineteLecturasPendientes.js`) y espera hasta **30 s**.
+3. El intermediario, en su siguiente `GET /estado` (cada ~2 s), recibe `ajustes_pendientes: [{ id, tipo:
+   'primera_del_dia', cedula, desde, hasta, departamentos }]`, lee en ZKBio la primera marcación (misma consulta que
+   `findPrimeraDelDia`) y responde `POST /api/integraciones/molinete/v1/ajustes/:id` con `{ marcacion }` (o
+   `null` si no hay, o `{ error }`), con su misma API key.
+4. El Gestor aplica el ajuste de §99 (misma decisión, mismas respuestas 200/404/409/422) y **recalcula la jornada
+   solo**: no hace falta `recalcularJornadas`.
+- La lectura de ZKBio se hace **antes** de abrir la transacción, para no tener la jornada bloqueada mientras se
+  espera; dentro se vuelve a leer lo del Gestor con `FOR UPDATE` y se decide con eso.
+- Respuestas nuevas: **504** `MOLINETE_SIN_RESPUESTA` (el intermediario no contestó en 30 s; no cambia nada),
+  **502** `MOLINETE_ERROR_LECTURA` (el intermediario no pudo leer ZKBio), **429** `MOLINETE_OCUPADO` (más de 20 en
+  espera). Si se reinicia el backend con una lectura pendiente, se pierde y basta con repetir la petición.
+- Un intermediario viejo ignora `ajustes_pendientes`: sin actualizarlo, la petición responde 504.
+
+**Probado en local (2026-12-09)** con un Gestor en el puerto 5099 sin `MOLINETE_PG_*` (como producción) y el
+intermediario real leyendo ZKBio: sin intermediario, 504 a los 30 s sin cambios; con él, 200 en 0,5 s, la cédula
+1071168306 pasó de 09:04:39 a 08:54:39 (1 evento movido, jornada recalculada) y la segunda llamada dijo "ya coincide".
+588 tests en el Gestor (6 nuevos) y 16 en el intermediario (2 nuevos).
+
+**Despliegue:**
+1. Gestor: pull + `pm2 restart gestor-backend`. Sin migración; `MOLINETE_API_KEY` ya está en el `.env` de producción.
+2. Intermediario en HADES (`gestor-molinete`): pull y reiniciar la tarea programada (README, "Actualizar").
+3. Postman: `POST http://31.97.138.23:5001/api/asistencia/molinete/primera-marcacion` con `x-auth-token` de
+   financiera o admin y `{ "cedula": "...", "fecha": "AAAA-MM-DD" }`.

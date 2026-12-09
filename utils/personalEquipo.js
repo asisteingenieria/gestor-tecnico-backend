@@ -1,5 +1,5 @@
 /**
- * Personal del equipo para jefes, directores y coordinadores (asistencia.md §115): solo información laboral de la
+ * Personal del equipo para jefes de área y directores, no coordinadores (asistencia.md §115): solo información laboral de la
  * gente vigente de su árbol, sin datos personales, salario, seguridad social ni documentos. Usa la misma lista
  * blanca de Workforce (utils/workforce.js, recursoshumanos §65) sin las columnas de retiro, porque el árbol solo
  * trae contratos vigentes.
