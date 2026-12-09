@@ -3952,7 +3952,9 @@ el botón "Descargar jefaturas".
   de registro, de ingreso y de retiro), en el mismo orden y sin paginar. N es cuántos van a salir.
 - `src/utils/excelEmpleadosConsulta.js` (con tests en `tests/excelEmpleadosConsulta.test.js`) arma la hoja
   "Empleados" con xlsx en el navegador (import dinámico): Número de cédula, Nombre completo, Estado, Campaña,
-  Cargo (el cargo se agregó el mismo día).
+  Cargo (el cargo se agregó el mismo día), Área y Centro de costo. El centro de costo no venía en el listado:
+  `SELECT_EMPLEADO` de `models/UserCompany.js` suma `centro_costo_nombre` (también en `getById`), así que el backend
+  se despliega junto con el frontend (sin él, la columna sale vacía).
   Estado: Activo = activo, periodo de prueba o suspendido; Retirado = retirado o inactivo; "Sin contrato" si no tiene.
   Archivo `empleados_<AAAA-MM-DD>.xlsx` con el día de Bogotá.
 - **"Descargar jefaturas" ya no aparece en ninguna vista** (antes solo quedaba en la de solo lectura, §56). El endpoint

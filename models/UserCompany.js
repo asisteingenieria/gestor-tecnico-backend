@@ -32,6 +32,7 @@ const SELECT_EMPLEADO = `
         cam.nombre  AS campania_nombre,
         car.nombre  AS cargo_nombre,
         ar.nombre   AS area_nombre,
+        cco.nombre  AS centro_costo_nombre, -- Excel de la consulta del admin (recursoshumanos §72)
         tc.nombre   AS tipo_contrato_nombre,
         esc.nombre  AS estado_contrato_nombre,
         hs.salario  AS salario,
@@ -49,6 +50,7 @@ const SELECT_EMPLEADO = `
     LEFT JOIN campania        cam ON c.campania_idcampania = cam.idcampania
     LEFT JOIN cargo           car ON c.cargo_idcargo = car.idcargo
     LEFT JOIN area            ar  ON c.area_idarea = ar.idarea
+    LEFT JOIN centro_costo    cco ON c.centro_costo_idcentro_costo = cco.idcentro_costo
     LEFT JOIN tipo_contrato   tc  ON c.tipo_contrato_idtipo_contrato = tc.idtipo_contrato
     LEFT JOIN estado_contrato esc ON c.estado_contrato_idestado_contrato = esc.idestado_contrato
     LEFT JOIN historial_salarial hs ON hs.contrato_idcontrato = c.idcontrato AND hs.fecha_vigencia_fin IS NULL
