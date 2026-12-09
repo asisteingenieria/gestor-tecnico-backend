@@ -1,5 +1,7 @@
 const db = require('../../config/db');
 const { configurado } = require('../../config/molinete');
+const integracionMolinete = require('../../config/integracionMolinete');
+const { cola } = require('./molineteLecturasPendientes');
 const origenRepo = require('../../repositories/asistencia/molineteOrigenRepository');
 const marcacionRepo = require('../../repositories/asistencia/molineteMarcacionRepository');
 const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
@@ -19,8 +21,9 @@ const { fechaLaboral, combinarFechaHora, sumarDias, textoBogotaAInstante, instan
 // los totales muestran la hora correcta sin SQL a mano. No deja rastro de que se ajustó: la misma entrada pasa a la
 // hora de ZKBio (no se agrega otra) y no se guarda la hora de antes, como si el Gestor la hubiera leído así.
 //
-// Por ahora lee ZKBio directo (MOLINETE_PG_* en el .env, como en local). En producción el Gestor no alcanza el
-// molinete: ahí la lectura la hará el intermediario (§80) y este servicio recibirá la marcación ya leída.
+// Lee ZKBio directo si este servidor tiene conexión (MOLINETE_PG_* en el .env, como en local). Si no, como en
+// producción, se lo pide al intermediario del molinete (§80) y espera su respuesta (§117). La lectura se hace ANTES
+// de abrir la transacción, para no tener la jornada bloqueada mientras se espera al intermediario.
 
 const hora = (instante) => (instante ? instanteATextoBogota(instante).slice(0, 19) : null);
 
@@ -42,16 +45,30 @@ async function empleadoPorCedula(cedula) {
  * @param {{ cedula: string, fecha: 'YYYY-MM-DD' }}
  * @returns {{ ajustado, motivo, empleado, fecha, antes, despues, eventos_actualizados, otras_entradas, jornada }}
  */
+/** Primera marcación válida de la cédula en [desde, hasta) (texto de Bogotá), directo o por el intermediario. */
+async function leerPrimeraDelDia({ cedula, desde, hasta, departamentos }, { directo = configurado, intermediario = integracionMolinete.configurada } = {}) {
+    if (directo) return origenRepo.findPrimeraDelDia(cedula, desde, hasta, departamentos);
+    if (intermediario) return cola.pedirPrimeraDelDia({ cedula, desde, hasta, departamentos });
+    throw new AppError('Este servidor no tiene conexión al molinete: ni directa (MOLINETE_PG_*) ni por el intermediario (MOLINETE_API_KEY)', 503, 'MOLINETE_NO_CONFIGURADO');
+}
+
 async function ajustarPrimeraMarcacion({ cedula, fecha, ahora = new Date() }) {
-    if (!configurado) {
-        throw new AppError('Este servidor no tiene conexión directa al molinete (MOLINETE_PG_* en el .env)', 503, 'MOLINETE_NO_CONFIGURADO');
-    }
     const cedulaNormalizada = asislock.normalizarCedula(cedula);
     const usersCompanyId = await empleadoPorCedula(cedulaNormalizada);
     const params = await parametroRepo.obtener();
     const departamentos = molinete.departamentosDe(params.molinete_departamentos);
     const desde = combinarFechaHora(fecha, '00:00:00');
     const hasta = combinarFechaHora(sumarDias(fecha, 1), '00:00:00');
+
+    // En ZKBio se busca con la cédula tal como llegó del molinete (puede ser un PPT sin el prefijo 600). Se lee antes
+    // de la transacción; dentro se vuelve a leer lo del Gestor con bloqueo y se decide con eso.
+    const copiadas = await marcacionRepo.findRegistradasDelDia(usersCompanyId, desde, hasta);
+    const fila = await leerPrimeraDelDia({
+        cedula: copiadas[0]?.cedula ?? cedulaNormalizada,
+        desde: `${fecha} 00:00:00`,
+        hasta: `${sumarDias(fecha, 1)} 00:00:00`,
+        departamentos
+    });
 
     const conn = await db.getConnection();
     try {
@@ -60,13 +77,6 @@ async function ajustarPrimeraMarcacion({ cedula, fecha, ahora = new Date() }) {
         const filas = await marcacionRepo.findRegistradasDelDiaParaActualizar(usersCompanyId, desde, hasta, conn);
         const [primera, segunda] = filas;
 
-        // En ZKBio se busca con la cédula tal como llegó del molinete (puede ser un PPT sin el prefijo 600).
-        const fila = await origenRepo.findPrimeraDelDia(
-            primera?.cedula ?? cedulaNormalizada,
-            `${fecha} 00:00:00`,
-            `${sumarDias(fecha, 1)} 00:00:00`,
-            departamentos
-        );
         const corregida = fila ? { ...fila, uniqueKey: String(fila.unique_key), instante: textoBogotaAInstante(fila.event_time) } : null;
         const ocupadaPorOtra = corregida
             ? ![null, primera?.idmolinete_marcacion].includes(await marcacionRepo.findIdPorUniqueKey(corregida.uniqueKey, conn))
@@ -142,4 +152,9 @@ async function ajustarPrimeraMarcacion({ cedula, fecha, ahora = new Date() }) {
     }
 }
 
-module.exports = { ajustarPrimeraMarcacion };
+/** Respuesta del intermediario a una lectura pedida (POST /api/integraciones/molinete/v1/ajustes/:id). */
+function recibirLectura(id, { marcacion = null, error = null } = {}) {
+    return { aceptada: cola.responder(id, { fila: marcacion, error }) };
+}
+
+module.exports = { ajustarPrimeraMarcacion, leerPrimeraDelDia, recibirLectura };
