@@ -702,9 +702,11 @@ exports.getStatsBySede = async (req, res) => {
                 params.push(userSede);
             }
         } else if (userRole === 'jefe_operaciones') {
-            query += ' AND w.sede = ? AND w.departamento = ?';
+            // Su sede y departamento, más las que él mismo reportó (igual que Incident.getVisibleForUser).
+            query += ' AND ((w.sede = ? AND w.departamento = ?) OR i.reported_by_id = ?)';
             params.push(userSede);
             params.push(userDepartamento);
+            params.push(userId);
         }
         
         // Roles administrativos solo ven sus propias incidencias

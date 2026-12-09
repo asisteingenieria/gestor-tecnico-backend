@@ -551,10 +551,12 @@ class Incident {
                     params.push(userSede);
                 }
             } else if (userRole === 'jefe_operaciones') {
-                // Jefes de operaciones ven incidencias de su sede y departamento
-                query += ' AND w.sede = ? AND w.departamento = ?';
+                // Jefes de operaciones ven incidencias de su sede y departamento, y siempre las que ellos
+                // mismos reportaron aunque el puesto sea de otro departamento (si no, no podían aprobarlas).
+                query += ' AND ((w.sede = ? AND w.departamento = ?) OR i.reported_by_id = ?)';
                 params.push(userSede);
                 params.push(userDepartamento);
+                params.push(userId);
             }
             
             // GARANTIZADO: Solo admins, técnicos, supervisores y jefes de operaciones pueden ver más incidencias
@@ -644,10 +646,13 @@ class Incident {
                     params.push(userSede);
                 }
             } else if (userRole === 'jefe_operaciones') {
-                // Jefes de operaciones ven todas las incidencias de su departamento en su sede
-                query += ' AND w.sede = ? AND w.departamento = ?';
+                // Jefes de operaciones ven todas las incidencias de su departamento en su sede, y siempre las
+                // que ellos mismos reportaron aunque el puesto sea de otro departamento: antes una incidencia
+                // en un puesto de Obama de un jefe de Claro quedaba en supervisión sin que pudiera verla ni aprobarla.
+                query += ' AND ((w.sede = ? AND w.departamento = ?) OR i.reported_by_id = ?)';
                 params.push(userSede);
                 params.push(userDepartamento);
+                params.push(userId);
             }
             
             // GARANTIZADO: Solo roles administrativos específicos ven sus propias incidencias
