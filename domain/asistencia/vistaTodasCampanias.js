@@ -23,6 +23,12 @@ function esCoordinador(cargo) {
     return /\bCOORDINADOR/.test(normalizarCargo(cargo));
 }
 
+// Pestaña "Personal" de Equipo (§115): solo jefes de área y directores, es decir, quien gestiona un equipo y no tiene
+// cargo de coordinador. Un coordinador que figure como gestor de alguien tampoco la ve.
+function veraPersonalEquipo({ gestiona, cargo }) {
+    return Boolean(gestiona) && !esCoordinador(cargo);
+}
+
 // Alcance pedido por la pantalla de Equipo: su equipo (por defecto), todas las campañas o una.
 // `alcance` = 'todas' gana sobre `campania_id`.
 function alcanceDeConsulta({ alcance, campaniaId } = {}) {
@@ -31,4 +37,4 @@ function alcanceDeConsulta({ alcance, campaniaId } = {}) {
     return { tipo: 'equipo', campaniaId: null };
 }
 
-module.exports = { CARGOS_VISTA_TODAS_CAMPANIAS, normalizarCargo, veTodasLasCampanias, esCoordinador, alcanceDeConsulta };
+module.exports = { CARGOS_VISTA_TODAS_CAMPANIAS, normalizarCargo, veTodasLasCampanias, esCoordinador, veraPersonalEquipo, alcanceDeConsulta };
