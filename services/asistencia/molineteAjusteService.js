@@ -10,9 +10,10 @@ const parametroRepo = require('../../repositories/asistencia/parametroRepository
 const empleadoRepo = require('../../repositories/asistencia/empleadoRepository');
 const { asislock, molinete } = require('../../domain/asistencia');
 const { decidirAjuste, MOTIVOS } = require('../../domain/asistencia/ajustePrimeraMarcacion');
+const { ajustaSuPrimeraMarcacion } = require('../../domain/asistencia/vistaTodasCampanias');
 const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
 const notificacionService = require('./notificacionService');
-const { AppError, NoEncontradoError, ConflictoJornadaError, ReglaAsistenciaError } = require('../../errors/AppError');
+const { AppError, NoAutorizadoError, NoEncontradoError, ConflictoJornadaError, ReglaAsistenciaError } = require('../../errors/AppError');
 const { fechaLaboral, combinarFechaHora, sumarDias, textoBogotaAInstante, instanteATextoBogota } = require('../../utils/fechaBogota');
 
 // Ajuste de la primera marcación del molinete (asistencia.md §99). Corrigieron en ZKBio la primera marcación de
@@ -152,9 +153,27 @@ async function ajustarPrimeraMarcacion({ cedula, fecha, ahora = new Date() }) {
     }
 }
 
+/**
+ * Mi jornada → Estadísticas (§118): si quien entra puede ajustar SU primera marcación (por cargo) y con qué cédula.
+ * La cédula sale de su ficha, nunca del cliente.
+ */
+async function miAjuste(usersCompanyId) {
+    if (!usersCompanyId) return { permitido: false, cedula: null };
+    const ficha = await empleadoRepo.findActivo(usersCompanyId);
+    const permitido = Boolean(ficha?.cedula) && ajustaSuPrimeraMarcacion(ficha.cargo);
+    return { permitido, cedula: permitido ? ficha.cedula : null };
+}
+
+/** El mismo ajuste de §99, pero solo sobre la cédula de quien lo pide y solo para los cargos permitidos. */
+async function ajustarMiPrimeraMarcacion({ usersCompanyId, fecha, ahora = new Date() }) {
+    const { permitido, cedula } = await miAjuste(usersCompanyId);
+    if (!permitido) throw new NoAutorizadoError('Tu cargo no puede ajustar la marcación del molinete');
+    return ajustarPrimeraMarcacion({ cedula, fecha, ahora });
+}
+
 /** Respuesta del intermediario a una lectura pedida (POST /api/integraciones/molinete/v1/ajustes/:id). */
 function recibirLectura(id, { marcacion = null, error = null } = {}) {
     return { aceptada: cola.responder(id, { fila: marcacion, error }) };
 }
 
-module.exports = { ajustarPrimeraMarcacion, leerPrimeraDelDia, recibirLectura };
+module.exports = { ajustarPrimeraMarcacion, ajustarMiPrimeraMarcacion, miAjuste, leerPrimeraDelDia, recibirLectura };

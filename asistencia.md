@@ -5549,3 +5549,14 @@ intermediario real leyendo ZKBio: sin intermediario, 504 a los 30 s sin cambios;
 2. Intermediario en HADES (`gestor-molinete`): pull y reiniciar la tarea programada (README, "Actualizar").
 3. Postman: `POST http://31.97.138.23:5001/api/asistencia/molinete/primera-marcacion` con `x-auth-token` de
    financiera o admin y `{ "cedula": "...", "fecha": "AAAA-MM-DD" }`.
+
+## 118. El Director de Tecnología ajusta su propia marcación del molinete (2026-12-09)
+
+Pedido: el Director de Tecnología debe poder traer a la visual del Gestor su primera marcación corregida en el biométrico, desde **Mi jornada → Estadísticas**, sin pasar por financiera. **Solo la suya**: la cédula va fija y la pone el servidor desde su ficha.
+
+- `GET /api/asistencia/mi-jornada/molinete/ajuste` → `{ permitido, cedula }`. La pantalla solo muestra el panel con `permitido: true`.
+- `POST /api/asistencia/mi-jornada/molinete/primera-marcacion` con `{ fecha }` → el mismo resultado de §99. Si el cuerpo trae una cédula, se ignora.
+- Quién puede: por cargo, `CARGOS_AJUSTE_PROPIO_MOLINETE = ['DIRECTOR DE TECNOLOGIA']` en `domain/asistencia/vistaTodasCampanias.js` (`ajustaSuPrimeraMarcacion`). Otro cargo recibe 403. Para sumar un cargo, se agrega ahí.
+- Usa la misma lectura de §117: en producción va por el intermediario de HADES (hasta 30 s; 504 si no responde).
+- Frontend: panel "Ajustar mi marcación del molinete" en `MisEstadisticas.jsx` (cédula fija, fecha hasta hoy); si ajusta, recarga las estadísticas y el calendario.
+- Sin migración. Igual que §99, no deja rastro en la base (ver la respuesta sobre evidencias: solo el log de HADES).
