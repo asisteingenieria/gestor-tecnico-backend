@@ -5453,3 +5453,32 @@ eso no basta para gestionar (solo para consulta).
 versiona): diagnóstico, `gestor_asistencia_id` = Hellen en el contrato vigente más reciente de las 5 y verificación.
 Idempotente; no hace falta reiniciar el backend. Probado en local: su equipo pasa de 19 a 23 (Hilder no existe en la
 BD local). Un contrato nuevo (traspaso) no copia el gestor: habría que volver a correrlo. **Corrido en producción el 2026-12-09.**
+
+## §115. Equipo → Personal: información laboral del equipo y su Excel (2026-12-09)
+
+**Pedido:** que jefes y directores tengan en Equipo una pestaña "Personal" con la información laboral de su equipo,
+sin documentos ni información personal, y un botón "Personal" que descargue en Excel toda esa información laboral.
+
+- **Quién:** solo jefes de área y directores: `canDirigirEquipo` (gestiona un equipo) **y** cargo que no sea de
+  coordinador (`veraPersonalEquipo` en `domain/asistencia/vistaTodasCampanias.js`, con `esCoordinador` de §86/§98). Un
+  coordinador que figure como gestor de alguien recibe 403 en la API y no ve la pestaña: `/equipo/permisos` trae
+  `ver_personal` y `SelectorVistaEquipo` la oculta sin él. En `/asistencia/equipo/personal` se redirige a Equipo.
+  (Caso que lo destapó: la jefa del seed, Marta Lucía Rondón, tiene cargo Coordinador y veía la pestaña.)
+- **Alcance:** toda la gente vigente de su árbol (`equipoRepository.idsDelArbol`, tres líneas de mando y gestor), con
+  `directo` = la gestiona él (le asigna horario). Los retirados quedan en la pestaña Retiros.
+- **Datos:** `personalEquipoRepository.laboralesDe` solo lee columnas laborales —no consulta datos personales, salario,
+  seguridad social, cuentas ni documentos—. `utils/personalEquipo.js` usa la lista blanca de Workforce
+  (`CAMPOS_LABORALES`, recursoshumanos §65) sin las columnas de retiro: cédula, nombre, estado, cliente, campaña, área,
+  cargo, centro de costo y su código, ciudad, piso, modalidad, oleada, empresa, tipo de contrato, ingreso, fin de periodo de
+  prueba y de contrato, director, jefe de área, jefe inmediato, gestor de asistencia y analista. Tests en
+  `tests/asistencia/personalEquipo.test.js`.
+- **API:** `GET /api/asistencia/personal-equipo` y `GET /api/asistencia/personal-equipo/excel` (hojas "Personal" y
+  "Resumen", `personal_equipo_<AAAA-MM-DD>.xlsx`). `personalEquipoService` / `personalEquipoController`.
+- **Frontend:** pestaña "Personal" en `SelectorVistaEquipo` (`soloGestion`), pantalla `PersonalEquipo.jsx` en
+  `/operaciones/equipo/personal`: mosaicos (personas, gestión directa, campañas, centros), búsqueda, filtros de campaña,
+  centro de costo y "solo gestión directa", tabla y botón "Personal" (el Excel trae todo el equipo, sin los filtros de pantalla).
+  Cada fila tiene un ojo que abre la ficha laboral completa (los mismos campos del Excel en Contrato, Puesto y Jefaturas),
+  con los datos que ya trajo la lista: no hay otra petición.
+  La lista (y el Excel) va del registro más reciente al más antiguo (`users_company.created_at`), con la columna
+  "Registro" (día de Bogotá) al inicio, y se pagina de a 20 (20/50/100) con el `Pagination` de RRHH.
+- Probado en local: la coordinadora del seed recibe 403 y no ve la pestaña; Hellen (Jefe de Backoffice) ve 25 (23 directas). Sin migración; backend y frontend juntos.

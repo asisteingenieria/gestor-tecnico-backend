@@ -24,6 +24,7 @@ const cambioTurnoController = require('../controllers/asistencia/cambioTurnoCont
 const novedadEquipoController = require('../controllers/asistencia/novedadEquipoController');
 const pasivoEquipoController = require('../controllers/asistencia/pasivoEquipoController');
 const retiroEquipoController = require('../controllers/asistencia/retiroEquipoController');
+const personalEquipoController = require('../controllers/asistencia/personalEquipoController');
 const molineteAjusteController = require('../controllers/asistencia/molineteAjusteController');
 
 const {
@@ -117,6 +118,10 @@ router.get('/pasivo-vacacional-equipo', canVerEquipo, validar(pasivoEquipoQueryS
 router.get('/retiros-equipo', canDirigirEquipo, validar(retirosEquipoQuerySchema), asyncHandler(retiroEquipoController.listar));
 router.get('/retiros-equipo/pendientes', canDirigirEquipo, asyncHandler(retiroEquipoController.pendientes));
 router.put('/retiros-equipo/:empleadoId/retiro-rm', canDirigirEquipo, validar(retiroRmSchema), asyncHandler(retiroEquipoController.registrarRetiroRm));
+// Personal del equipo: solo información laboral de su árbol vigente, y su Excel (§115). Jefes y directores
+// (quien gestiona un equipo), como Retiros; el coordinador no la ve.
+router.get('/personal-equipo', canDirigirEquipo, asyncHandler(personalEquipoController.listar));
+router.get('/personal-equipo/excel', canDirigirEquipo, asyncHandler(personalEquipoController.excel));
 
 // El Director de Tecnología (§68) además consulta todas las campañas: `alcance=todas` o `campania_id`.
 router.get('/equipo', canVerEquipo, validar(equipoQuerySchema), asyncHandler(equipoController.equipo));

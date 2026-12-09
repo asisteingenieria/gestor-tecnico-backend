@@ -10,7 +10,7 @@ const { resumenConSemanas, totalesEquipo, aprobadasPorFecha } = require('../../d
 const { calcularEstadoConDatos, calcularEstadosDelDia, construirTotales } = require('./jornadaCalculo');
 const cierreService = require('./cierreService');
 const { noHaLlegado } = require('../../domain/asistencia/reglasJornada');
-const { veTodasLasCampanias, esCoordinador, alcanceDeConsulta } = require('../../domain/asistencia/vistaTodasCampanias');
+const { veTodasLasCampanias, esCoordinador, veraPersonalEquipo, alcanceDeConsulta } = require('../../domain/asistencia/vistaTodasCampanias');
 const asislockVista = require('./asislockVista');
 const molineteVista = require('./molineteVista');
 const novedadAsistenciaVista = require('./novedadAsistenciaVista');
@@ -121,15 +121,20 @@ async function puedeVerEquipo(usersCompanyId) {
 }
 
 async function permisosEquipo(usersCompanyId) {
-    if (!usersCompanyId) return { puede_ver: false, puede_gestionar: false, ver_todas_campanias: false, ver_campania: false };
-    const [tienePersonal, puedeGestionar, extra] = await Promise.all([
+    if (!usersCompanyId) return { puede_ver: false, puede_gestionar: false, ver_todas_campanias: false, ver_campania: false, ver_personal: false };
+    const [tienePersonal, puedeGestionar, extra, cargo] = await Promise.all([
         equipoRepo.tienePersonalACargo(usersCompanyId),
         equipoRepo.tieneEmpleadosACargo(usersCompanyId),
-        consultaExtraDe(usersCompanyId)
+        consultaExtraDe(usersCompanyId),
+        equipoRepo.cargoDe(usersCompanyId)
     ]);
     const verTodas = Boolean(extra?.todas);
     // ver_campania (§98, §101): el coordinador consulta además el personal de su centro de costo.
-    return { puede_ver: tienePersonal || verTodas, puede_gestionar: puedeGestionar, ver_todas_campanias: verTodas, ver_campania: Boolean(extra && !extra.todas) };
+    // ver_personal (§115): pestaña Personal, solo jefes de área y directores (no coordinadores).
+    return {
+        puede_ver: tienePersonal || verTodas, puede_gestionar: puedeGestionar, ver_todas_campanias: verTodas,
+        ver_campania: Boolean(extra && !extra.todas), ver_personal: veraPersonalEquipo({ gestiona: puedeGestionar, cargo })
+    };
 }
 
 async function cargoDe(usersCompanyId) {
