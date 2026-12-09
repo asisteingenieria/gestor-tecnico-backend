@@ -3951,7 +3951,8 @@ el botón "Descargar jefaturas".
   la lista que muestra la tabla con todos sus filtros (búsqueda, campaña, estado, cargo, analista, documentos, fecha
   de registro, de ingreso y de retiro), en el mismo orden y sin paginar. N es cuántos van a salir.
 - `src/utils/excelEmpleadosConsulta.js` (con tests en `tests/excelEmpleadosConsulta.test.js`) arma la hoja
-  "Empleados" con xlsx en el navegador (import dinámico): Número de cédula, Nombre completo, Estado, Campaña.
+  "Empleados" con xlsx en el navegador (import dinámico): Número de cédula, Nombre completo, Estado, Campaña,
+  Cargo (el cargo se agregó el mismo día).
   Estado: Activo = activo, periodo de prueba o suspendido; Retirado = retirado o inactivo; "Sin contrato" si no tiene.
   Archivo `empleados_<AAAA-MM-DD>.xlsx` con el día de Bogotá.
 - **"Descargar jefaturas" ya no aparece en ninguna vista** (antes solo quedaba en la de solo lectura, §56). El endpoint
