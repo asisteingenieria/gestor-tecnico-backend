@@ -15,7 +15,6 @@ const OPCIONES = [
     { id: 5, campo: 'cargo_rm', valor: 'WEB CALL BACK (IN)' },
     { id: 6, campo: 'estado_rm', valor: 'ACTIVO RM' },
     { id: 7, campo: 'estado_rm', valor: 'INACTIVO RM' },
-    { id: 9, campo: 'observacion', valor: 'CAMBIO DE CAMPAÑA' },
     { id: 13, campo: 'estado_requerimiento', valor: 'FINALIZADA' }
 ];
 
@@ -72,25 +71,80 @@ test('resuelve cédulas y listas, y marca los valores nuevos una sola vez', () =
     assert.deepEqual(ppt.errores, []);
     assert.equal(ppt.ids.cargo_rm.id, 3);
     assert.equal(ppt.ids.estado_rm.id, 7);
-    assert.equal(ppt.ids.observacion.id, 9);
+    assert.equal(ppt.ids.observacion, undefined, 'OBSERVACIÓN no es lista: es texto libre (§73.2)');
 
     assert.equal(cc.users_company_id, 11, 'encuentra la cédula escrita con puntos en el Gestor');
-    assert.equal(cc.ids.observacion.id, 9, 'CAMBIO CAMPAÑA = CAMBIO DE CAMPAÑA');
+    assert.equal(cc.observacion, 'CAMBIO CAMPAÑA', 'la observación queda tal cual la escribe la RM');
     assert.ok(cc.advertencias.some((a) => a.includes('No es un empleado vigente de Claro')));
 
     assert.equal(desconocido.users_company_id, null);
     assert.ok(desconocido.errores[0].includes('no está registrada'));
     assert.deepEqual(desconocido.ids.cargo_rm, { nuevo: 'VACACIONES' });
     assert.deepEqual(r.opciones_nuevas, [{ campo: 'cargo_rm', valor: 'VACACIONES' }]);
-    assert.equal(desconocido.ids.estado_agente, undefined, 'la columna ESTADO AGENTE del Excel se ignora');
+    assert.equal(desconocido.ids.estado_agente, undefined, 'ESTADO AGENTE no es lista: se guarda como texto (§73)');
 });
 
-test('sin número de requerimiento no se cargan sus datos y se avisa', () => {
+test('sin número de requerimiento sus datos se guardan igual (§73) y se avisa', () => {
     const { filas } = rm.leerFilas([ENCABEZADOS, ['CEDULA', 1402568, '', '', '', '', '', '', '', 46325, 'INGRESO', 'PENDIENTE']]);
     const r = rm.resolverFilas(filas, [{ id: 10, cedula: '1402568', es_claro_vigente: 1 }], OPCIONES);
-    assert.equal(r.filas[0].ids.observacion, undefined);
-    assert.deepEqual(r.opciones_nuevas, [], 'no crea opciones de un requerimiento que no se va a cargar');
+    assert.ok(rm.tieneRequerimiento(r.filas[0]));
+    assert.equal(r.filas[0].observacion, 'INGRESO', 'la observación se guarda aunque no haya número');
+    assert.ok(r.filas[0].ids.estado_requerimiento, 'el estado se resuelve aunque no haya número');
     assert.ok(r.filas[0].advertencias.some((a) => a.includes('Sin número de requerimiento')));
+});
+
+// Plantilla "PLANTILLA RM ASISTE" (2026-12-10): sin DOCUMENTO, con SEDE RM.
+const ENC_ASISTE = ['CEDULA', 'NOMBRE COMPLETO', 'SEDE RM', 'CAMPAÑA', 'NOVEDADES', 'ESTADO AGENTE', 'CARGO RM',
+    'ESTADO RM', 'REQUERIMIENTO', 'FECHA DE ENVIO', 'OBSERVACIÓN ', 'ESTADO REQUERIMIENTO'];
+
+test('plantilla RM ASISTE: guarda tal cual cédula, nombre, sede, campaña y estado agente (§73)', () => {
+    const { filas, faltantes } = rm.leerFilas([ENC_ASISTE,
+        [52859804, 'AGUILAR BERNAL MILENA ANDREA', 'ASISTE ING', 'WCB MOVIL', '', 'baja', 'WEB CALL BACK (IN)', 'ACTIVO RM',
+            'REQ000006220809', 45796, 'INGRESO', '']]);
+    assert.deepEqual(faltantes, []);
+    const f = filas[0];
+    assert.equal(f.cedula, '52859804');
+    assert.equal(f.nombre, 'AGUILAR BERNAL MILENA ANDREA');
+    assert.equal(f.sede, 'ASISTE ING');
+    assert.equal(f.campania, 'WCB MOVIL');
+    assert.equal(f.estado_agente, 'BAJA');
+});
+
+test('PPT de 7 dígitos: encuentra la ficha PPT con el prefijo 600, no una CC', () => {
+    const { filas } = rm.leerFilas([ENC_ASISTE, [1402568, 'GUEDEZ', 'ASISTE ING', 'T&T INBOUND', '', 'ACTIVO', '', '', '', '', '', '']]);
+    const ppt = rm.resolverFilas(filas, [{ id: 7, cedula: '6001402568', tipo_documento: 'PPT', es_claro_vigente: 1 }], OPCIONES);
+    assert.equal(ppt.filas[0].users_company_id, 7);
+    assert.equal(ppt.filas[0].cedula, '1402568', 'la cédula de la RM queda como venía');
+    const cc = rm.resolverFilas(filas, [{ id: 8, cedula: '6001402568', tipo_documento: 'CC', es_claro_vigente: 1 }], OPCIONES);
+    assert.equal(cc.filas[0].users_company_id, null);
+});
+
+test('fecha de envío que no es fecha se guarda como texto y la descarga la devuelve igual', () => {
+    const { filas } = rm.leerFilas([ENC_ASISTE, [1, 'X', '', '', '', '', '', '', 'PENDIENTE', 'PENDIENTE', '', '']]);
+    assert.equal(filas[0].fecha_envio, null);
+    assert.equal(filas[0].fecha_envio_texto, 'PENDIENTE');
+    const r = rm.resolverFilas(filas, [{ id: 1, cedula: '1', es_claro_vigente: 1 }], OPCIONES);
+    assert.ok(r.filas[0].advertencias.some((a) => a.includes('se guarda como texto')));
+    const [fila] = rm.filasExport([{ cedula: '1', req_numero: 'PENDIENTE', req_fecha_envio: null, req_fecha_envio_texto: 'PENDIENTE' }]);
+    assert.equal(fila['FECHA DE ENVIO'], 'PENDIENTE');
+});
+
+test('descarga: columnas de la plantilla en su orden; CEDULA, NOMBRE, CAMPAÑA y ESTADO AGENTE de RRHH (§73.4)', () => {
+    const [fila] = rm.filasExport([
+        { cedula: '6001402568', cedula_rm: '1402568', nombre: 'GUEDEZ VASQUEZ ADRIANNYS', nombre_rm: 'GUEDEZ VASQUEZ ADRIANNYS YASULIN',
+            sede_rm: 'ASISTE ING', campania: 'T&T', campania_rm: 'T&T INBOUND', estado_agente: 'ACTIVO', estado_agente_rm: 'BAJA' }
+    ]);
+    assert.deepEqual(Object.keys(fila), ['CEDULA', 'NOMBRE COMPLETO', 'SEDE RM', 'CAMPAÑA', 'NOVEDADES',
+        'ESTADO AGENTE', 'CARGO RM', 'ESTADO RM', 'REQUERIMIENTO', 'FECHA DE ENVIO', 'OBSERVACIÓN', 'ESTADO REQUERIMIENTO',
+        'DOCUMENTO', 'CENTRO DE COSTO', 'USUARIO SSFF', 'ESTADO EN GESTOR']);
+    assert.equal(fila.CEDULA, '6001402568');
+    assert.equal(fila['NOMBRE COMPLETO'], 'GUEDEZ VASQUEZ ADRIANNYS');
+    assert.equal(fila['CAMPAÑA'], 'T&T');
+    assert.equal(fila['ESTADO AGENTE'], 'ACTIVO');
+    assert.equal(fila['SEDE RM'], 'ASISTE ING', 'lo que no viene de RRHH sale como lo trajo la RM');
+    const [soloRm] = rm.filasExport([{ cedula_rm: '1402568', nombre_rm: 'X', campania_rm: 'T&T INBOUND', estado_agente_rm: 'BAJA' }]);
+    assert.equal(soloRm.CEDULA, '1402568', 'sin dato de RRHH, el de la RM');
+    assert.equal(soloRm['ESTADO AGENTE'], 'BAJA');
 });
 
 test('descarga: CC sale como CEDULA y la fecha como dd/mm/aaaa', () => {
@@ -137,4 +191,10 @@ test('el estado agente sale del estado del contrato en RRHH', () => {
     assert.equal(rm.estadoAgente('retirado'), 'RETIRADO');
     assert.equal(rm.estadoAgente('inactivo'), 'RETIRADO');
     assert.equal(rm.estadoAgente(null), null);
+});
+
+test('una observación de más de 500 caracteres no se carga (§73.2)', () => {
+    const { filas } = rm.leerFilas([ENCABEZADOS, ['CEDULA', 1402568, '', '', '', '', '', '', 'REQ1', 46325, 'X'.repeat(501), '']]);
+    const r = rm.resolverFilas(filas, [{ id: 10, cedula: '1402568', es_claro_vigente: 1 }], OPCIONES);
+    assert.ok(r.filas[0].errores.some((e) => e.includes('500 caracteres')));
 });

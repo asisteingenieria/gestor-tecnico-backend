@@ -9,12 +9,17 @@ const DIAS_INGRESOS = 30; // rango por defecto del historial de nuevos ingresos
 /**
  * Red Maestra (RM) de Claro — solo el admin del Gestor (claude/modulo recursoshumanos.md §52).
  * DOCUMENTO, CÉDULA, NOMBRE, CAMPAÑA y USUARIO SSFF se leen de la ficha de RRHH y aquí no se editan.
+ * Desde §73 se guarda además la plantilla tal cual (cédula, nombre, sede, campaña y estado agente de la RM);
+ * sede, campaña y estado agente de la RM se pueden corregir desde la ficha.
  */
 
 // "Estado agente" no se edita: sale del estado del contrato en RRHH (utils/redMaestra.estadoAgente).
 const CAMPOS_FICHA = ['cargo_rm', 'estado_rm'];
-const CAMPOS_REQ = ['observacion', 'estado_requerimiento'];
+const CAMPOS_REQ = ['estado_requerimiento'];
+const MAX_OBSERVACION = 500; // OBSERVACIÓN del requerimiento: texto libre (§73.2)
 const MAX_NOVEDADES = 2000;
+// Textos de la RM que se editan en la ficha, con su largo máximo (migración 117).
+const TEXTOS_RM = { sede_rm: 120, campania_rm: 120, estado_agente_rm: 40 };
 
 const idOpcional = (v) => {
     if (v === null || v === undefined || v === '') return null;
@@ -57,13 +62,15 @@ async function leerRequerimiento(body) {
     if (numero.length > 40) return { mensaje: 'El número de requerimiento admite máximo 40 caracteres' };
     const fecha = fechaValida(body.fecha_envio);
     if (Number.isNaN(fecha)) return { mensaje: 'La fecha de envío no es válida' };
+    const observacion = textoOpcional(body.observacion);
+    if (observacion && observacion.length > MAX_OBSERVACION) return { mensaje: `La observación admite máximo ${MAX_OBSERVACION} caracteres` };
     const { valores, mensaje } = await leerOpciones(body, CAMPOS_REQ);
     if (mensaje) return { mensaje };
     return {
         data: {
             numero,
             fecha_envio: fecha,
-            observacion_id: valores.observacion,
+            observacion,
             estado_requerimiento_id: valores.estado_requerimiento
         }
     };
@@ -72,6 +79,7 @@ async function leerRequerimiento(body) {
 const redMaestraController = {
     async listar(req, res) {
         try {
+            await RedMaestra.sincronizarIngresos(); // los agentes nuevos de Claro entran solos (§73.4)
             const registros = await RedMaestra.listar();
             res.json({ success: true, data: registros });
         } catch (e) {
@@ -99,9 +107,15 @@ const redMaestraController = {
             if (novedades && novedades.length > MAX_NOVEDADES) {
                 return error(res, 400, `Novedades admite máximo ${MAX_NOVEDADES} caracteres`);
             }
+            const textosRm = {};
+            for (const [campo, max] of Object.entries(TEXTOS_RM)) {
+                textosRm[campo] = textoOpcional(req.body[campo])?.toUpperCase() ?? null;
+                if (textosRm[campo] && textosRm[campo].length > max) return error(res, 400, `${campo} admite máximo ${max} caracteres`);
+            }
             const { valores, mensaje } = await leerOpciones(req.body, CAMPOS_FICHA);
             if (mensaje) return error(res, 400, mensaje);
             await RedMaestra.guardarFicha(id, {
+                ...textosRm,
                 novedades,
                 cargo_rm_id: valores.cargo_rm,
                 estado_rm_id: valores.estado_rm
@@ -267,8 +281,17 @@ const redMaestraController = {
 
     async exportar(req, res) {
         try {
+            const estado = String(req.query.estado_agente || '').toUpperCase();
+            if (estado && !['ACTIVO', 'RETIRADO'].includes(estado)) return error(res, 400, 'Estado agente no válido');
+            await RedMaestra.sincronizarIngresos();
             const [registros, requerimientos] = await Promise.all([RedMaestra.listar(), RedMaestra.getTodosRequerimientos()]);
-            const buffer = redMaestra.generarLibro(registros, requerimientos);
+            // La descarga es la Red Maestra de agentes: solo quien está en ella (§73.1) y con cargo de agente en
+            // RRHH (§73.3); coordinadores, backoffice y otros cargos no salen, tampoco en la hoja de requerimientos.
+            // Con estado_agente (ACTIVO / RETIRADO, el filtro de la pantalla) baja solo ese estado (§73.4).
+            const agentes = registros.filter((r) => r.en_rm && r.tipo_personal === 'agente'
+                && (!estado || r.estado_agente === estado));
+            const ids = new Set(agentes.map((r) => r.id));
+            const buffer = redMaestra.generarLibro(agentes, requerimientos.filter((q) => ids.has(q.users_company_id)));
             res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             res.setHeader('Content-Disposition', `attachment; filename="red_maestra_${fechaLaboral(new Date())}.xlsx"`);
             res.send(buffer);

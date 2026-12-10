@@ -1,9 +1,11 @@
 /**
  * Red Maestra (RM) de Claro — reglas puras del módulo (claude/modulo recursoshumanos.md §52).
  *
- * - Lectura de la plantilla en Excel ("PLANTILLA RM EJEMPLO"): columnas por NOMBRE, no por posición.
- *   De la plantilla solo se toman la CÉDULA (llave) y los campos que ingresa el admin; DOCUMENTO,
- *   NOMBRE COMPLETO y CAMPAÑA salen de la ficha de RRHH y se ignoran al cargar.
+ * - Lectura de la plantilla en Excel ("PLANTILLA RM ASISTE"): columnas por NOMBRE, no por posición.
+ *   La CÉDULA es la llave (un PPT de 7 dígitos se busca también con el prefijo 600 de RRHH). Desde §73
+ *   (migración 117) se guarda TODO lo que trae la plantilla tal cual: cédula, nombre, sede, campaña y
+ *   estado agente como los escribe la RM (aparte de los de RRHH), y la fecha de envío que no es fecha
+ *   como texto. DOCUMENTO se ignora (sale de la ficha).
  * - Homologación de los valores de las listas: "CAMBIO CAMPAÑA" = "CAMBIO DE CAMPAÑA".
  * - Armado del libro de descarga (mismas columnas de la plantilla + centro de costo y usuario SSFF).
  *
@@ -14,11 +16,11 @@ const { fechasReales } = require('./excelFechas');
 /**
  * Listas desplegables (red_maestra_opcion.campo) con su etiqueta y la tabla donde viven.
  * "Estado agente" no es lista: sale del estado del contrato en RRHH (ver estadoAgente).
+ * "Observación" tampoco: es texto libre del requerimiento (§73.2).
  */
 const CAMPOS_OPCION = {
     cargo_rm: { etiqueta: 'Cargo RM', nivel: 'ficha' },
     estado_rm: { etiqueta: 'Estado RM', nivel: 'ficha' },
-    observacion: { etiqueta: 'Observación', nivel: 'requerimiento' },
     estado_requerimiento: { etiqueta: 'Estado requerimiento', nivel: 'requerimiento' }
 };
 
@@ -27,7 +29,9 @@ const COLUMNAS = {
     documento: ['documento', 'tipo documento', 'tipo de documento'],
     cedula: ['cedula', 'numero documento', 'numero de documento', 'identificacion'],
     nombre: ['nombre completo', 'nombre'],
-    campania: ['campana'],
+    sede: ['sede rm', 'sede'],
+    campania: ['campana', 'campana rm'],
+    estado_agente: ['estado agente'],
     novedades: ['novedades', 'novedad'],
     cargo_rm: ['cargo rm'],
     estado_rm: ['estado rm'],
@@ -134,6 +138,9 @@ function leerFilas(filasCrudas) {
             cedula: normalizarCedula(celda(cruda, 'cedula')),
             documento: texto(celda(cruda, 'documento')),
             nombre: texto(celda(cruda, 'nombre')),
+            sede: texto(celda(cruda, 'sede')),
+            campania: texto(celda(cruda, 'campania')),
+            estado_agente: texto(celda(cruda, 'estado_agente'))?.toUpperCase() ?? null,
             novedades: texto(celda(cruda, 'novedades')),
             cargo_rm: texto(celda(cruda, 'cargo_rm')),
             estado_rm: texto(celda(cruda, 'estado_rm')),
@@ -155,10 +162,20 @@ function parsearArchivo(buffer, XLSX = require('xlsx')) {
     return { hoja: wb.SheetNames[0], ...leerFilas(filasCrudas) };
 }
 
+// PPT de 7 dígitos → la forma con la que lo guarda RRHH (misma regla de domain/asistencia/asislock.js).
+function cedulaPptConPrefijo(cedula) {
+    return /^\d{7}$/.test(cedula ?? '') ? `600${cedula}` : null;
+}
+
+/** La fila trae un requerimiento: su número o, sin número, su fecha, observación o estado. */
+function tieneRequerimiento(f) {
+    return Boolean(f.requerimiento || f.fecha_envio_texto || f.observacion || f.estado_requerimiento);
+}
+
 /**
  * Resuelve las filas leídas contra el Gestor, sin escribir nada.
  * @param filas      salida de leerFilas().filas
- * @param empleados  [{ id, cedula, nombre, es_claro_vigente }] de todos los empleados
+ * @param empleados  [{ id, cedula, nombre, tipo_documento, es_claro_vigente }] de todos los empleados
  * @param opciones   [{ id, campo, valor }] de red_maestra_opcion
  * @returns { filas: [{ ...fila, users_company_id, nombre_gestor, errores, advertencias, ids }], opciones_nuevas }
  *   `ids` trae el id de cada lista o, si el valor no existe, `{ nuevo: 'VALOR' }`.
@@ -190,7 +207,10 @@ function resolverFilas(filas, empleados, opciones) {
         if (!f.cedula) {
             errores.push('Sin cédula');
         } else {
-            const encontrados = porCedula.get(f.cedula) || [];
+            let encontrados = porCedula.get(f.cedula) || [];
+            // PPT: la RM trae los 7 dígitos y RRHH lo guarda con el prefijo 600 (asistencia.md §69).
+            const ppt = encontrados.length === 0 ? cedulaPptConPrefijo(f.cedula) : null;
+            if (ppt) encontrados = (porCedula.get(ppt) || []).filter((e) => e.tipo_documento === 'PPT');
             if (encontrados.length === 0) errores.push(`La cédula ${f.cedula} no está registrada en el personal`);
             else if (encontrados.length > 1) errores.push(`La cédula ${f.cedula} está en ${encontrados.length} fichas`);
             else empleado = encontrados[0];
@@ -198,16 +218,17 @@ function resolverFilas(filas, empleados, opciones) {
         if (empleado && !empleado.es_claro_vigente) {
             advertencias.push('No es un empleado vigente de Claro: aparecerá en la Red Maestra por tener datos de RM');
         }
-        const hayDatosRequerimiento = f.fecha_envio_texto || f.observacion || f.estado_requerimiento;
-        if (!f.requerimiento && hayDatosRequerimiento) {
-            advertencias.push('Sin número de requerimiento: la fecha, observación y estado del requerimiento no se cargan');
+        const conRequerimiento = tieneRequerimiento(f);
+        if (!f.requerimiento && conRequerimiento) {
+            advertencias.push('Sin número de requerimiento: se guarda el requerimiento sin número, con su fecha, observación y estado');
         }
-        if (f.requerimiento && f.fecha_envio_texto && !f.fecha_envio) {
-            advertencias.push(`Fecha de envío no válida ("${f.fecha_envio_texto}"): el requerimiento queda sin fecha`);
+        if (f.observacion && f.observacion.length > 500) errores.push('La observación pasa de 500 caracteres');
+        if (f.fecha_envio_texto && !f.fecha_envio) {
+            advertencias.push(`La fecha de envío no es una fecha ("${f.fecha_envio_texto}"): se guarda como texto`);
         }
         const ids = {};
         for (const campo of Object.keys(CAMPOS_OPCION)) {
-            if (CAMPOS_OPCION[campo].nivel === 'requerimiento' && !f.requerimiento) continue;
+            if (CAMPOS_OPCION[campo].nivel === 'requerimiento' && !conRequerimiento) continue;
             ids[campo] = resolverOpcion(campo, f[campo]);
         }
         const nuevosEnFila = Object.entries(ids)
@@ -258,10 +279,11 @@ function documentoRM(codigo) {
     return codigo === 'CC' ? 'CEDULA' : codigo;
 }
 
+// Las columnas de la plantilla RM en su orden (§73) y, al final, las del Gestor.
 const ENCABEZADOS_EXPORT = [
-    'DOCUMENTO', 'CEDULA', 'NOMBRE COMPLETO', 'CAMPAÑA', 'CENTRO DE COSTO', 'USUARIO SSFF',
-    'NOVEDADES', 'ESTADO AGENTE', 'CARGO RM', 'ESTADO RM', 'REQUERIMIENTO', 'FECHA DE ENVIO',
-    'OBSERVACIÓN', 'ESTADO REQUERIMIENTO', 'ESTADO EN GESTOR'
+    'CEDULA', 'NOMBRE COMPLETO', 'SEDE RM', 'CAMPAÑA', 'NOVEDADES', 'ESTADO AGENTE', 'CARGO RM', 'ESTADO RM',
+    'REQUERIMIENTO', 'FECHA DE ENVIO', 'OBSERVACIÓN', 'ESTADO REQUERIMIENTO',
+    'DOCUMENTO', 'CENTRO DE COSTO', 'USUARIO SSFF', 'ESTADO EN GESTOR'
 ];
 
 const ENCABEZADOS_REQUERIMIENTOS = [
@@ -269,7 +291,7 @@ const ENCABEZADOS_REQUERIMIENTOS = [
 ];
 
 const ANCHOS = {
-    'NOMBRE COMPLETO': 38, 'CAMPAÑA': 18, 'CENTRO DE COSTO': 24, 'NOVEDADES': 34, 'CARGO RM': 22,
+    'NOMBRE COMPLETO': 38, 'CAMPAÑA': 18, 'CAMPAÑA GESTOR': 18, 'CENTRO DE COSTO': 24, 'NOVEDADES': 34, 'CARGO RM': 22,
     'REQUERIMIENTO': 20, 'OBSERVACIÓN': 22, 'ESTADO REQUERIMIENTO': 22, 'USUARIO SSFF': 16
 };
 
@@ -280,33 +302,38 @@ const fechaCelda = (f) => {
     return a && m && d ? `${d}/${m}/${a}` : '';
 };
 
-/** Filas de la hoja "Red Maestra" (una por empleado, con su último requerimiento). */
+/**
+ * Filas de la hoja "Red Maestra" (una por empleado, con su último requerimiento). CEDULA, NOMBRE COMPLETO,
+ * CAMPAÑA y ESTADO AGENTE vienen de RRHH (§73.4); si la ficha de RRHH no los tiene, lo que trajo la RM.
+ * El resto, como lo registró la RM.
+ */
 function filasExport(registros) {
     return registros.map((r) => ({
-        'DOCUMENTO': documentoRM(r.tipo_documento),
-        'CEDULA': r.cedula || '',
-        'NOMBRE COMPLETO': r.nombre || '',
-        'CAMPAÑA': r.campania || '',
-        'CENTRO DE COSTO': r.centro_costo || '',
-        'USUARIO SSFF': r.usuario_ssff || '',
+        'CEDULA': r.cedula || r.cedula_rm || '',
+        'NOMBRE COMPLETO': r.nombre || r.nombre_rm || '',
+        'SEDE RM': r.sede_rm || '',
+        'CAMPAÑA': r.campania || r.campania_rm || '',
         'NOVEDADES': r.novedades || '',
-        'ESTADO AGENTE': r.estado_agente || '',
+        'ESTADO AGENTE': r.estado_agente || r.estado_agente_rm || '',
         'CARGO RM': r.cargo_rm || '',
         'ESTADO RM': r.estado_rm || '',
         'REQUERIMIENTO': r.req_numero || '',
-        'FECHA DE ENVIO': fechaCelda(r.req_fecha_envio),
+        'FECHA DE ENVIO': fechaCelda(r.req_fecha_envio) || r.req_fecha_envio_texto || '',
         'OBSERVACIÓN': r.req_observacion || '',
         'ESTADO REQUERIMIENTO': r.req_estado || '',
+        'DOCUMENTO': documentoRM(r.tipo_documento),
+        'CENTRO DE COSTO': r.centro_costo || '',
+        'USUARIO SSFF': r.usuario_ssff || '',
         'ESTADO EN GESTOR': r.estado_contrato || ''
     }));
 }
 
 function filasRequerimientos(requerimientos) {
     return requerimientos.map((q) => ({
-        'CEDULA': q.cedula || '',
-        'NOMBRE COMPLETO': q.nombre || '',
+        'CEDULA': q.cedula || q.cedula_rm || '',
+        'NOMBRE COMPLETO': q.nombre || q.nombre_rm || '',
         'REQUERIMIENTO': q.numero || '',
-        'FECHA DE ENVIO': fechaCelda(q.fecha_envio),
+        'FECHA DE ENVIO': fechaCelda(q.fecha_envio) || q.fecha_envio_texto || '',
         'OBSERVACIÓN': q.observacion || '',
         'ESTADO REQUERIMIENTO': q.estado_requerimiento || ''
     }));
@@ -328,6 +355,8 @@ function generarLibro(registros, requerimientos, XLSX = require('xlsx')) {
 
 module.exports = {
     CAMPOS_OPCION,
+    tieneRequerimiento,
+    cedulaPptConPrefijo,
     TIPOS_PERSONAL,
     tipoPersonal,
     estadoAgente,

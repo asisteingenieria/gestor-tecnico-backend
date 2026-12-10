@@ -1,5 +1,5 @@
 const db = require('../config/db');
-const { CAMPOS_OPCION, tipoPersonal, estadoAgente } = require('../utils/redMaestra');
+const { CAMPOS_OPCION, tipoPersonal, estadoAgente, tieneRequerimiento } = require('../utils/redMaestra');
 
 /**
  * Red Maestra (RM) de Claro (claude/modulo recursoshumanos.md §52, migración 101).
@@ -34,6 +34,27 @@ const ULTIMO_REQ = `(SELECT r2.id FROM red_maestra_requerimiento r2 WHERE r2.use
                       ORDER BY r2.fecha_envio IS NULL, r2.fecha_envio DESC, r2.id DESC LIMIT 1)`;
 
 class RedMaestra {
+    /**
+     * Ingreso automático a la RM (§73.4): todo AGENTE vigente de Claro en RRHH (cargo de agente/asesor por
+     * tipoPersonal) que aún no tiene ficha RM recibe una vacía. Cédula, nombre, campaña y estado agente se leen
+     * de RRHH; el resto (sede, cargo RM, estado RM, requerimiento…) queda para que lo registre la encargada.
+     * Como la ficha queda guardada, el agente sigue en la RM cuando se retira (filtro "Retirados").
+     * Idempotente (UNIQUE por empleado + INSERT IGNORE). Devuelve cuántas fichas creó.
+     */
+    static async sincronizarIngresos() {
+        const [rows] = await db.query(
+            `SELECT uc.id, car.nombre AS cargo
+             ${FROM_EMPLEADO}
+             LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
+             WHERE ${ES_CLARO_VIGENTE} AND rm.id IS NULL`,
+            PARAMS_CLARO_VIGENTE
+        );
+        const ids = rows.filter((r) => tipoPersonal(r.cargo) === 'agente').map((r) => [r.id]);
+        if (!ids.length) return 0;
+        const [res] = await db.query('INSERT IGNORE INTO red_maestra (users_company_id) VALUES ?', [ids]);
+        return res.affectedRows;
+    }
+
     /** Una fila por empleado con su ficha RM y su último requerimiento. */
     static async listar() {
         const [rows] = await db.query(
@@ -50,6 +71,7 @@ class RedMaestra {
                 esc.nombre AS estado_contrato,
                 ${ES_CLARO_VIGENTE} AS es_claro_vigente,
                 rm.id AS rm_id,
+                rm.cedula_rm, rm.nombre_rm, rm.sede_rm, rm.campania_rm, rm.estado_agente_rm,
                 rm.novedades,
                 rm.cargo_rm_id, ocr.valor AS cargo_rm,
                 rm.estado_rm_id, oer.valor AS estado_rm,
@@ -57,7 +79,8 @@ class RedMaestra {
                 req.id AS req_id,
                 req.numero AS req_numero,
                 DATE_FORMAT(req.fecha_envio, '%Y-%m-%d') AS req_fecha_envio,
-                oob.valor AS req_observacion,
+                req.fecha_envio_texto AS req_fecha_envio_texto,
+                req.observacion AS req_observacion,
                 oes.valor AS req_estado,
                 (SELECT COUNT(*) FROM red_maestra_requerimiento r3 WHERE r3.users_company_id = uc.id) AS total_requerimientos,
                 DATE_FORMAT(rt.fecha_retiro, '%Y-%m-%d') AS fecha_retiro,
@@ -68,7 +91,6 @@ class RedMaestra {
              LEFT JOIN red_maestra_opcion ocr ON ocr.id = rm.cargo_rm_id
              LEFT JOIN red_maestra_opcion oer ON oer.id = rm.estado_rm_id
              LEFT JOIN red_maestra_requerimiento req ON req.id = ${ULTIMO_REQ}
-             LEFT JOIN red_maestra_opcion oob ON oob.id = req.observacion_id
              LEFT JOIN red_maestra_opcion oes ON oes.id = req.estado_requerimiento_id
              WHERE ${ES_CLARO_VIGENTE}
                 OR rm.id IS NOT NULL
@@ -79,6 +101,9 @@ class RedMaestra {
         return rows.map((r) => ({
             ...r,
             es_claro_vigente: Boolean(r.es_claro_vigente),
+            // Está en la Red Maestra (vino en la plantilla de Claro o se le abrió ficha/requerimiento). Los
+            // vigentes de Claro en RRHH que no están en la RM solo cuentan para los totales por tipo (§73.1).
+            en_rm: Boolean(r.rm_id || r.req_id),
             tipo_personal: tipoPersonal(r.cargo),
             estado_agente: estadoAgente(r.estado_contrato)
         }));
@@ -92,6 +117,7 @@ class RedMaestra {
                 ${NOMBRE_RM} AS nombre, uc.usuario_ssff,
                 cam.nombre AS campania, cc.nombre AS centro_costo, car.nombre AS cargo, cl.nombre AS cliente,
                 esc.nombre AS estado_contrato, ${ES_CLARO_VIGENTE} AS es_claro_vigente,
+                rm.cedula_rm, rm.nombre_rm, rm.sede_rm, rm.campania_rm, rm.estado_agente_rm,
                 rm.novedades, rm.cargo_rm_id, rm.estado_rm_id, rm.updated_at AS rm_actualizado,
                 u.full_name AS rm_actualizado_por,
                 DATE_FORMAT(c.fecha_ingreso, '%Y-%m-%d') AS fecha_ingreso,
@@ -119,12 +145,11 @@ class RedMaestra {
 
     static async getRequerimientos(usersCompanyId) {
         const [rows] = await db.query(
-            `SELECT q.id, q.numero, DATE_FORMAT(q.fecha_envio, '%Y-%m-%d') AS fecha_envio,
-                    q.observacion_id, oob.valor AS observacion,
+            `SELECT q.id, q.numero, DATE_FORMAT(q.fecha_envio, '%Y-%m-%d') AS fecha_envio, q.fecha_envio_texto,
+                    q.observacion,
                     q.estado_requerimiento_id, oes.valor AS estado_requerimiento,
                     q.created_at, q.updated_at, u.full_name AS creado_por
              FROM red_maestra_requerimiento q
-             LEFT JOIN red_maestra_opcion oob ON oob.id = q.observacion_id
              LEFT JOIN red_maestra_opcion oes ON oes.id = q.estado_requerimiento_id
              LEFT JOIN users u ON u.id = q.creado_por
              WHERE q.users_company_id = ?
@@ -137,22 +162,22 @@ class RedMaestra {
     /** Todos los requerimientos, para la hoja "Requerimientos" de la descarga. */
     static async getTodosRequerimientos() {
         const [rows] = await db.query(
-            `SELECT uc.numero_identificacion AS cedula, ${NOMBRE_RM} AS nombre,
-                    q.numero, DATE_FORMAT(q.fecha_envio, '%Y-%m-%d') AS fecha_envio,
-                    oob.valor AS observacion, oes.valor AS estado_requerimiento
+            `SELECT q.users_company_id, uc.numero_identificacion AS cedula, ${NOMBRE_RM} AS nombre, rm.cedula_rm, rm.nombre_rm,
+                    q.numero, DATE_FORMAT(q.fecha_envio, '%Y-%m-%d') AS fecha_envio, q.fecha_envio_texto,
+                    q.observacion, oes.valor AS estado_requerimiento
              FROM red_maestra_requerimiento q
              JOIN users_company uc ON uc.id = q.users_company_id
-             LEFT JOIN red_maestra_opcion oob ON oob.id = q.observacion_id
+             LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
              LEFT JOIN red_maestra_opcion oes ON oes.id = q.estado_requerimiento_id
              ORDER BY uc.primer_apellido, uc.primer_nombre, q.fecha_envio DESC, q.id DESC`
         );
         return rows;
     }
 
-    /** Cédula, nombre y si es vigente de Claro de TODOS los empleados (para resolver el cargue). */
+    /** Cédula, tipo de documento, nombre y si es vigente de Claro de TODOS los empleados (para resolver el cargue). */
     static async getEmpleadosParaCargue() {
         const [rows] = await db.query(
-            `SELECT uc.id, uc.numero_identificacion AS cedula, ${NOMBRE_RM} AS nombre,
+            `SELECT uc.id, uc.numero_identificacion AS cedula, ti.codigo AS tipo_documento, ${NOMBRE_RM} AS nombre,
                     ${ES_CLARO_VIGENTE} AS es_claro_vigente
              ${FROM_EMPLEADO}`,
             PARAMS_CLARO_VIGENTE
@@ -321,14 +346,19 @@ class RedMaestra {
 
     // ── Ficha y requerimientos ───────────────────────────────────────────────────────────────
 
-    /** Guarda la ficha RM tal cual (un campo vacío se borra). */
+    /**
+     * Guarda la ficha RM tal cual (un campo vacío se borra). Sede, campaña y estado agente de la RM se editan
+     * aquí; la cédula y el nombre de la RM solo los pone el cargue (§73).
+     */
     static async guardarFicha(usersCompanyId, data, userId) {
         await db.query(
-            `INSERT INTO red_maestra (users_company_id, novedades, cargo_rm_id, estado_rm_id, actualizado_por)
-             VALUES (?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE novedades = VALUES(novedades),
+            `INSERT INTO red_maestra (users_company_id, sede_rm, campania_rm, estado_agente_rm, novedades, cargo_rm_id, estado_rm_id, actualizado_por)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE sede_rm = VALUES(sede_rm), campania_rm = VALUES(campania_rm),
+                estado_agente_rm = VALUES(estado_agente_rm), novedades = VALUES(novedades),
                 cargo_rm_id = VALUES(cargo_rm_id), estado_rm_id = VALUES(estado_rm_id), actualizado_por = VALUES(actualizado_por)`,
-            [usersCompanyId, data.novedades, data.cargo_rm_id, data.estado_rm_id, userId]
+            [usersCompanyId, data.sede_rm, data.campania_rm, data.estado_agente_rm, data.novedades,
+                data.cargo_rm_id, data.estado_rm_id, userId]
         );
     }
 
@@ -349,19 +379,21 @@ class RedMaestra {
     static async crearRequerimiento(usersCompanyId, data, userId) {
         const [res] = await db.query(
             `INSERT INTO red_maestra_requerimiento
-                (users_company_id, numero, fecha_envio, observacion_id, estado_requerimiento_id, creado_por)
+                (users_company_id, numero, fecha_envio, observacion, estado_requerimiento_id, creado_por)
              VALUES (?, ?, ?, ?, ?, ?)`,
-            [usersCompanyId, data.numero, data.fecha_envio, data.observacion_id, data.estado_requerimiento_id, userId]
+            [usersCompanyId, data.numero, data.fecha_envio, data.observacion, data.estado_requerimiento_id, userId]
         );
         return res.insertId;
     }
 
     static async actualizarRequerimiento(id, data) {
         await db.query(
+            // Una fecha real reemplaza el texto que traía la plantilla en FECHA DE ENVIO (§73).
             `UPDATE red_maestra_requerimiento
-             SET numero = ?, fecha_envio = ?, observacion_id = ?, estado_requerimiento_id = ?
+             SET numero = ?, fecha_envio = ?, fecha_envio_texto = IF(? IS NULL, fecha_envio_texto, NULL),
+                 observacion = ?, estado_requerimiento_id = ?
              WHERE id = ?`,
-            [data.numero, data.fecha_envio, data.observacion_id, data.estado_requerimiento_id, id]
+            [data.numero, data.fecha_envio, data.fecha_envio, data.observacion, data.estado_requerimiento_id, id]
         );
     }
 
@@ -397,12 +429,20 @@ class RedMaestra {
             let fichas = 0;
             let requerimientos = 0;
             for (const f of filas) {
-                const ficha = [f.novedades, idDe('cargo_rm', f.ids.cargo_rm), idDe('estado_rm', f.ids.estado_rm)];
+                // Lo de la plantilla tal cual (§73): cédula, nombre, sede, campaña y estado agente de la RM.
+                const ficha = [f.cedula, f.nombre, f.sede, f.campania, f.estado_agente,
+                    f.novedades, idDe('cargo_rm', f.ids.cargo_rm), idDe('estado_rm', f.ids.estado_rm)];
                 if (ficha.some((v) => v !== null)) {
                     await conn.query(
-                        `INSERT INTO red_maestra (users_company_id, novedades, cargo_rm_id, estado_rm_id, actualizado_por)
-                         VALUES (?, ?, ?, ?, ?)
+                        `INSERT INTO red_maestra (users_company_id, cedula_rm, nombre_rm, sede_rm, campania_rm, estado_agente_rm,
+                                                  novedades, cargo_rm_id, estado_rm_id, actualizado_por)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                          ON DUPLICATE KEY UPDATE
+                            cedula_rm = COALESCE(VALUES(cedula_rm), cedula_rm),
+                            nombre_rm = COALESCE(VALUES(nombre_rm), nombre_rm),
+                            sede_rm = COALESCE(VALUES(sede_rm), sede_rm),
+                            campania_rm = COALESCE(VALUES(campania_rm), campania_rm),
+                            estado_agente_rm = COALESCE(VALUES(estado_agente_rm), estado_agente_rm),
                             novedades = COALESCE(VALUES(novedades), novedades),
                             cargo_rm_id = COALESCE(VALUES(cargo_rm_id), cargo_rm_id),
                             estado_rm_id = COALESCE(VALUES(estado_rm_id), estado_rm_id),
@@ -411,18 +451,40 @@ class RedMaestra {
                     );
                     fichas++;
                 }
-                if (f.requerimiento) {
-                    await conn.query(
-                        `INSERT INTO red_maestra_requerimiento
-                            (users_company_id, numero, fecha_envio, observacion_id, estado_requerimiento_id, creado_por)
-                         VALUES (?, ?, ?, ?, ?, ?)
-                         ON DUPLICATE KEY UPDATE
-                            fecha_envio = COALESCE(VALUES(fecha_envio), fecha_envio),
-                            observacion_id = COALESCE(VALUES(observacion_id), observacion_id),
-                            estado_requerimiento_id = COALESCE(VALUES(estado_requerimiento_id), estado_requerimiento_id)`,
-                        [f.users_company_id, f.requerimiento, f.fecha_envio,
-                            idDe('observacion', f.ids.observacion), idDe('estado_requerimiento', f.ids.estado_requerimiento), userId]
+                if (tieneRequerimiento(f)) {
+                    // FECHA DE ENVIO que no es fecha ("PENDIENTE") se guarda como texto.
+                    const fechaTexto = f.fecha_envio ? null : f.fecha_envio_texto;
+                    const valores = [f.fecha_envio, fechaTexto,
+                        f.observacion, idDe('estado_requerimiento', f.ids.estado_requerimiento)];
+                    // Sin número no aplica la UNIQUE (empleado, número): se reusa el requerimiento sin número del
+                    // empleado para que recargar el archivo no lo duplique.
+                    const [[sinNumero]] = f.requerimiento ? [[null]] : await conn.query(
+                        'SELECT id FROM red_maestra_requerimiento WHERE users_company_id = ? AND numero IS NULL ORDER BY id LIMIT 1',
+                        [f.users_company_id]
                     );
+                    if (sinNumero) {
+                        await conn.query(
+                            `UPDATE red_maestra_requerimiento
+                             SET fecha_envio = COALESCE(?, fecha_envio),
+                                 fecha_envio_texto = IF(? IS NOT NULL, NULL, COALESCE(?, fecha_envio_texto)),
+                                 observacion = COALESCE(?, observacion),
+                                 estado_requerimiento_id = COALESCE(?, estado_requerimiento_id)
+                             WHERE id = ?`,
+                            [valores[0], valores[0], valores[1], valores[2], valores[3], sinNumero.id]
+                        );
+                    } else {
+                        await conn.query(
+                            `INSERT INTO red_maestra_requerimiento
+                                (users_company_id, numero, fecha_envio, fecha_envio_texto, observacion, estado_requerimiento_id, creado_por)
+                             VALUES (?, ?, ?, ?, ?, ?, ?)
+                             ON DUPLICATE KEY UPDATE
+                                fecha_envio = COALESCE(VALUES(fecha_envio), fecha_envio),
+                                fecha_envio_texto = IF(VALUES(fecha_envio) IS NOT NULL, NULL, COALESCE(VALUES(fecha_envio_texto), fecha_envio_texto)),
+                                observacion = COALESCE(VALUES(observacion), observacion),
+                                estado_requerimiento_id = COALESCE(VALUES(estado_requerimiento_id), estado_requerimiento_id)`,
+                            [f.users_company_id, f.requerimiento, ...valores, userId]
+                        );
+                    }
                     requerimientos++;
                 }
             }

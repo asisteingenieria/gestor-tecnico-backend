@@ -3966,3 +3966,104 @@ el botón "Descargar jefaturas".
   la ficha si no; día de Bogotá), con el conteo en vivo de cuántos saldrán; se combina con los demás filtros y sin
   fechas descarga todo lo que muestra la tabla. Con alguna fecha elegida descarga directo. `filtrarPorRango` en
   `excelEmpleadosConsulta.js`, con test.
+
+## 73. Red Maestra: la plantilla de Claro tal cual (migración 117, 2026-12-10)
+
+**Pedido:** subir `PLANTILLA RM ASISTE OK 10-11-2026.xlsx` (la Red Maestra al día, 290 filas) y que el sistema la
+muestre **exactamente como el Excel**, sin cambiar la información; lo demás, en un modal con un ojo.
+
+Antes (§52-§53) el cargue solo guardaba cédula (llave), novedades, cargo RM, estado RM y requerimientos; nombre,
+campaña y estado agente salían de RRHH y se perdía lo del archivo. Además: la plantilla nueva no trae DOCUMENTO y
+trae SEDE RM; 3 PPT vienen con 7 dígitos (RRHH los guarda con 600); 6 filas traen texto en FECHA DE ENVIO
+("PENDIENTE", "ESCALADO A ESPECIALISTA"…) y 4 traen estado u observación sin número de requerimiento.
+
+**Migración 117** (`117_red_maestra_datos_plantilla.sql`, idempotente, requiere 101 y 102, **va ANTES del código**):
+`red_maestra.cedula_rm`, `nombre_rm`, `sede_rm`, `campania_rm`, `estado_agente_rm`;
+`red_maestra_requerimiento.fecha_envio_texto` y `numero` pasa a NULL.
+
+**Backend** (`utils/redMaestra.js`, `models/RedMaestra.js`, `controllers/redMaestraController.js`):
+- El cargue lee SEDE RM y ESTADO AGENTE y guarda cédula, nombre, sede, campaña y estado agente como vienen (celda
+  vacía no borra, como antes). La decisión de §53 de ignorar ESTADO AGENTE del archivo queda reemplazada: el de RRHH
+  se sigue viendo aparte ("Estado agente (RRHH)").
+- PPT de 7 dígitos → la ficha PPT con el prefijo 600 (regla de `asistencia.md` §69); la cédula de la RM queda sin 600.
+- FECHA DE ENVIO que no es fecha se guarda en `fecha_envio_texto`; una fecha real (del cargue o del panel) la reemplaza.
+- Requerimiento sin número: se guarda con `numero` NULL y se reusa al recargar (no se duplica).
+- Ficha (`PUT /api/red-maestra/:id`): acepta `sede_rm`, `campania_rm`, `estado_agente_rm`; cédula y nombre RM solo
+  los cambia el cargue.
+- Descarga: hoja "Red Maestra" con las 12 columnas de la plantilla en su orden (valores de la RM; quien nunca se cargó,
+  los de RRHH) y al final DOCUMENTO, CAMPAÑA GESTOR, CENTRO DE COSTO, USUARIO SSFF, ESTADO AGENTE RRHH, ESTADO EN GESTOR.
+- Tests: 5 nuevos en `tests/rrhh/redMaestra.test.js` (594 en total).
+
+**Frontend** (`RedMaestra.jsx`, `RedMaestraDrawer.jsx`, `CargueRedMaestraModal.jsx`): la tabla, **sin scroll
+horizontal** (pedido del usuario), muestra las columnas principales de la plantilla con sus nombres: CEDULA, NOMBRE
+COMPLETO, CAMPAÑA, ESTADO AGENTE, ESTADO RM, REQUERIMIENTO (con la fecha dd/mm/aaaa o el texto que traía debajo) y
+ESTADO REQUERIMIENTO. Sede, novedades, cargo RM, observación y lo de RRHH se ven con el ojo de cada fila, que abre
+el panel: datos de RRHH (campaña, centro de costo, usuario SSFF, cargo, cliente, estado) y la ficha RM con
+cédula y nombre en la RM, sede/campaña/estado agente RM editables, historial de requerimientos ("Sin número" cuando
+no tiene). Búsqueda y filtro de campaña usan la campaña de la RM.
+
+**Probado en local:** vista previa 290 filas → 258 a cargar (los 3 PPT encontrados), 32 cédulas no están en la BD
+local (el usuario confirma que en producción están todas). Confirmado dos veces: 258 fichas, 244 requerimientos
+(4 sin número, 4 con fecha en texto), 25 valores nuevos en las listas la primera vez y 0 la segunda; sin duplicados.
+
+**Producción:** 117 → pull backend + `pm2 restart gestor-backend` → pull frontend + `npm install && npm run build` →
+admin entra a Red Maestra → Cargar Excel → revisar la vista previa (debe dar 290 a cargar si están todas) → Confirmar.
+
+### 73.1 Solo quien está en la Red Maestra (2026-12-10)
+
+El usuario vio en la tabla personas que no vienen en el Excel (p. ej. de OPERACIÓN o T&T con "Sin estado"): `listar`
+traía además a todo el personal vigente de Claro en RRHH aunque no estuviera en la RM (87 en local). Ahora cada
+registro lleva `en_rm` (tiene ficha `red_maestra` o algún requerimiento) y la pestaña Red Maestra —tabla, conteo,
+indicadores, filtro de campaña— y la **descarga en Excel** usan solo esos (258 en local = las filas cargadas de la
+plantilla). El resto del personal de Claro de RRHH sigue contando solo en los totales por tipo de arriba ("Personal
+vigente de Claro") y en Nuevos ingresos. Quien viene en el Excel queda aunque su cargo en RRHH no sea de agente (en
+local 5: 2 coordinadores, 2 backoffice, 1 otro). Sin migración.
+
+La tabla suma la columna **OBSERVACIÓN** (la del último requerimiento, `req_observacion`) entre REQUERIMIENTO y
+ESTADO REQUERIMIENTO, como en la plantilla; texto pequeño que parte en líneas (máx. 200 px) para no abrir scroll
+horizontal. Solo frontend.
+
+### 73.2 OBSERVACIÓN del requerimiento es texto libre (2026-12-10)
+
+Pedido del usuario: la observación se escribe, no se elige de una lista. La 117 suma
+`red_maestra_requerimiento.observacion VARCHAR(500)` y copia ahí el valor de la lista que tenía cada requerimiento
+(`observacion_id`, que queda sin uso; las opciones de campo `observacion` quedan en la tabla pero ya no se ofrecen).
+`observacion` sale de `CAMPOS_OPCION`, así que no aparece en "Listas" ni crea valores nuevos en el cargue: el
+cargue la guarda tal cual la escribe la RM ("CAMBIO CAMPAÑA" ya no se homologa a "CAMBIO DE CAMPAÑA"); más de 500
+caracteres es error de la fila. La API del requerimiento recibe `observacion` (texto) en vez de `observacion_id`,
+y el panel del ojo tiene un cuadro de texto. En local: 244 requerimientos, 241 con la observación copiada; la 117
+corrida dos veces sin error. **La 117 va igual en producción antes del código** (sigue idempotente).
+
+### 73.3 Descarga de la RM solo agentes y nombre apellidos primero en "Empleados RRHH" (2026-12-10)
+
+- **Descargar Excel de la Red Maestra** (`exportar`): solo quien está en la RM **y** tiene cargo de agente en RRHH
+  (`tipo_personal === 'agente'`, por `tipoPersonal(cargo)`); la hoja Requerimientos, solo los de esos agentes
+  (`getTodosRequerimientos` trae `users_company_id`). En local 253 de 258 (salen 2 coordinadores, 2 backoffice,
+  1 otro). La tabla de la pantalla sigue mostrando a todos los de la RM.
+- **"Descargar Excel" de la vista de solo lectura del admin** (`/empleados-consulta`, `utils/excelEmpleadosConsulta.js`
+  del frontend, §72): NOMBRE COMPLETO va primer apellido, segundo apellido, primer nombre, segundo nombre, igual
+  que la RM (`nombreApellidosPrimero`, con respaldo en `nombre_completo`). Solo frontend.
+Sin migración.
+
+### 73.4 Datos de RRHH, ingreso automático de agentes, filtro de estado agente y alerta de retiros (2026-12-10)
+
+Regla del usuario: **CEDULA, NOMBRE COMPLETO (apellidos primero), CAMPAÑA y ESTADO AGENTE vienen de RRHH**; el
+resto de columnas es de la RM y lo registra la encargada.
+
+- **Tabla y descarga**: esas cuatro columnas muestran lo de RRHH (lo de la RM —`cedula_rm`, `nombre_rm`,
+  `campania_rm`, `estado_agente_rm`— solo si RRHH no lo tiene; se sigue guardando del cargue y se ve en el ojo).
+  La descarga quita "CAMPAÑA GESTOR" y "ESTADO AGENTE RRHH" (ya son las principales); la hoja Requerimientos usa
+  también cédula y nombre de RRHH.
+- **Ingreso automático** (`RedMaestra.sincronizarIngresos`, lo llaman `listar` y `exportar`): todo agente vigente de
+  Claro en RRHH (cargo agente/asesor por `tipoPersonal`) sin ficha RM recibe una vacía (`INSERT IGNORE`, UNIQUE por
+  empleado). Así entra solo con los datos de RRHH y queda en la RM cuando se retira. Cubre altas y traspasos a Claro.
+  En local creó 29 (la RM pasó de 258 a 287).
+- **Filtro "Estado agente"** (reemplaza "Vigentes en Claro / Retirados u otro cliente"): Activos (por defecto),
+  Retirados, Activos y retirados. Filtra la tabla y los indicadores, y "Descargar Excel (Activos|Retirados)" manda
+  `GET /api/red-maestra/export?estado_agente=ACTIVO|RETIRADO` (otro valor → 400); el archivo baja solo ese estado
+  (siempre solo agentes, §73.3).
+- **Alerta de retiros**: el contador de la pestaña Retiros y un aviso rojo en la pestaña Red Maestra ("Hay N agentes
+  de Claro retirados sin la fecha de retiro registrada en la Red Maestra" → Ver retiros) cuentan solo los retiros de
+  **agentes** de Claro pendientes (`/retiros`, `pendiente && tipo_personal === 'agente'`). En local 79 (de 85).
+
+Sin migración (usa la 117).
