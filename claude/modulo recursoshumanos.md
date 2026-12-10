@@ -4076,3 +4076,13 @@ identificación secundaria (migración 046). `resolverFilas` busca primero la pr
 último recurso, `users_company.numero_identificacion_secundaria` (`getEmpleadosParaCargue` la trae como
 `cedula_secundaria`), con el aviso "Encontrada por la identificación secundaria: en RRHH es PA …". La principal
 siempre manda. Sin migración.
+
+### 73.6 Orden de la RM: lo más reciente primero (2026-12-10)
+
+La tabla de la pestaña Red Maestra y la descarga se ordenan de lo más reciente a lo más antiguo:
+- **Activos (nuevos)**: por cuándo RRHH registró la ficha (`users_company.created_at` → `registrado_en`).
+- **Retirados**: por la última modificación del retiro (`retiro.updated_at` → `retiro_modificado_en`) o, si no, su
+  registro (`retiro.created_at` → `retiro_registrado_en`).
+Debajo del nombre se ve "Registrado dd/mm/aaaa" o "Retiro registrado dd/mm/aaaa · modificado dd/mm/aaaa" (día de
+Bogotá). Regla en `utils/redMaestra.instanteOrden`/`ordenarRecientes` (backend, con test) y copiada en
+`RedMaestra.jsx`. Sin migración.

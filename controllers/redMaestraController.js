@@ -291,7 +291,8 @@ const redMaestraController = {
             const agentes = registros.filter((r) => r.en_rm && r.tipo_personal === 'agente'
                 && (!estado || r.estado_agente === estado));
             const ids = new Set(agentes.map((r) => r.id));
-            const buffer = redMaestra.generarLibro(agentes, requerimientos.filter((q) => ids.has(q.users_company_id)));
+            // Mismo orden que la pantalla: nuevos por registro en RRHH, retirados por registro/modificación del retiro (§73.6).
+            const buffer = redMaestra.generarLibro(redMaestra.ordenarRecientes(agentes), requerimientos.filter((q) => ids.has(q.users_company_id)));
             res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             res.setHeader('Content-Disposition', `attachment; filename="red_maestra_${fechaLaboral(new Date())}.xlsx"`);
             res.send(buffer);

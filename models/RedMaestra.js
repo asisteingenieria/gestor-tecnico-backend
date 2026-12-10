@@ -84,7 +84,11 @@ class RedMaestra {
                 oes.valor AS req_estado,
                 (SELECT COUNT(*) FROM red_maestra_requerimiento r3 WHERE r3.users_company_id = uc.id) AS total_requerimientos,
                 DATE_FORMAT(rt.fecha_retiro, '%Y-%m-%d') AS fecha_retiro,
-                DATE_FORMAT(rm.fecha_retiro_rm, '%Y-%m-%d') AS fecha_retiro_rm
+                DATE_FORMAT(rm.fecha_retiro_rm, '%Y-%m-%d') AS fecha_retiro_rm,
+                -- Para ordenar (§73.6): cuándo RRHH registró la ficha y cuándo registró/modificó el retiro (UTC).
+                uc.created_at AS registrado_en,
+                rt.created_at AS retiro_registrado_en,
+                rt.updated_at AS retiro_modificado_en
              ${FROM_EMPLEADO}
              LEFT JOIN retiro rt ON rt.contrato_idcontrato = c.idcontrato
              LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
