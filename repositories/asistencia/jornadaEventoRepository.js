@@ -54,4 +54,17 @@ async function moverEntradaMolinete(jornadaId, ocurridoAntes, ocurridoDespues, c
     return resultado.affectedRows;
 }
 
-module.exports = { insertar, findByJornada, findByJornadas, moverEntradaMolinete };
+// De dónde llegaron los eventos de una persona desde una fecha laboral ('molinete', 'asislock', 'empleado'…),
+// para saber si solo marca en el molinete (§121).
+async function origenesDesde(usersCompanyId, desde, conn = db) {
+    const [filas] = await conn.query(
+        `SELECT DISTINCT e.origen
+           FROM jornada_evento e
+           JOIN jornada j ON j.idjornada = e.jornada_id
+          WHERE j.users_company_id = ? AND j.fecha >= ?`,
+        [usersCompanyId, desde]
+    );
+    return filas.map((f) => f.origen);
+}
+
+module.exports = { insertar, findByJornada, findByJornadas, moverEntradaMolinete, origenesDesde };

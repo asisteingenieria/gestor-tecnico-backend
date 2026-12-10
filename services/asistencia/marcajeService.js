@@ -8,7 +8,7 @@ const {
     assertPuedeMarcarSalida
 } = require('../../domain/asistencia');
 const { fechaLaboral } = require('../../utils/fechaBogota');
-const { ConflictoJornadaError, NoEncontradoError } = require('../../errors/AppError');
+const { ConflictoJornadaError, NoEncontradoError, ReglaAsistenciaError } = require('../../errors/AppError');
 const notificacionService = require('./notificacionService');
 const consultaService = require('./consultaService');
 const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
@@ -63,6 +63,9 @@ async function iniciarPausa({ usersCompanyId, tipo, contexto }) {
     requireUsersCompanyId(usersCompanyId);
     const ahora = new Date();
     const fecha = fechaLaboral(ahora);
+    if (await consultaService.soloMolinete(usersCompanyId, fecha)) {
+        throw new ReglaAsistenciaError('Marcas tu asistencia en el molinete: las pausas no aplican para ti');
+    }
 
     const conn = await db.getConnection();
     try {
