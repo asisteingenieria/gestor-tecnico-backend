@@ -82,7 +82,7 @@ router.post('/mi-jornada/entrada', canRegistrarAsistencia, asyncHandler(marcajeC
 router.post('/mi-jornada/pausa', canRegistrarAsistencia, validar(iniciarPausaSchema), asyncHandler(marcajeController.iniciarPausa));
 router.post('/mi-jornada/pausa/fin', canRegistrarAsistencia, asyncHandler(marcajeController.finalizarPausa));
 router.post('/mi-jornada/salida', canRegistrarAsistencia, asyncHandler(marcajeController.marcarSalida));
-// Ajuste de SU primera marcación del molinete (§118), por cargo (Director de Tecnología); la cédula sale de su ficha.
+// Ajuste de la primera marcación del molinete (§118), por cargo (Director de Tecnología); cualquier cédula (§118.1).
 router.get('/mi-jornada/molinete/ajuste', canRegistrarAsistencia, asyncHandler(molineteAjusteController.miAjuste));
 router.post('/mi-jornada/molinete/primera-marcacion', canRegistrarAsistencia, validar(miAjustePrimeraMarcacionSchema), asyncHandler(molineteAjusteController.ajustarMiPrimeraMarcacion));
 router.get('/mi-jornada/:fecha/trazabilidad', canRegistrarAsistencia, validar(trazabilidadParamsSchema), asyncHandler(consultaController.trazabilidad));

@@ -154,8 +154,8 @@ async function ajustarPrimeraMarcacion({ cedula, fecha, ahora = new Date() }) {
 }
 
 /**
- * Mi jornada → Estadísticas (§118): si quien entra puede ajustar SU primera marcación (por cargo) y con qué cédula.
- * La cédula sale de su ficha, nunca del cliente.
+ * Mi jornada → Estadísticas (§118): si quien entra puede ajustar la primera marcación (por cargo) y su propia cédula,
+ * que la pantalla trae por defecto.
  */
 async function miAjuste(usersCompanyId) {
     if (!usersCompanyId) return { permitido: false, cedula: null };
@@ -164,11 +164,15 @@ async function miAjuste(usersCompanyId) {
     return { permitido, cedula: permitido ? ficha.cedula : null };
 }
 
-/** El mismo ajuste de §99, pero solo sobre la cédula de quien lo pide y solo para los cargos permitidos. */
-async function ajustarMiPrimeraMarcacion({ usersCompanyId, fecha, ahora = new Date() }) {
-    const { permitido, cedula } = await miAjuste(usersCompanyId);
+/**
+ * El mismo ajuste de §99 para los cargos permitidos. Desde §118.1 sobre cualquier cédula; sin cédula, la suya.
+ * El permiso se revisa siempre en el servidor, por el cargo de su ficha.
+ */
+async function ajustarMiPrimeraMarcacion({ usersCompanyId, fecha, cedula = null, ahora = new Date() }) {
+    const { permitido, cedula: propia } = await miAjuste(usersCompanyId);
     if (!permitido) throw new NoAutorizadoError('Tu cargo no puede ajustar la marcación del molinete');
-    return ajustarPrimeraMarcacion({ cedula, fecha, ahora });
+    const elegida = String(cedula ?? '').trim() || propia;
+    return ajustarPrimeraMarcacion({ cedula: elegida, fecha, ahora });
 }
 
 /** Respuesta del intermediario a una lectura pedida (POST /api/integraciones/molinete/v1/ajustes/:id). */

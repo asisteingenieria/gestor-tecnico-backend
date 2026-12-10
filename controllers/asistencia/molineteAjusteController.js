@@ -9,7 +9,7 @@ async function ajustarPrimeraMarcacion(req, res) {
     res.json({ success: true, ...resultado });
 }
 
-// Mi jornada → Estadísticas (§118): su propia marcación; la cédula la pone el servidor.
+// Mi jornada → Estadísticas (§118): por cargo; cualquier cédula desde §118.1 (sin cédula, la suya).
 async function miAjuste(req, res) {
     res.json({ success: true, ...(await molineteAjusteService.miAjuste(req.user.users_company_id)) });
 }
@@ -17,7 +17,8 @@ async function miAjuste(req, res) {
 async function ajustarMiPrimeraMarcacion(req, res) {
     const resultado = await molineteAjusteService.ajustarMiPrimeraMarcacion({
         usersCompanyId: req.user.users_company_id,
-        fecha: req.body.fecha
+        fecha: req.body.fecha,
+        cedula: req.body.cedula
     });
     res.json({ success: true, ...resultado });
 }

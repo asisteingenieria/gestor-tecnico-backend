@@ -327,6 +327,7 @@ const ajustePrimeraMarcacionSchema = {
 
 const miAjustePrimeraMarcacionSchema = {
     body: {
+        cedula: { requerido: false, tipo: 'texto' },
         fecha: { requerido: true, tipo: 'fecha' }
     }
 };
