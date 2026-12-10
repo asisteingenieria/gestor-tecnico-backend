@@ -166,18 +166,7 @@ function resumenDelDia(marcaciones) {
     };
 }
 
-// Quien solo marca en el molinete (staff, §121): tiene eventos del molinete y ninguno de AsisLock en la ventana
-// revisada. A esa persona Mi jornada no le ofrece baño, break, almuerzo ni
-// capacitación, porque no los usa. Recibe los orígenes distintos de sus eventos recientes.
-const DIAS_VENTANA_SOLO_MOLINETE = 30;
-function usaSoloMolinete(origenes = []) {
-    const set = new Set(origenes);
-    return set.has('molinete') && !set.has('asislock');
-}
-
 module.exports = {
-    DIAS_VENTANA_SOLO_MOLINETE,
-    usaSoloMolinete,
     DEPARTAMENTOS_DEFECTO,
     DEPARTAMENTOS_POR_PERSONA_DEFECTO,
     sentidoDeLector,
