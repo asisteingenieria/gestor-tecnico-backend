@@ -182,11 +182,16 @@ function tieneRequerimiento(f) {
  */
 function resolverFilas(filas, empleados, opciones) {
     const porCedula = new Map();
+    const porSecundaria = new Map(); // identificación secundaria (p. ej. principal PA + cédula venezolana, §73.5)
+    const indexar = (mapa, valor, e) => {
+        const c = normalizarCedula(valor);
+        if (!c) return;
+        if (!mapa.has(c)) mapa.set(c, []);
+        mapa.get(c).push(e);
+    };
     for (const e of empleados) {
-        const c = normalizarCedula(e.cedula);
-        if (!c) continue;
-        if (!porCedula.has(c)) porCedula.set(c, []);
-        porCedula.get(c).push(e);
+        indexar(porCedula, e.cedula, e);
+        indexar(porSecundaria, e.cedula_secundaria, e);
     }
     const porClave = new Map(opciones.map((o) => [`${o.campo}|${claveOpcion(o.valor)}`, o]));
     const nuevas = new Map(); // campo|clave → { campo, valor }
@@ -211,6 +216,14 @@ function resolverFilas(filas, empleados, opciones) {
             // PPT: la RM trae los 7 dígitos y RRHH lo guarda con el prefijo 600 (asistencia.md §69).
             const ppt = encontrados.length === 0 ? cedulaPptConPrefijo(f.cedula) : null;
             if (ppt) encontrados = (porCedula.get(ppt) || []).filter((e) => e.tipo_documento === 'PPT');
+            // Último recurso: la RM trae el número que RRHH tiene como identificación secundaria (§73.5).
+            if (encontrados.length === 0) {
+                encontrados = porSecundaria.get(f.cedula) || [];
+                if (encontrados.length === 1) {
+                    const e = encontrados[0];
+                    advertencias.push(`Encontrada por la identificación secundaria: en RRHH es ${[e.tipo_documento, e.cedula].filter(Boolean).join(' ')}`);
+                }
+            }
             if (encontrados.length === 0) errores.push(`La cédula ${f.cedula} no está registrada en el personal`);
             else if (encontrados.length > 1) errores.push(`La cédula ${f.cedula} está en ${encontrados.length} fichas`);
             else empleado = encontrados[0];

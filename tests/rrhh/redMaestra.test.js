@@ -198,3 +198,17 @@ test('una observación de más de 500 caracteres no se carga (§73.2)', () => {
     const r = rm.resolverFilas(filas, [{ id: 10, cedula: '1402568', es_claro_vigente: 1 }], OPCIONES);
     assert.ok(r.filas[0].errores.some((e) => e.includes('500 caracteres')));
 });
+
+test('si la cédula de la RM es la identificación secundaria en RRHH, la encuentra y avisa (§73.5)', () => {
+    const { filas } = rm.leerFilas([ENCABEZADOS, ['CEDULA', 91111111, 'APELLIDO PRUEBA NOMBRE']]);
+    const empleados = [
+        { id: 30, cedula: '6009999999', tipo_documento: 'PA', cedula_secundaria: '91111111', es_claro_vigente: 1 },
+        { id: 31, cedula: '91111111', tipo_documento: 'CC', es_claro_vigente: 1, cedula_secundaria: null }
+    ];
+    const [principal] = rm.resolverFilas(filas, [empleados[1], empleados[0]], OPCIONES).filas;
+    assert.equal(principal.users_company_id, 31, 'la identificación principal manda sobre la secundaria');
+    const [secundaria] = rm.resolverFilas(filas, [empleados[0]], OPCIONES).filas;
+    assert.equal(secundaria.users_company_id, 30);
+    assert.deepEqual(secundaria.errores, []);
+    assert.ok(secundaria.advertencias.some((a) => a.includes('identificación secundaria: en RRHH es PA 6009999999')));
+});

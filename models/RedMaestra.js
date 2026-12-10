@@ -178,6 +178,7 @@ class RedMaestra {
     static async getEmpleadosParaCargue() {
         const [rows] = await db.query(
             `SELECT uc.id, uc.numero_identificacion AS cedula, ti.codigo AS tipo_documento, ${NOMBRE_RM} AS nombre,
+                    uc.numero_identificacion_secundaria AS cedula_secundaria,
                     ${ES_CLARO_VIGENTE} AS es_claro_vigente
              ${FROM_EMPLEADO}`,
             PARAMS_CLARO_VIGENTE

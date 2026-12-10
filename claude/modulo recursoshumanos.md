@@ -4067,3 +4067,12 @@ resto de columnas es de la RM y lo registra la encargada.
   **agentes** de Claro pendientes (`/retiros`, `pendiente && tipo_personal === 'agente'`). En local 79 (de 85).
 
 Sin migración (usa la 117).
+
+### 73.5 El cargue encuentra también por la identificación secundaria (2026-12-10)
+
+En producción la vista previa dio 1 error de 290: una agente extranjera cuya identificación principal en RRHH es el
+pasaporte (PA) y el número que trae la RM (su cédula de extranjería, también su usuario SSFF) está como
+identificación secundaria (migración 046). `resolverFilas` busca primero la principal, luego el PPT con 600 y, como
+último recurso, `users_company.numero_identificacion_secundaria` (`getEmpleadosParaCargue` la trae como
+`cedula_secundaria`), con el aviso "Encontrada por la identificación secundaria: en RRHH es PA …". La principal
+siempre manda. Sin migración.
