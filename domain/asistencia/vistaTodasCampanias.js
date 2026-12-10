@@ -29,8 +29,9 @@ function veraPersonalEquipo({ gestiona, cargo }) {
     return Boolean(gestiona) && !esCoordinador(cargo);
 }
 
-// Ajuste de SU primera marcación del molinete desde Mi jornada → Estadísticas (§118): cargos que pueden traer a la
-// visual del Gestor la hora corregida en ZKBio de su propia marcación, sin pasar por financiera. Solo la suya.
+// Ajuste de la primera marcación del molinete desde Mi jornada → Estadísticas (§118): cargos que pueden traer a la
+// visual del Gestor la hora corregida en ZKBio, sin pasar por financiera. Desde §118.1, de cualquier cédula (por
+// defecto la suya).
 const CARGOS_AJUSTE_PROPIO_MOLINETE = ['DIRECTOR DE TECNOLOGIA'];
 
 function ajustaSuPrimeraMarcacion(cargo) {

@@ -5560,3 +5560,34 @@ Pedido: el Director de Tecnología debe poder traer a la visual del Gestor su pr
 - Usa la misma lectura de §117: en producción va por el intermediario de HADES (hasta 30 s; 504 si no responde).
 - Frontend: panel "Ajustar mi marcación del molinete" en `MisEstadisticas.jsx` (cédula fija, fecha hasta hoy); si ajusta, recarga las estadísticas y el calendario.
 - Sin migración. Igual que §99, no deja rastro en la base (ver la respuesta sobre evidencias: solo el log de HADES).
+
+## 119. Cerrar a mano jornadas de días pasados que quedaron abiertas (2026-12-09)
+
+Síntoma: en producción, empleados de días que ya pasaron siguen "en turno" (`jornada.estado` en `en_curso`/`en_pausa`). Causa: el cierre nocturno no corre porque producción no tiene el crontab (§77). El 2026-12-09 había **1.066 jornadas abiertas en 42 días** (del 2026-09-30 al 2026-12-08); se cerraron todas, sin errores.
+
+**No usar `scripts/cerrarJornadasDelDia.js --fecha=` para esto**: además de cerrar, crea una jornada `ausente` a cada activo con horario y sin entrada ese día (hacia atrás llena de ausencias semanas en que no se usaba el sistema) y solo recorre activos (los retirados quedan abiertos). Lo que se usa es `cierreService.normalizarJornada` solo sobre las jornadas abiertas: no crea ausencias.
+
+En el servidor, desde `/root/gestor-tecnico-backend`:
+
+1. Ver qué días tienen jornadas abiertas (antes de hoy, hora de Bogotá):
+   ```bash
+   node -e "const db=require('./config/db');const {fechaLaboral}=require('./utils/fechaBogota');db.query(\"SELECT DATE_FORMAT(fecha,'%Y-%m-%d') AS fecha, COUNT(*) AS abiertas FROM jornada WHERE estado IN ('en_curso','en_pausa') AND fecha < ? GROUP BY fecha ORDER BY fecha\",[fechaLaboral(new Date())]).then(([r])=>{console.table(r);process.exit(0)})"
+   ```
+2. Probar con un día (la fecha va al final) y revisar en el Gestor a alguien de ese día:
+   ```bash
+   node -e "const db=require('./config/db');const c=require('./services/asistencia/cierreService');const {fechaLaboral}=require('./utils/fechaBogota');(async()=>{const ahora=new Date();const solo=process.argv[1]||null;const [r]=await db.query(\"SELECT users_company_id AS id, DATE_FORMAT(fecha,'%Y-%m-%d') AS fecha FROM jornada WHERE estado IN ('en_curso','en_pausa') AND fecha < ? AND (? IS NULL OR fecha = ?) ORDER BY fecha\",[fechaLaboral(ahora),solo,solo]);let n=0,e=0;for(const j of r){try{await c.normalizarJornada(j.id,j.fecha,ahora);n++}catch(err){e++;console.error(j.fecha,j.id,err.message)}}console.log('Cerradas:',n,'Errores:',e);process.exit(0)})()" 2026-12-08
+   ```
+3. Cerrar todos: el mismo comando **sin la fecha** al final. Debe terminar en `Cerradas: N Errores: 0`.
+4. Volver a correr el paso 1: la tabla debe salir vacía.
+
+Hora de la salida que pone (reglas del cierre nocturno, §10, §42, §54): logout de AsisLock sin reconexión → la salida programada (o el logout si fue después); staff del molinete → su última marcación; con horario → la salida programada; **sin horario ni nada de lo anterior → 23:59:59 de ese día** (cuenta casi 16 h: si aparecen horas infladas, es esto). La jornada queda marcada como cerrada automáticamente.
+
+Para que no se repita: el cierre nocturno en el crontab de producción (`crontab -l` / `crontab -e`):
+```
+30 4 * * * cd /root/gestor-tecnico-backend && /usr/bin/node scripts/cerrarJornadasDelDia.js >> /root/logs/cierre-asistencia.log 2>&1
+```
+(la ruta de `which node`; `mkdir -p /root/logs` antes). Ese corre sobre el día actual y ahí sí crear ausencias es lo correcto.
+
+### 118.1 El Director de Tecnología ajusta cualquier cédula (2026-12-10)
+
+Pedido: que pueda escribir cualquier cédula para ajustar la hora de llegada, no solo la suya. `POST /api/asistencia/mi-jornada/molinete/primera-marcacion` acepta `{ cedula?, fecha }`: sin cédula usa la suya. El permiso sigue por cargo en el servidor (`CARGOS_AJUSTE_PROPIO_MOLINETE`); otro cargo recibe 403 aunque mande cédula. La pantalla trae su cédula por defecto, editable, con un botón "Mi cédula" para volver a la suya; el panel se llama "Ajustar marcación del molinete". Mismo resultado y mismos errores de §99 (404 si la cédula no tiene ficha o no tiene marcaciones). Sin migración.
