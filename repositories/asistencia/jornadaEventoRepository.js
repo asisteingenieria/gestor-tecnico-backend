@@ -55,7 +55,7 @@ async function moverEntradaMolinete(jornadaId, ocurridoAntes, ocurridoDespues, c
 }
 
 // De dónde llegaron los eventos de una persona desde una fecha laboral ('molinete', 'asislock', 'empleado'…),
-// para saber si solo marca en el molinete (§121).
+// para saber si hoy marcó por AsisLock (§121).
 async function origenesDesde(usersCompanyId, desde, conn = db) {
     const [filas] = await conn.query(
         `SELECT DISTINCT e.origen

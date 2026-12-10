@@ -6,8 +6,8 @@ const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const { calcularJornada } = require('../../domain/asistencia');
 const { resumenHoraExtra } = require('../../domain/asistencia/resumenHoraExtra');
-const { fechaLaboral, sumarDias } = require('../../utils/fechaBogota');
-const { usaSoloMolinete, DIAS_VENTANA_SOLO_MOLINETE } = require('../../domain/asistencia/molinete');
+const { fechaLaboral } = require('../../utils/fechaBogota');
+const { usaAsislock } = require('../../domain/asistencia/fuenteMarcaje');
 const { NoEncontradoError, ReglaAsistenciaError } = require('../../errors/AppError');
 const cierreService = require('./cierreService');
 const asislockVista = require('./asislockVista');
@@ -33,10 +33,16 @@ function rangoSemanaActual() {
     return { desde: lunes.toISOString().slice(0, 10), hasta: domingo.toISOString().slice(0, 10) };
 }
 
-// Si la persona solo marca en el molinete (§121): Mi jornada no le muestra pausas y el servidor no se las deja iniciar.
+// Quien no marca por AsisLock (staff: jefes, directores, administrativos, tecnología…, §121 con la regla de §83):
+// Mi jornada no le muestra baño, break, almuerzo ni capacitación y el servidor no le deja iniciar pausas. Se decide
+// por cargo y centro de costo de su ficha; si hoy tiene registros de AsisLock, sí los ve.
 async function soloMolinete(usersCompanyId, fecha) {
-    const origenes = await eventoRepo.origenesDesde(usersCompanyId, sumarDias(fecha, -DIAS_VENTANA_SOLO_MOLINETE));
-    return usaSoloMolinete(origenes);
+    const [ficha, origenesHoy] = await Promise.all([
+        empleadoRepo.findActivo(usersCompanyId),
+        eventoRepo.origenesDesde(usersCompanyId, fecha)
+    ]);
+    if (!ficha) return false;
+    return !usaAsislock({ cargo: ficha.cargo, centroCosto: ficha.centro_costo, tieneAsislockHoy: origenesHoy.includes('asislock') });
 }
 
 async function estadoDeHoy(usersCompanyId) {
