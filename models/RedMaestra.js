@@ -1,6 +1,6 @@
 const db = require('../config/db');
 const { CAMPOS_OPCION, tipoPersonal, estadoAgente, tieneRequerimiento } = require('../utils/redMaestra');
-const { aplicaFechaRetiroRm, CAMPANIAS_FECHA_RETIRO_RM } = require('../domain/asistencia/retirosEquipo');
+const { aplicaFechaRetiroRm } = require('../domain/asistencia/retirosEquipo');
 
 /**
  * Red Maestra (RM) de Claro (claude/modulo recursoshumanos.md §52, migración 101).
@@ -225,9 +225,9 @@ class RedMaestra {
         // Misma regla que Equipo → Retiros de los jefes (retiroEquipoRepository): un retiro de Claro en el contrato
         // más reciente, sin exigir que el contrato esté en 'retirado'. Si no, una fecha que puso el jefe podía no
         // salir aquí (§64).
-        // Solo campaña T&T (§122.2): la pestaña Retiros y "Fechas de jefes" del admin no muestran otras campañas.
-        const condiciones = ['UPPER(TRIM(cl.nombre)) = ?', 'UPPER(TRIM(cam.nombre)) IN (?)'];
-        const params = [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM];
+        // Todas las campañas de Claro (§122.3); solo las de T&T quedan pendientes (aplica_fecha_rm, §122).
+        const condiciones = ['UPPER(TRIM(cl.nombre)) = ?'];
+        const params = [CLIENTE_RM];
         if (desde) { condiciones.push('rt.fecha_retiro >= ?'); params.push(desde); }
         if (hasta) { condiciones.push('rt.fecha_retiro <= ?'); params.push(hasta); }
         const [rows] = await db.query(
@@ -235,6 +235,7 @@ class RedMaestra {
                     uc.usuario_ssff, cam.nombre AS campania, cc.nombre AS centro_costo, car.nombre AS cargo,
                     DATE_FORMAT(c.fecha_ingreso, '%Y-%m-%d') AS fecha_ingreso,
                     DATE_FORMAT(rt.fecha_retiro, '%Y-%m-%d') AS fecha_retiro, tr.nombre AS tipo_retiro,
+                    rt.created_at AS retiro_registrado_en,
                     ji.nombre_propio AS jefe_inmediato, ja.nombre_propio AS jefe_area,
                     oer.valor AS estado_rm,
                     DATE_FORMAT(rm.fecha_retiro_rm, '%Y-%m-%d') AS fecha_retiro_rm, rm.retiro_rm_registrado_en,
@@ -252,7 +253,8 @@ class RedMaestra {
              LEFT JOIN users_company rmf ON rmf.id = rm.retiro_rm_por_users_company_id
              LEFT JOIN users rmu ON rmu.id = rm.retiro_rm_por_user_id
              WHERE ${condiciones.join(' AND ')}
-             ORDER BY rm.fecha_retiro_rm IS NOT NULL, rt.fecha_retiro DESC, uc.primer_apellido`,
+             -- Por cuándo RRHH registró el retiro, el más reciente primero (§122.3).
+             ORDER BY rt.created_at DESC, rt.fecha_retiro DESC, uc.primer_apellido`,
             params
         );
         return rows.map((r) => ({
