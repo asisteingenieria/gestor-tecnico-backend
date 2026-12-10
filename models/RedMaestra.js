@@ -1,6 +1,6 @@
 const db = require('../config/db');
 const { CAMPOS_OPCION, tipoPersonal, estadoAgente, tieneRequerimiento } = require('../utils/redMaestra');
-const { aplicaFechaRetiroRm } = require('../domain/asistencia/retirosEquipo');
+const { aplicaFechaRetiroRm, CAMPANIAS_FECHA_RETIRO_RM } = require('../domain/asistencia/retirosEquipo');
 
 /**
  * Red Maestra (RM) de Claro (claude/modulo recursoshumanos.md §52, migración 101).
@@ -225,8 +225,9 @@ class RedMaestra {
         // Misma regla que Equipo → Retiros de los jefes (retiroEquipoRepository): un retiro de Claro en el contrato
         // más reciente, sin exigir que el contrato esté en 'retirado'. Si no, una fecha que puso el jefe podía no
         // salir aquí (§64).
-        const condiciones = ['UPPER(TRIM(cl.nombre)) = ?'];
-        const params = [CLIENTE_RM];
+        // Solo campaña T&T (§122.2): la pestaña Retiros y "Fechas de jefes" del admin no muestran otras campañas.
+        const condiciones = ['UPPER(TRIM(cl.nombre)) = ?', 'UPPER(TRIM(cam.nombre)) IN (?)'];
+        const params = [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM];
         if (desde) { condiciones.push('rt.fecha_retiro >= ?'); params.push(desde); }
         if (hasta) { condiciones.push('rt.fecha_retiro <= ?'); params.push(hasta); }
         const [rows] = await db.query(

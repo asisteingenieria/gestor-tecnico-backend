@@ -5646,3 +5646,11 @@ veían, por el árbol de mando, el jefe de operaciones de T&T y el Director de F
   cédulas (`fichasPorCedulas`), ya no a los jefes del contrato. `permisosEquipo.ver_retiros` = `aplica`.
 - Sin la 118 o con el parámetro vacío nadie ve Retiros en el portal; el admin sigue registrando desde la Red Maestra.
 - En local: Kevin ve 41 retiros de T&T pendientes; el jefe de operaciones y el Director de Formación, ninguno.
+
+### 122.2 La pestaña Retiros del admin, solo T&T (2026-12-10)
+
+En producción la pestaña Retiros de la Red Maestra seguía listando MOVIL, HOGAR, BACK y FORMACION (con "No aplica
+(solo T&T)" o con la fecha que había puesto el jefe de operaciones). Pedido del usuario: solo T&T. `RedMaestra.retiros`
+filtra por campaña T&T (`CAMPANIAS_FECHA_RETIRO_RM`), así que la pestaña Retiros, su contador, la alerta y "Fechas
+de jefes" del admin muestran solo T&T. Las fechas ya registradas de otras campañas siguen guardadas en `red_maestra`.
+En local: 41 retiros, todos T&T, 39 agentes pendientes. Sin migración.
