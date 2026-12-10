@@ -4086,3 +4086,17 @@ La tabla de la pestaña Red Maestra y la descarga se ordenan de lo más reciente
 Debajo del nombre se ve "Registrado dd/mm/aaaa" o "Retiro registrado dd/mm/aaaa · modificado dd/mm/aaaa" (día de
 Bogotá). Regla en `utils/redMaestra.instanteOrden`/`ordenarRecientes` (backend, con test) y copiada en
 `RedMaestra.jsx`. Sin migración.
+
+### 73.7 La pestaña Red Maestra solo con agentes (2026-12-10)
+
+La tabla de la pestaña Red Maestra (y su conteo, indicadores y filtro de campaña) muestra solo **agentes**
+(`tipo_personal === 'agente'`, cargo de agente/asesor en RRHH) de cualquier campaña, igual que la descarga (§73.3).
+Se quitó el filtro "Tipo de personal" y los totales por tipo de arriba ("Personal vigente de Claro") ya no filtran la
+tabla: son solo informativos. En local: 282 agentes (277 activos). Quien vino en la plantilla y hoy está en otro
+cliente en RRHH aparece con su campaña de RRHH (p. ej. OBAMACARE). Sin migración.
+
+### 73.8 Nuevos ingresos, solo agentes (2026-12-10)
+
+La pestaña Nuevos ingresos de la Red Maestra (`GET /api/red-maestra/ingresos`, `RedMaestra.ingresos`) lista solo
+**agentes** (cargo de agente/asesor por `tipoPersonal`); coordinadores, backoffice y otros cargos ya no salen. Se
+quitó la columna "Tipo" de `IngresosRedMaestra.jsx`. Sin migración.

@@ -5646,3 +5646,19 @@ veían, por el árbol de mando, el jefe de operaciones de T&T y el Director de F
   cédulas (`fichasPorCedulas`), ya no a los jefes del contrato. `permisosEquipo.ver_retiros` = `aplica`.
 - Sin la 118 o con el parámetro vacío nadie ve Retiros en el portal; el admin sigue registrando desde la Red Maestra.
 - En local: Kevin ve 41 retiros de T&T pendientes; el jefe de operaciones y el Director de Formación, ninguno.
+
+### 122.2 La pestaña Retiros del admin, solo T&T (2026-12-10)
+
+En producción la pestaña Retiros de la Red Maestra seguía listando MOVIL, HOGAR, BACK y FORMACION (con "No aplica
+(solo T&T)" o con la fecha que había puesto el jefe de operaciones). Pedido del usuario: solo T&T. `RedMaestra.retiros`
+filtra por campaña T&T (`CAMPANIAS_FECHA_RETIRO_RM`), así que la pestaña Retiros, su contador, la alerta y "Fechas
+de jefes" del admin muestran solo T&T. Las fechas ya registradas de otras campañas siguen guardadas en `red_maestra`.
+En local: 41 retiros, todos T&T, 39 agentes pendientes. Sin migración.
+
+### 122.3 Corrección: Retiros del admin con todas las campañas, por fecha de registro (2026-12-10)
+
+El usuario corrigió §122.2: en la pestaña Retiros del admin **sí** van todas las campañas de Claro (solo las de T&T
+quedan pendientes, §122), ordenadas por **cuándo RRHH registró el retiro** (`retiro.created_at`, el más reciente
+primero; antes: pendientes primero y por fecha de retiro). `RedMaestra.retiros` quita el filtro de campaña, trae
+`retiro_registrado_en` y ordena por él; `RetirosRedMaestra.jsx` muestra "Registrado dd/mm/aaaa" bajo la fecha de
+retiro. "Fechas de jefes" vuelve a ver todas las campañas. Sin migración.
