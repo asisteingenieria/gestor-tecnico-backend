@@ -77,6 +77,7 @@ router.use(verifyToken);
 
 // --- Empleado (y director sobre sí mismo) ---
 router.get('/mi-horario', canRegistrarAsistencia, validar(rangoQuerySchema), asyncHandler(consultaController.miHorario));
+router.get('/mi-calendario', canRegistrarAsistencia, validar(rangoQuerySchema), asyncHandler(consultaController.miCalendario));
 router.get('/mi-jornada/hoy', canRegistrarAsistencia, asyncHandler(consultaController.estadoDeHoy));
 router.post('/mi-jornada/entrada', canRegistrarAsistencia, asyncHandler(marcajeController.marcarEntrada));
 router.post('/mi-jornada/pausa', canRegistrarAsistencia, validar(iniciarPausaSchema), asyncHandler(marcajeController.iniciarPausa));

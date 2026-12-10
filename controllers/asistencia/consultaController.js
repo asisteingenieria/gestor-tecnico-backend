@@ -9,6 +9,15 @@ async function miHorario(req, res) {
     res.json(resultado);
 }
 
+async function miCalendario(req, res) {
+    const resultado = await consultaService.miCalendario({
+        usersCompanyId: req.user.users_company_id,
+        desde: req.query.desde,
+        hasta: req.query.hasta
+    });
+    res.json(resultado);
+}
+
 async function estadoDeHoy(req, res) {
     const resultado = await consultaService.estadoDeHoy(req.user.users_company_id);
     res.json(resultado);
@@ -40,4 +49,4 @@ async function misEstadisticas(req, res) {
     res.json(resultado);
 }
 
-module.exports = { miHorario, estadoDeHoy, trazabilidad, misJornadas, misEstadisticas };
+module.exports = { miHorario, miCalendario, estadoDeHoy, trazabilidad, misJornadas, misEstadisticas };

@@ -6,12 +6,16 @@ const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const { calcularJornada } = require('../../domain/asistencia');
 const { resumenHoraExtra } = require('../../domain/asistencia/resumenHoraExtra');
-const { fechaLaboral } = require('../../utils/fechaBogota');
-const { NoEncontradoError } = require('../../errors/AppError');
+const { fechaLaboral, sumarDias } = require('../../utils/fechaBogota');
+const { usaSoloMolinete, DIAS_VENTANA_SOLO_MOLINETE } = require('../../domain/asistencia/molinete');
+const { NoEncontradoError, ReglaAsistenciaError } = require('../../errors/AppError');
 const cierreService = require('./cierreService');
 const asislockVista = require('./asislockVista');
 const molineteVista = require('./molineteVista');
 const novedadAsistenciaVista = require('./novedadAsistenciaVista');
+const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
+const solicitudCambioTurnoRepo = require('../../repositories/asistencia/solicitudCambioTurnoRepository');
+const { armarCalendario } = require('../../domain/asistencia/miCalendario');
 
 function requireUsersCompanyId(usersCompanyId) {
     if (!usersCompanyId) throw new NoEncontradoError('Tu usuario no está vinculado a una ficha de RRHH');
@@ -29,6 +33,12 @@ function rangoSemanaActual() {
     return { desde: lunes.toISOString().slice(0, 10), hasta: domingo.toISOString().slice(0, 10) };
 }
 
+// Si la persona solo marca en el molinete (§121): Mi jornada no le muestra pausas y el servidor no se las deja iniciar.
+async function soloMolinete(usersCompanyId, fecha) {
+    const origenes = await eventoRepo.origenesDesde(usersCompanyId, sumarDias(fecha, -DIAS_VENTANA_SOLO_MOLINETE));
+    return usaSoloMolinete(origenes);
+}
+
 async function estadoDeHoy(usersCompanyId) {
     requireUsersCompanyId(usersCompanyId);
     const ahora = new Date();
@@ -43,6 +53,7 @@ async function estadoDeHoy(usersCompanyId) {
     const estado = calcularJornada(eventos, horario, ahora, horasExtraAprobadas, parametros);
     const entrada = eventos.find((e) => e.tipo === 'entrada');
     const { resumen: asislockResumen } = await asislockVista.delDia(usersCompanyId, fecha);
+    const esSoloMolinete = await soloMolinete(usersCompanyId, fecha);
 
     return {
         jornada_id: jornada?.idjornada ?? null,
@@ -75,7 +86,8 @@ async function estadoDeHoy(usersCompanyId) {
         puede_marcar_salida: estado.puedeMarcarSalida,
         segundos_para_habilitar_salida: estado.segundosParaHabilitarSalida,
         alertas: estado.alertas,
-        asislock: asislockResumen
+        asislock: asislockResumen,
+        solo_molinete: esSoloMolinete
     };
 }
 
@@ -89,6 +101,23 @@ async function miHorario({ usersCompanyId, desde, hasta }) {
         horarioRepo.findRango(usersCompanyId, rango.desde, rango.hasta)
     ]);
     return { campania: empleado?.campania ?? null, centro_costo: empleado?.centro_costo ?? null, horarios };
+}
+
+// Calendario de Mi jornada → Estadísticas (§120): horario, novedad de RRHH y novedades de asistencia por día.
+const MAX_DIAS_CALENDARIO = 62;
+async function miCalendario({ usersCompanyId, desde, hasta }) {
+    requireUsersCompanyId(usersCompanyId);
+    const rango = desde && hasta ? { desde, hasta } : rangoSemanaActual();
+    const dias = (Date.parse(rango.hasta) - Date.parse(rango.desde)) / 86400000;
+    if (!(dias >= 0) || dias > MAX_DIAS_CALENDARIO) {
+        throw new ReglaAsistenciaError(`El rango del calendario debe ir de desde a hasta y no pasar de ${MAX_DIAS_CALENDARIO} días`);
+    }
+    const [horarios, novedades, solicitudes] = await Promise.all([
+        horarioRepo.findRango(usersCompanyId, rango.desde, rango.hasta),
+        novedadEquipoRepo.vigentesDe([usersCompanyId], rango.desde, rango.hasta),
+        solicitudCambioTurnoRepo.findDiasEntre([usersCompanyId], rango.desde, rango.hasta)
+    ]);
+    return { desde: rango.desde, hasta: rango.hasta, dias: armarCalendario({ ...rango, horarios, novedades, solicitudes }) };
 }
 
 async function trazabilidad({ usersCompanyId, fecha }) {
@@ -159,4 +188,4 @@ async function misEstadisticas({ usersCompanyId, desde, hasta }) {
     };
 }
 
-module.exports = { estadoDeHoy, miHorario, trazabilidad, misJornadas, misEstadisticas };
+module.exports = { soloMolinete, miCalendario, estadoDeHoy, miHorario, trazabilidad, misJornadas, misEstadisticas };

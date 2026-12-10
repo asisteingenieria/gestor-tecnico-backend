@@ -5591,3 +5591,23 @@ Para que no se repita: el cierre nocturno en el crontab de producción (`crontab
 ### 118.1 El Director de Tecnología ajusta cualquier cédula (2026-12-10)
 
 Pedido: que pueda escribir cualquier cédula para ajustar la hora de llegada, no solo la suya. `POST /api/asistencia/mi-jornada/molinete/primera-marcacion` acepta `{ cedula?, fecha }`: sin cédula usa la suya. El permiso sigue por cargo en el servidor (`CARGOS_AJUSTE_PROPIO_MOLINETE`); otro cargo recibe 403 aunque mande cédula. La pantalla trae su cédula por defecto, editable, con un botón "Mi cédula" para volver a la suya; el panel se llama "Ajustar marcación del molinete". Mismo resultado y mismos errores de §99 (404 si la cédula no tiene ficha o no tiene marcaciones). Sin migración.
+
+## 120. Calendario de Mi jornada → Estadísticas con horario y novedades (2026-12-10)
+
+El calendario del mes en Mi jornada → Estadísticas muestra en cada día, además de puntual/tarde/ausente:
+
+- **El horario asignado**: `08:00–17:00` (con "· Virtual" si es virtual), o la etiqueta **Descanso**/**Libre** con rayas cian. Los días futuros también lo muestran, porque el horario es la malla y no un hecho. Un día pasado sin horario, sin jornada y sin novedad dice "Sin horario".
+- **La novedad de RRHH** que cubre el día (incapacidad, vacaciones, licencia…), en azul, solo con su tipo y sus fechas, sin diagnóstico. Si cubre el día completo y no trabajó, el día se pinta como novedad y no como ausente.
+- **Las novedades de asistencia** (cambio de turno, intercambio, libre) pendientes o aprobadas, la pendiente con borde punteado y "· pend.".
+- Al pasar el mouse, el detalle: plantilla, fechas de la novedad y horas del cambio de turno.
+
+Backend: `GET /api/asistencia/mi-calendario?desde=&hasta=` (`canRegistrarAsistencia`, máximo 62 días) → `{ desde, hasta, dias: [{ fecha, horario, novedad_rrhh, novedades_asistencia }] }`. Arma los días `domain/asistencia/miCalendario.js` (puro, con test) a partir de `horarioAsignadoRepository.findRango`, `novedadEquipoRepository.vigentesDe` y `solicitudCambioTurnoRepository.findDiasEntre`. Frontend: `asistenciaService.getMiCalendario`, `MisEstadisticas.jsx` y las clases `.ai-cal--detalle` de `components.css`. Si el calendario falla, las jornadas se siguen viendo. Sin migración.
+
+## 121. Mi jornada sin pausas para quien solo marca en el molinete (2026-12-10)
+
+El staff que solo entra por el molinete no usa baño, break, almuerzo ni capacitación. A esas personas, Mi jornada ya no les muestra los botones de Baño y Almuerzo ni los datos "Baño hoy", "Break hoy", "Capacitación" y "Almuerzo". Siguen viendo el reloj, la entrada, la salida programada, el tiempo laborado y el botón de salida.
+
+- **Quién es "solo molinete"** (`domain/asistencia/molinete.js` → `usaSoloMolinete`): tiene eventos de origen `molinete` en los últimos 30 días (`DIAS_VENTANA_SOLO_MOLINETE`) y ninguno de AsisLock. Quien use los dos sigue viendo las pausas. Una persona nueva, que todavía no tiene marcaciones del molinete, también las ve hasta su primera marcación.
+- `GET /api/asistencia/mi-jornada/hoy` trae `solo_molinete` (`consultaService.soloMolinete`, con `jornadaEventoRepository.origenesDesde`).
+- El servidor también lo aplica: `POST /mi-jornada/pausa` responde 422 a quien es solo molinete.
+- Frontend: `BotonesPausa.jsx` y `ContadorJornada.jsx`. Sin migración.
