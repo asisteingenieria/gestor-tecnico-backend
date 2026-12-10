@@ -129,8 +129,8 @@ async function permisosEquipo(usersCompanyId) {
         equipoRepo.cargoDe(usersCompanyId)
     ]);
     const verTodas = Boolean(extra?.todas);
-    // ver_retiros (§122): la pestaña Retiros solo para quien gestiona y tiene retiros de T&T en su árbol (Kevin Buitrago).
-    const retiros = puedeGestionar ? await require('./retiroEquipoService').pendientes({ usersCompanyId }) : null;
+    // ver_retiros (§122.1): la pestaña Retiros solo para quien está en `retiro_rm_cedulas` (Kevin Buitrago).
+    const retiros = await require('./retiroEquipoService').pendientes({ usersCompanyId });
     // ver_campania (§98, §101): el coordinador consulta además el personal de su centro de costo.
     // ver_personal (§115): pestaña Personal, solo jefes de área y directores (no coordinadores).
     return {

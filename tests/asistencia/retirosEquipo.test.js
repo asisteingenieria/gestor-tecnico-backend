@@ -48,3 +48,12 @@ test('la fecha de retiro en la RM solo aplica a la campaña T&T (§122)', () => 
     assert.equal(aplicaFechaRetiroRm('MOVIL'), false);
     assert.equal(aplicaFechaRetiroRm(null), false);
 });
+
+test('solo quien está en retiro_rm_cedulas registra la fecha de retiro en la RM (§122.1)', () => {
+    const { registraFechaRetiroRm } = require('../../domain/asistencia/retirosEquipo');
+    assert.equal(registraFechaRetiroRm({ cedula: '111', cedulasAutorizadas: '111' }), true);
+    assert.equal(registraFechaRetiroRm({ cedula: ' 222 ', cedulasAutorizadas: '111, 222;333' }), true);
+    assert.equal(registraFechaRetiroRm({ cedula: '444', cedulasAutorizadas: '111,222' }), false);
+    assert.equal(registraFechaRetiroRm({ cedula: '111', cedulasAutorizadas: '' }), false, 'vacío = nadie');
+    assert.equal(registraFechaRetiroRm({ cedula: null, cedulasAutorizadas: '111' }), false);
+});

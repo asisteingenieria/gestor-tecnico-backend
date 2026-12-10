@@ -5630,3 +5630,19 @@ ninguna otra campaña de Claro (HOGAR, MOVIL, PYMES…) tiene esa opción. En pr
   Maestra cuenta solo agentes de T&T. En local: de 79 pendientes a 39, todos de T&T.
 - Por el árbol de tres líneas (§57), además de Kevin ven los retiros de T&T quienes están encima o tenían a esa gente
   a cargo (en local, el jefe de operaciones de T&T y el Director de Formación por formadores de T&T). Sin migración.
+
+### 122.1 Solo Kevin Buitrago registra la fecha (migración 118, 2026-12-10)
+
+El usuario pidió que la fecha de retiro en la RM la registre **solo Kevin Buitrago**, nadie más (con §122 también la
+veían, por el árbol de mando, el jefe de operaciones de T&T y el Director de Formación).
+
+- Migración 118: parámetro `asistencia_parametro.retiro_rm_cedulas` (texto, cédulas separadas por comas), creado
+  vacío = nadie. La cédula de Kevin va en `Descargas/118b_retiro_rm_cedula_kevin.sql` (con cédula, no se versiona);
+  después `pm2 restart gestor-backend` (los parámetros quedan en memoria). **Va ANTES del código**, idempotente.
+- `retiroEquipoService`: quien está en el parámetro (`registraFechaRetiroRm`, dominio, con test) ve **todos** los
+  retiros de T&T de Claro, sin árbol de mando (`retiroEquipoRepository.listar/contarPendientes/retiroDe`), y es el
+  único que registra la fecha; a los demás `listar` devuelve vacío, `pendientes` da `aplica: false` (sin pestaña ni
+  enlace en la campana) y el PUT responde 403. El aviso de la campana de un retiro de T&T va solo a las fichas de esas
+  cédulas (`fichasPorCedulas`), ya no a los jefes del contrato. `permisosEquipo.ver_retiros` = `aplica`.
+- Sin la 118 o con el parámetro vacío nadie ve Retiros en el portal; el admin sigue registrando desde la Red Maestra.
+- En local: Kevin ve 41 retiros de T&T pendientes; el jefe de operaciones y el Director de Formación, ninguno.
