@@ -217,7 +217,9 @@ class RedMaestra {
              ORDER BY uc.created_at DESC, uc.id DESC`,
             [CLIENTE_RM, desdeUtc, hastaUtc]
         );
-        return rows.map((r) => ({ ...r, tipo_personal: tipoPersonal(r.cargo) }));
+        // Solo agentes (cargo de agente/asesor): coordinadores, backoffice y otros cargos no son nuevos ingresos de
+        // la Red Maestra (§73.8).
+        return rows.map((r) => ({ ...r, tipo_personal: tipoPersonal(r.cargo) })).filter((r) => r.tipo_personal === 'agente');
     }
 
     /** Retirados de Claro (el retiro es de su contrato más reciente) con su fecha de retiro en la RM. */
