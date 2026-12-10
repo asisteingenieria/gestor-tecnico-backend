@@ -23,10 +23,11 @@ async function listar({ usersCompanyId, soloPendientes }) {
 }
 
 async function pendientes({ usersCompanyId }) {
-    const total = await retiroRepo.contarPendientesDelArbol({
+    const { pendientes: total, total: retiros } = await retiroRepo.contarPendientesDelArbol({
         idsArbol: await arbolDe(usersCompanyId), raizUsersCompanyId: usersCompanyId
     });
-    return { pendientes: total };
+    // `aplica`: el jefe tiene retiros de T&T en su árbol; si no, el portal no le muestra Retiros (§122).
+    return { pendientes: total, aplica: retiros > 0 };
 }
 
 // `fecha` null borra la fecha (el retiro vuelve a quedar pendiente). Se guarda por la ficha del jefe
@@ -42,7 +43,7 @@ async function registrarRetiroRm({ usersCompanyId, empleadoId, fecha }) {
     return presentarRetiro(filas.find((f) => f.empleado_id === empleadoId));
 }
 
-// Aviso a la campana de los jefes cuando RRHH registra un retiro de Claro. Lo llama el controller de RRHH
+// Aviso a la campana de los jefes cuando RRHH registra un retiro de Claro de la campaña T&T (§122). Lo llama el controller de RRHH
 // después de guardar el retiro; si no es de Claro o no tiene jefes, no hace nada.
 async function avisarRetiro(empleadoId) {
     const contrato = await retiroRepo.contratoRetiradoParaAviso(empleadoId);

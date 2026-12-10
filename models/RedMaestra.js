@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { CAMPOS_OPCION, tipoPersonal, estadoAgente, tieneRequerimiento } = require('../utils/redMaestra');
+const { aplicaFechaRetiroRm } = require('../domain/asistencia/retirosEquipo');
 
 /**
  * Red Maestra (RM) de Claro (claude/modulo recursoshumanos.md §52, migración 101).
@@ -254,7 +255,12 @@ class RedMaestra {
             params
         );
         return rows.map((r) => ({
-            ...r, tipo_personal: tipoPersonal(r.cargo), pendiente: !r.fecha_retiro_rm, registrado_por_jefe: !!r.registrado_por_jefe
+            ...r,
+            tipo_personal: tipoPersonal(r.cargo),
+            // Solo T&T registra la fecha de retiro en la RM (§122): los de otras campañas no quedan pendientes.
+            aplica_fecha_rm: aplicaFechaRetiroRm(r.campania),
+            pendiente: aplicaFechaRetiroRm(r.campania) && !r.fecha_retiro_rm,
+            registrado_por_jefe: !!r.registrado_por_jefe
         }));
     }
 

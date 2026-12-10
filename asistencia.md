@@ -5611,3 +5611,22 @@ El staff que solo entra por el molinete no usa baño, break, almuerzo ni capacit
 - `GET /api/asistencia/mi-jornada/hoy` trae `solo_molinete` (`consultaService.soloMolinete`, con `jornadaEventoRepository.origenesDesde`).
 - El servidor también lo aplica: `POST /mi-jornada/pausa` responde 422 a quien es solo molinete.
 - Frontend: `BotonesPausa.jsx` y `ContadorJornada.jsx`. Sin migración.
+
+## 122. Fecha de retiro en la Red Maestra solo para la campaña T&T (2026-12-10)
+
+Pedido del usuario: registrar la fecha de retiro en la RM (§59) es solo de la campaña T&T (la de Kevin Buitrago);
+ninguna otra campaña de Claro (HOGAR, MOVIL, PYMES…) tiene esa opción. En producción la alerta del admin marcaba
+55 pendientes y varios eran de HOGAR.
+
+- Regla en `domain/asistencia/retirosEquipo.js`: `CAMPANIAS_FECHA_RETIRO_RM` (`T&T`, `TYT`, `T Y T`, por nombre de
+  campaña) y `aplicaFechaRetiroRm(campania)`, con test.
+- Jefes (`retiroEquipoRepository`): `ES_RETIRO_VIGENTE_CLARO` exige además la campaña T&T, así que el listado de
+  Equipo → Retiros, el contador, el aviso a la campana cuando RRHH registra un retiro y el permiso para registrar
+  la fecha son solo de T&T. `GET /retiros-equipo/pendientes` devuelve también `aplica` (tiene retiros de T&T en su
+  árbol) y `permisosEquipo` suma `ver_retiros`: sin retiros de T&T no aparece la pestaña Retiros ni el enlace de la
+  campana (`SelectorVistaEquipo`, `AsistenciaLayout`).
+- Admin (`RedMaestra.retiros`): sigue viendo todos los retiros de Claro y puede poner la fecha a cualquiera, pero solo
+  los de T&T quedan `pendiente` (`aplica_fecha_rm`); los demás dicen "No aplica (solo T&T)". La alerta de la Red
+  Maestra cuenta solo agentes de T&T. En local: de 79 pendientes a 39, todos de T&T.
+- Por el árbol de tres líneas (§57), además de Kevin ven los retiros de T&T quienes están encima o tenían a esa gente
+  a cargo (en local, el jefe de operaciones de T&T y el Director de Formación por formadores de T&T). Sin migración.

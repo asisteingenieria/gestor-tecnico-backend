@@ -38,3 +38,13 @@ test('la fecha de retiro en la Red Maestra no puede ser futura ni anterior al in
     assert.match(errorFechaRetiroRm('2026-11-13', ctx), /futura/);
     assert.match(errorFechaRetiroRm('2026-08-31', ctx), /anterior al ingreso/);
 });
+
+test('la fecha de retiro en la RM solo aplica a la campaña T&T (§122)', () => {
+    const { aplicaFechaRetiroRm } = require('../../domain/asistencia/retirosEquipo');
+    assert.equal(aplicaFechaRetiroRm('T&T'), true);
+    assert.equal(aplicaFechaRetiroRm(' t&t '), true);
+    assert.equal(aplicaFechaRetiroRm('TYT'), true);
+    assert.equal(aplicaFechaRetiroRm('HOGAR'), false);
+    assert.equal(aplicaFechaRetiroRm('MOVIL'), false);
+    assert.equal(aplicaFechaRetiroRm(null), false);
+});

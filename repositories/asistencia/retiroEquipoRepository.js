@@ -1,5 +1,6 @@
 const db = require('../../config/db');
 const { DEL_ARBOL_SQL } = require('./equipoRepository');
+const { CAMPANIAS_FECHA_RETIRO_RM } = require('../../domain/asistencia/retirosEquipo');
 
 // Retiros del equipo para la Red Maestra de Claro (asistencia.md §59, migración 102).
 // Quién cuelga de quién lo resuelve equipoRepository.idsDelArbol (tres líneas de mando, §57). Como en las
@@ -16,7 +17,8 @@ const FROM_RETIRO = `
     LEFT JOIN cliente cl ON cl.idCliente = COALESCE(cam.Cliente_idCliente, c.Cliente_idCliente)`;
 
 // El retiro es del contrato más reciente: si lo recontrataron, ese retiro ya no le toca a la Red Maestra.
-const ES_RETIRO_VIGENTE_CLARO = `UPPER(TRIM(cl.nombre)) = ?
+// Solo campaña T&T (§122): las demás campañas de Claro no registran la fecha de retiro en la RM.
+const ES_RETIRO_VIGENTE_CLARO = `UPPER(TRIM(cl.nombre)) = ? AND UPPER(TRIM(cam.nombre)) IN (?)
     AND c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2 WHERE c2.users_company_id = c.users_company_id)`;
 
 // Contratos retirados que tenían como jefe (inmediato, de área o gestor) a alguien del árbol.
@@ -50,21 +52,22 @@ async function listarDelArbol({ idsArbol, raizUsersCompanyId, soloPendientes = f
          WHERE ${DEL_ARBOL} AND ${ES_RETIRO_VIGENTE_CLARO}
            ${soloPendientes ? 'AND rm.fecha_retiro_rm IS NULL' : ''}
          ORDER BY rm.fecha_retiro_rm IS NOT NULL, r.fecha_retiro DESC, uc.nombre_propio`,
-        [idsArbol, idsArbol, idsArbol, raizUsersCompanyId, CLIENTE_RM]
+        [idsArbol, idsArbol, idsArbol, raizUsersCompanyId, CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM]
     );
     return filas;
 }
 
+// Pendientes (sin fecha en la RM) y total de retiros de T&T del árbol: con total 0 el jefe no tiene la opción (§122).
 async function contarPendientesDelArbol({ idsArbol, raizUsersCompanyId }, conn = db) {
-    if (idsArbol.length === 0) return 0;
+    if (idsArbol.length === 0) return { pendientes: 0, total: 0 };
     const [[fila]] = await conn.query(
-        `SELECT COUNT(*) AS total
+        `SELECT COALESCE(SUM(rm.fecha_retiro_rm IS NULL), 0) AS pendientes, COUNT(*) AS total
          ${FROM_RETIRO}
          LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
-         WHERE ${DEL_ARBOL} AND ${ES_RETIRO_VIGENTE_CLARO} AND rm.fecha_retiro_rm IS NULL`,
-        [idsArbol, idsArbol, idsArbol, raizUsersCompanyId, CLIENTE_RM]
+         WHERE ${DEL_ARBOL} AND ${ES_RETIRO_VIGENTE_CLARO}`,
+        [idsArbol, idsArbol, idsArbol, raizUsersCompanyId, CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM]
     );
-    return Number(fila.total);
+    return { pendientes: Number(fila.pendientes), total: Number(fila.total) };
 }
 
 // El retiro de Claro de este empleado si cuelga del árbol (para autorizar la escritura), o null.
@@ -75,7 +78,7 @@ async function retiroDelArbol({ idsArbol, raizUsersCompanyId, empleadoId }, conn
          ${FROM_RETIRO}
          WHERE ${DEL_ARBOL} AND ${ES_RETIRO_VIGENTE_CLARO} AND uc.id = ?
          LIMIT 1`,
-        [idsArbol, idsArbol, idsArbol, raizUsersCompanyId, CLIENTE_RM, empleadoId]
+        [idsArbol, idsArbol, idsArbol, raizUsersCompanyId, CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, empleadoId]
     );
     return filas[0] || null;
 }
@@ -102,7 +105,7 @@ async function contratoRetiradoParaAviso(empleadoId, conn = db) {
          ${FROM_RETIRO}
          WHERE uc.id = ? AND ${ES_RETIRO_VIGENTE_CLARO}
          LIMIT 1`,
-        [empleadoId, CLIENTE_RM]
+        [empleadoId, CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM]
     );
     return filas[0] || null;
 }

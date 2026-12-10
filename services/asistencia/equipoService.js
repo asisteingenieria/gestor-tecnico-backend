@@ -121,7 +121,7 @@ async function puedeVerEquipo(usersCompanyId) {
 }
 
 async function permisosEquipo(usersCompanyId) {
-    if (!usersCompanyId) return { puede_ver: false, puede_gestionar: false, ver_todas_campanias: false, ver_campania: false, ver_personal: false };
+    if (!usersCompanyId) return { puede_ver: false, puede_gestionar: false, ver_todas_campanias: false, ver_campania: false, ver_personal: false, ver_retiros: false };
     const [tienePersonal, puedeGestionar, extra, cargo] = await Promise.all([
         equipoRepo.tienePersonalACargo(usersCompanyId),
         equipoRepo.tieneEmpleadosACargo(usersCompanyId),
@@ -129,11 +129,14 @@ async function permisosEquipo(usersCompanyId) {
         equipoRepo.cargoDe(usersCompanyId)
     ]);
     const verTodas = Boolean(extra?.todas);
+    // ver_retiros (§122): la pestaña Retiros solo para quien gestiona y tiene retiros de T&T en su árbol (Kevin Buitrago).
+    const retiros = puedeGestionar ? await require('./retiroEquipoService').pendientes({ usersCompanyId }) : null;
     // ver_campania (§98, §101): el coordinador consulta además el personal de su centro de costo.
     // ver_personal (§115): pestaña Personal, solo jefes de área y directores (no coordinadores).
     return {
         puede_ver: tienePersonal || verTodas, puede_gestionar: puedeGestionar, ver_todas_campanias: verTodas,
-        ver_campania: Boolean(extra && !extra.todas), ver_personal: veraPersonalEquipo({ gestiona: puedeGestionar, cargo })
+        ver_campania: Boolean(extra && !extra.todas), ver_personal: veraPersonalEquipo({ gestiona: puedeGestionar, cargo }),
+        ver_retiros: Boolean(retiros?.aplica)
     };
 }
 
