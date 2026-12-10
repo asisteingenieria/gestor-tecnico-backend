@@ -277,6 +277,27 @@ function estadoAgente(estadoContrato) {
     return ['retirado', 'inactivo'].includes(String(estadoContrato).toLowerCase()) ? 'RETIRADO' : 'ACTIVO';
 }
 
+/**
+ * Instante por el que se ordena la RM (§73.6), más reciente primero: el retirado, por la última modificación del
+ * retiro (o su registro); el activo, por cuándo RRHH registró la ficha. Devuelve milisegundos o null.
+ */
+function instanteOrden(r) {
+    const v = r.estado_agente === 'RETIRADO'
+        ? (r.retiro_modificado_en || r.retiro_registrado_en || r.registrado_en)
+        : r.registrado_en;
+    const t = v ? new Date(v).getTime() : NaN;
+    return Number.isNaN(t) ? null : t;
+}
+
+/** Copia ordenada por instanteOrden, más reciente primero; sin fecha al final, por nombre. */
+function ordenarRecientes(registros) {
+    return [...registros].sort((a, b) => {
+        const ta = instanteOrden(a), tb = instanteOrden(b);
+        if (ta !== tb) return (tb ?? -Infinity) - (ta ?? -Infinity);
+        return String(a.nombre || '').localeCompare(String(b.nombre || ''));
+    });
+}
+
 function tipoPersonal(cargo) {
     const c = sinTildes(cargo || '').toUpperCase();
     if (/COORDINADOR/.test(c)) return 'coordinador';
@@ -368,6 +389,8 @@ function generarLibro(registros, requerimientos, XLSX = require('xlsx')) {
 
 module.exports = {
     CAMPOS_OPCION,
+    instanteOrden,
+    ordenarRecientes,
     tieneRequerimiento,
     cedulaPptConPrefijo,
     TIPOS_PERSONAL,

@@ -5,6 +5,23 @@
 // jefe de área y gestor de asistencia— deben registrar la fecha en que lo retiraron de la Red Maestra.
 // Hasta que no la registren, el retiro queda "pendiente" y el portal les muestra la alerta.
 
+// Desde §122 la fecha de retiro en la RM solo se registra para la campaña T&T (la de Kevin Buitrago): los retiros
+// de las demás campañas de Claro (HOGAR, MOVIL, PYMES…) no le aparecen a ningún jefe, no avisan a la campana y no
+// cuentan como pendientes para el admin. Por nombre de campaña (los ids difieren entre local y producción).
+const CAMPANIAS_FECHA_RETIRO_RM = ['T&T', 'TYT', 'T Y T'];
+
+function aplicaFechaRetiroRm(campania) {
+    return CAMPANIAS_FECHA_RETIRO_RM.includes(String(campania || '').trim().toUpperCase());
+}
+
+// Desde §122.1 la fecha la registra solo quien está en el parámetro `retiro_rm_cedulas` (migración 118, hoy Kevin
+// Buitrago): lista separada por comas, espacios o punto y coma; vacía = nadie (solo el admin desde la Red Maestra).
+const cedulasDe = (texto) => String(texto || '').split(/[\s,;]+/).map((c) => c.trim()).filter(Boolean);
+
+function registraFechaRetiroRm({ cedula, cedulasAutorizadas }) {
+    return Boolean(cedula) && cedulasDe(cedulasAutorizadas).includes(String(cedula).trim());
+}
+
 function textoFecha(valor) {
     if (!valor) return null;
     return valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor).slice(0, 10);
@@ -61,4 +78,4 @@ function errorFechaRetiroRm(fecha, { hoy, fechaIngreso }) {
     return null;
 }
 
-module.exports = { presentarRetiro, destinatariosAvisoRetiro, mensajeAvisoRetiro, errorFechaRetiroRm };
+module.exports = { presentarRetiro, destinatariosAvisoRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, CAMPANIAS_FECHA_RETIRO_RM, aplicaFechaRetiroRm, cedulasDe, registraFechaRetiroRm };

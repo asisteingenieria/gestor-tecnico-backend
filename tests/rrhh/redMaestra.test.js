@@ -212,3 +212,15 @@ test('si la cédula de la RM es la identificación secundaria en RRHH, la encuen
     assert.deepEqual(secundaria.errores, []);
     assert.ok(secundaria.advertencias.some((a) => a.includes('identificación secundaria: en RRHH es PA 6009999999')));
 });
+
+test('orden de la RM: activos por registro en RRHH, retirados por modificación/registro del retiro (§73.6)', () => {
+    const lista = rm.ordenarRecientes([
+        { nombre: 'A', estado_agente: 'ACTIVO', registrado_en: '2026-11-01T15:00:00Z' },
+        { nombre: 'B', estado_agente: 'RETIRADO', registrado_en: '2025-01-01T15:00:00Z',
+            retiro_registrado_en: '2026-12-01T15:00:00Z', retiro_modificado_en: '2026-12-09T15:00:00Z' },
+        { nombre: 'C', estado_agente: 'ACTIVO', registrado_en: '2026-12-05T15:00:00Z' },
+        { nombre: 'D', estado_agente: 'RETIRADO', registrado_en: '2024-01-01T15:00:00Z', retiro_registrado_en: '2026-11-20T15:00:00Z' },
+        { nombre: 'E', estado_agente: 'ACTIVO', registrado_en: null }
+    ]);
+    assert.deepEqual(lista.map((r) => r.nombre), ['B', 'C', 'D', 'A', 'E']);
+});
