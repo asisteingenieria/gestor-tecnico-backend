@@ -27,8 +27,8 @@ const ETIQUETA_CUMPLIMIENTO = {
 };
 
 const ENCABEZADOS_DOMINGOS = [
-    'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Fecha', 'Turno', 'Llegada', 'Último registro',
-    'Programadas (h)', 'Trabajadas (h)', 'Estado', 'Pagadas (h)', 'Dominical 90% (h)', 'Extra dominical 115% (h)', 'Horas de la semana'
+    'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Día', 'Fecha', 'Turno', 'Llegada', 'Último registro',
+    'Programadas (h)', 'Trabajadas (h)', 'Estado', 'Pagadas (h)', 'Dominical o festivo 90% (h)', 'Extra dominical 115% (h)', 'Horas de la semana'
 ];
 
 /**
@@ -42,6 +42,7 @@ function filasDomingos(domingos) {
         Nombre: texto(d.nombre),
         'Campaña': texto(d.campania),
         'Centro de costo': texto(d.centro_costo),
+        'Día': d.tipo === 'festivo' ? 'Festivo' : 'Domingo',
         Fecha: texto(d.fecha),
         Turno: d.hora_entrada && d.hora_salida ? `${d.hora_entrada} – ${d.hora_salida}` : '',
         Llegada: texto(d.entrada),
@@ -50,9 +51,9 @@ function filasDomingos(domingos) {
         'Trabajadas (h)': horasDe(d.minutos_trabajados),
         Estado: (ETIQUETA_CUMPLIMIENTO[d.estado] || d.estado) + (d.novedad ? ` (con novedad: ${d.novedad})` : ''),
         'Pagadas (h)': horasDe(d.minutos_pagados),
-        'Dominical 90% (h)': horasDe(d.minutos_dominical),
+        'Dominical o festivo 90% (h)': horasDe(d.minutos_dominical),
         'Extra dominical 115% (h)': horasDe(d.minutos_extra_dominical),
-        'Horas de la semana': horasDe(d.minutos_semana)
+        'Horas de la semana': d.minutos_semana == null ? '' : horasDe(d.minutos_semana)
     }));
 }
 
@@ -72,8 +73,8 @@ const ETIQUETA_CATEGORIA = {
     no_cumplida: 'No cumplida',
     rechazada: 'Rechazada',
     cancelada: 'Cancelada',
-    domingo_cumplido: 'Domingos cumplidos',
-    domingo_no_cumplido: 'Domingos no cumplidos'
+    domingo_cumplido: 'Domingos y festivos cumplidos',
+    domingo_no_cumplido: 'Domingos y festivos no cumplidos'
 };
 
 const ENCABEZADOS_CUMPLIMIENTO = [

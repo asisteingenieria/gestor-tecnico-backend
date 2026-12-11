@@ -108,8 +108,10 @@ async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta
  * (`semanaMalla.evaluarDomingo`) y clasifica lo pagado al 90 % o 115 % con el horario de toda la semana. Mismos
  * filtros que `horasExtraDelMes`.
  */
+// Desde §130 también los festivos de lunes a sábado con turno (`es_domingo` = 0): se pagan aparte, al 90 %.
 async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta }, conn = db) {
-    const condiciones = ['ha.fecha BETWEEN ? AND ?', 'DAYOFWEEK(ha.fecha) = 1', 'ha.es_descanso = 0'];
+    const condiciones = ['ha.fecha BETWEEN ? AND ?', 'ha.es_descanso = 0',
+        '(DAYOFWEEK(ha.fecha) = 1 OR ha.fecha IN (SELECT fc.fecha FROM festivo_colombia fc))'];
     const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
     if (jefeId != null) {
         condiciones.push(`${gestorDe('c')} = ?`);
@@ -129,6 +131,7 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
                 car.nombre AS cargo,
                 ${SALARIO_VIGENTE} AS salario,
                 DATE_FORMAT(ha.fecha, '%Y-%m-%d') AS fecha,
+                DAYOFWEEK(ha.fecha) = 1 AS es_domingo,
                 TIME_FORMAT(ha.hora_entrada, '%H:%i:%s') AS hora_entrada,
                 TIME_FORMAT(ha.hora_salida, '%H:%i:%s') AS hora_salida,
                 ha.minutos_almuerzo,
@@ -159,6 +162,7 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
         cargo: f.cargo,
         salario: f.salario != null ? Number(f.salario) : null,
         fecha: f.fecha,
+        es_domingo: Boolean(f.es_domingo),
         hora_entrada: f.hora_entrada,
         hora_salida: f.hora_salida,
         minutos_almuerzo: Number(f.minutos_almuerzo) || 0,

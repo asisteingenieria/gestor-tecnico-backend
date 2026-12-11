@@ -5786,3 +5786,62 @@ incapacidad; en el reporte no se veía por qué.
   sale "No cumplió" sin motivo.
 - En local: Yurani Orjuela, domingo 22-nov, "No cumplió · con novedad: Licencia de Maternidad".
 - 606 tests. Sin migración.
+
+## 128. El jefe de área ve la asistencia de todo su centro de costo, aunque otro le asigne el horario (2026-12-11)
+
+Caso: Kevin Alejandro Vargas Moreno es GTR de la campaña WORKFORCE, pero su centro de costo es 2411112 - CBAH WHATSAPP,
+de Hogar. Su horario lo asigna otra persona, y Mayra Barbosa (jefe de operaciones de Hogar) no lo veía. Pedido: que el
+jefe de área del centro vea su asistencia y su histórico, sin asignarle horario.
+
+- **Regla:** el jefe de área de un centro de costo es quien figura como `jefe_area_id` de más contratos activos de ese
+  centro (en empate, todos los empatados). Ve en **consulta** a todo el personal activo del centro: Equipo hoy,
+  histórico, trazabilidad, novedades del equipo y avisos en vivo. No gana escritura: horarios, horas extra y
+  correcciones siguen siendo de quien gestiona a la persona (`GESTOR`, `esSubordinado`), y en la pantalla esa gente sale
+  con `directo: false`.
+- **Implementación:** `equipoRepository` suma una cuarta línea al árbol de consulta (`JEFE_CENTRO_CTE` + `UNION` en
+  `LINEAS_CTE`), que usan `idsDelArbol` (y con él `esDelArbol`, `listaEmpleadosDelArbol`, `assertEmpleadoEnArbol`) y
+  `ancestrosDe`. Sube por el árbol: el director del jefe de área también ve a esa gente. Un backoffice del centro solo
+  lo ve un jefe de backoffice (§87).
+- **En local**, nadie pierde a nadie. Ganan: Mayra +5 (CBAH WHATSAPP, CBAH OUTBOUND, CBAM WEB CALL BACK), Kevin
+  Buitrago +16, Nelson Acero +14, German Arias +10, Nuncira +4, Carlos Julián Salomón +2, Marta Rondón +4 (datos de
+  prueba). En producción, Kevin Vargas (CBAH WHATSAPP) le aparecerá a Mayra si ella es la jefe de área con más gente en
+  ese centro, como en local.
+- **Ojo:** el jefe de un centro sale de los datos de RRHH (`jefe_area_id`). Si en un centro RRHH tiene a otro jefe de
+  área con más personas, ese es quien lo ve.
+- 606 tests. Sin migración.
+
+## 129. Las horas del festivo trabajado no cuentan para las 42 h de la malla (2026-12-11)
+
+Caso: la malla `plantilla_malla_2026-12-12_a_2026-12-31` no cargaba. Bryan Galeano, semana del 21 al 27-dic: lunes a
+jueves 7,5 h, **festivo del 25 trabajado 8 h**, sábado descanso y domingo 8 h = 46 h. La regla de §107 solo deja pasar
+de 42 h trabajando el domingo y sin ningún descanso, y el festivo contaba como horas normales.
+
+- **Regla nueva (decidida con el usuario):** lo trabajado en un festivo de lunes a sábado no cuenta para las 42 h,
+  porque se paga aparte con recargo festivo, como el domingo. Las 42 h se miden con las horas ordinarias (la semana sin
+  lo trabajado en festivos). Un festivo en domingo sigue la regla del domingo. Se mantiene §90.3: en semana con festivo
+  no se exige llegar a 42 h, solo no pasarse.
+- `semanaMalla.validarSemanas` (`minutosEnFestivo`): el mensaje de desajuste dice "Suma X sin contar las Y del
+  festivo". El 90 %/115 % del domingo también se mide con las horas ordinarias, en la malla y en el reporte de horas
+  extra (`domingosDetallados` recibe `festivos`, y `reporteHorasExtraService.domingosDelMes` los consulta con
+  `festivoRepository.sonFestivos`).
+- Con el Excel real (previsualización de Workforce en local): carga. La semana de Bryan queda en 38 h ordinarias y su
+  domingo 27 todo al 90 %. Queda 1 fila sin diligenciar (fila 110, Hanny Poloche, domingo 20-dic, vacía) y 7 semanas
+  sin validar por los bordes del rango.
+- El reporte de horas extra muestra y paga el festivo trabajado desde §130 (antes solo los domingos,
+  §107/§125).
+- 607 tests. Sin migración.
+
+## 130. El reporte de horas extra muestra y paga el festivo trabajado (2026-12-11)
+
+Decidido con el usuario tras §129: el festivo trabajado de lunes a sábado se ve y se paga en el reporte de horas extra,
+como el domingo de la malla (§107, §125).
+
+- `reporteHorasExtraRepository.domingosConTurno` trae además los festivos con turno (`festivo_colombia`), con
+  `es_domingo`. Cada registro de `cumplimiento.domingos` lleva `tipo: 'domingo' | 'festivo'`.
+- **Pago:** `semanaMalla.festivoTrabajado` (con test): lo trabajado hasta lo programado, **todo al 90 %** (clase
+  `dominicales_festivas`); nunca al 115 %, porque no cuenta para las 42 h (§129). Mismo cumplimiento que el domingo:
+  cumplió, parcial, no cumplió, sin cerrar, con la novedad de RRHH si la hay (§127). Un festivo en domingo es domingo.
+- **Pantalla:** "Festivo 25/12" en vez de "Dom"; los cuadros pasan a "Domingos y festivos cumplidos / no cumplidos";
+  la tabla dice "Día". **Excel:** hoja "Domingos y festivos" con columna "Día" y "Dominical o festivo 90% (h)".
+- En local: Deinise Quintero, festivo 8-dic, llegó 07:57, último registro 20:02, 7 h pagadas al 90 %.
+- 608 tests. Sin migración.

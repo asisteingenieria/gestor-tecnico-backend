@@ -19,6 +19,9 @@
  *   - Un libre aprobado (§86) cuenta como día de descanso.
  *   - Semana con festivo (§90.3): no se exige llegar a las horas, solo no pasarse. El festivo que no se trabaja
  *     (descanso o sin horas) cuenta como el día de descanso de la semana.
+ *   - Festivo trabajado (§129, 2026-12-11): sus horas no cuentan para las 42 h, porque se pagan aparte con recargo
+ *     festivo, como el domingo. Las 42 h (y el 90 %/115 % del domingo) se miden con las horas ordinarias: la semana sin
+ *     lo trabajado en festivos de lunes a sábado. Un festivo en domingo sigue la regla del domingo.
  */
 
 const { NOVEDADES_DESCANSO } = require('./mallaHorarios');
@@ -123,12 +126,16 @@ function validarSemanas({ filas, existentes, novedadesRrhh = [], minutosSemana, 
                 continue;
             }
 
-            const minutos = dias.reduce((acc, d) => acc + minutosDelDia(d), 0);
+            const total = dias.reduce((acc, d) => acc + minutosDelDia(d), 0);
+            const minutosFestivo = minutosEnFestivo(fechas, dias, festivos);
+            const minutos = total - minutosFestivo; // horas ordinarias (§129)
             const festivosSemana = fechas.filter((f) => festivos.has(f));
             const descansos = dias.filter((d, i) => d.esDescanso || (festivos.has(fechas[i]) && minutosDelDia(d) === 0)).length;
             const minutosDomingo = minutosDelDia(dias[6]);
             const exceso = minutos - minutosSemana;
-            const suma = `Suma ${textoHoras(minutos)}`;
+            const suma = minutosFestivo > 0
+                ? `Suma ${textoHoras(minutos)} sin contar las ${textoHoras(minutosFestivo)} del festivo`
+                : `Suma ${textoHoras(minutos)}`;
             const problemas = [];
             if (minutos < minutosSemana && festivosSemana.length === 0) problemas.push(`${suma}: le faltan ${textoHoras(minutosSemana - minutos)} para las ${textoHoras(minutosSemana)}`);
             // Pasarse solo se acepta trabajando el domingo sin descansar en la semana, y el exceso tiene que caber en el
@@ -140,7 +147,7 @@ function validarSemanas({ filas, existentes, novedadesRrhh = [], minutosSemana, 
                 else if (exceso > minutosDomingo) problemas.push(`${pasa} y el domingo solo tiene ${textoHoras(minutosDomingo)}: lo que pasa de las ${textoHoras(minutosSemana)} tiene que caber en el domingo`);
             }
             if (problemas.length > 0) {
-                desajustes.push({ ...comun, filas: filasExcel, minutos, horas: textoHoras(minutos), dias_descanso: descansos, problemas });
+                desajustes.push({ ...comun, filas: filasExcel, minutos, horas: textoHoras(minutos), minutos_festivo: minutosFestivo, dias_descanso: descansos, problemas });
             } else if (minutosDomingo > 0) {
                 domingos.push({ ...comun, fecha: fechas[6], minutos_semana: minutos, ...clasificarDomingo({ minutosSemana, minutosTotales: minutos, minutosDomingo }) });
             }
@@ -148,6 +155,20 @@ function validarSemanas({ filas, existentes, novedadesRrhh = [], minutosSemana, 
     }
     const orden = (a, b) => (a.nombre ?? '').localeCompare(b.nombre ?? '') || a.semana_desde.localeCompare(b.semana_desde);
     return { desajustes: desajustes.sort(orden), sinValidar: sinValidar.sort(orden), domingos: domingos.sort(orden) };
+}
+
+/**
+ * Festivo trabajado de lunes a sábado (§130): se paga lo trabajado hasta lo programado, todo al 90 % (recargo
+ * festivo). No es hora extra: no cuenta para las 42 h de la semana (§129).
+ */
+function festivoTrabajado({ minutosProgramados, minutosTrabajados }) {
+    const pagado = Math.min(Math.max(0, Number(minutosProgramados) || 0), Math.max(0, Number(minutosTrabajados) || 0));
+    return { minutos_programados: Number(minutosProgramados) || 0, minutos_pagados: pagado, minutos_dominical: pagado, minutos_extra_dominical: 0, minutos_semana: null };
+}
+
+/** Minutos trabajados en festivos de lunes a sábado de una semana (§129): no cuentan para las horas semanales. */
+function minutosEnFestivo(fechas, dias, festivos) {
+    return fechas.slice(0, 6).reduce((acc, f, i) => acc + (festivos.has(f) && dias[i] ? minutosDelDia(dias[i]) : 0), 0);
 }
 
 /**
@@ -177,9 +198,9 @@ function rangoDeSemanas(fechas) {
  * @param {number} p.minutosSemana  42 h = 2520
  * @returns {Map<number, { dominicales_festivas: number, extras_dominicales_festivas: number }>} minutos por persona
  */
-function domingosDelReporte({ domingos, horarios, minutosSemana }) {
+function domingosDelReporte({ domingos, horarios, minutosSemana, festivos = new Set() }) {
     const porPersona = new Map();
-    for (const d of domingosDetallados({ domingos, horarios, minutosSemana })) {
+    for (const d of domingosDetallados({ domingos, horarios, minutosSemana, festivos })) {
         if (d.minutos_pagados === 0) continue;
         const acc = porPersona.get(d.users_company_id) ?? { dominicales_festivas: 0, extras_dominicales_festivas: 0 };
         acc.dominicales_festivas += d.minutos_dominical;
@@ -194,14 +215,16 @@ function domingosDelReporte({ domingos, horarios, minutosSemana }) {
  * domingo, lo que se paga (lo trabajado hasta lo programado) y cuánto va al 90 % y al 115 %. Un domingo con 0 minutos
  * trabajados sale con todo en 0. Cada registro conserva los campos que trae `domingos`.
  */
-function domingosDetallados({ domingos, horarios, minutosSemana }) {
+// `festivos` (§129): fechas 'YYYY-MM-DD' festivas; lo programado en festivos de lunes a sábado no cuenta para la semana.
+function domingosDetallados({ domingos, horarios, minutosSemana, festivos = new Set() }) {
     const porDia = new Map(horarios.map((h) => [`${h.users_company_id}|${fechaIso(h.fecha)}`, diaDeExistente(h)]));
     return domingos.map((d) => {
         const fecha = fechaIso(d.fecha);
         const semana = diasDeSemana(lunesDe(fecha)).map((f) => porDia.get(`${d.users_company_id}|${f}`));
         const programado = minutosDelDia(semana[6] ?? { esDescanso: true });
         const pagado = Math.min(programado, Math.max(0, Number(d.minutos_trabajados) || 0));
-        const total = semana.reduce((acc, dia) => acc + (dia ? minutosDelDia(dia) : 0), 0);
+        const fechas = diasDeSemana(lunesDe(fecha));
+        const total = semana.reduce((acc, dia) => acc + (dia ? minutosDelDia(dia) : 0), 0) - minutosEnFestivo(fechas, semana, festivos);
         const c = pagado > 0
             ? clasificarDomingo({ minutosSemana, minutosTotales: total - programado + pagado, minutosDomingo: pagado })
             : { minutos_dominical: 0, minutos_extra_dominical: 0 };
@@ -209,4 +232,4 @@ function domingosDetallados({ domingos, horarios, minutosSemana }) {
     });
 }
 
-module.exports = { validarSemanas, rangoDeSemanas, lunesDe, diasDeSemana, minutosDelDia, textoHoras, clasificarDomingo, domingosDelReporte, domingosDetallados, NOVEDADES_SIN_VALIDAR };
+module.exports = { validarSemanas, rangoDeSemanas, lunesDe, diasDeSemana, minutosDelDia, textoHoras, clasificarDomingo, domingosDelReporte, domingosDetallados, festivoTrabajado, NOVEDADES_SIN_VALIDAR };
