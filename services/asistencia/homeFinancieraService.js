@@ -32,7 +32,7 @@ async function resumen({ periodo }) {
     const [asistencia, asistenciaAnterior, reportes, nomina, ingresos, retiros, novedades, tramos, factores, salariosMinimos] = await Promise.all([
         financieraService.resumenMensual({ periodo }),
         financieraService.resumenMensual({ periodo: periodoAnterior }),
-        Promise.all(periodos.map((p) => reporteService.reporteFinanciera({ periodo: p }))),
+        Promise.all(periodos.map((p) => reporteService.reporteFinanciera({ periodo: p, conPorEstado: false }))),
         indicadoresRepo.nominaPorCampania(),
         indicadoresRepo.ingresosPorMes(rangoTendencia),
         indicadoresRepo.retirosPorMes(rangoTendencia),

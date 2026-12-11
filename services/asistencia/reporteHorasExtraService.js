@@ -33,29 +33,83 @@ async function miReporte({ jefeUsersCompanyId, periodo }) {
  * con el valor en dinero de cada hora extra, agrupado por campaña y con totales.
  */
 // `conDinero: false` (Workforce, recursoshumanos §65): solo horas, sin valor hora, pesos ni salario.
-async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true }) {
+// Siempre trae `por_estado`: cuántas horas extra del mes hay en cada estado (pendiente, por cumplir, cumplida, no
+// cumplida, rechazada, cancelada) y sus horas (§124). Con `estado`, en vez del reporte por empleado trae
+// `horas_extra`: una fila por hora extra de ese estado.
+// `conPorEstado: false` (Home de financiera, Excel completo) se salta la consulta de la auditoría si no hay `estado`.
+async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true, estado = null, conPorEstado = true }) {
     assertPeriodo(periodo);
+    assertEstado(estado);
     const { desde, hasta } = rangoDelMes(periodo);
     // Financiera ve todas las aprobadas (también por cumplir y no cumplidas) y decide a quién paga (§113.1); los
     // totales solo suman lo cumplido.
-    const crudas = await crudasDelMes({ campaniaId, desde, hasta, soloPagables: false });
+    const [crudas, auditoria] = await Promise.all([
+        estado ? [] : crudasDelMes({ campaniaId, desde, hasta, soloPagables: false }),
+        estado || conPorEstado ? auditoriaDelMes({ campaniaId, desde, hasta }) : null
+    ]);
+    const base = { periodo, con_dinero: conDinero, estado, ...(auditoria ? { por_estado: cumplimiento.resumenPorCategoria(auditoria) } : {}) };
+    if (estado) return { ...base, horas_extra: horasExtraDeEstado(auditoria, estado) };
     const filas = crudas.map((c) => {
         const fila = { ...reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero }), cumplimiento: c.cumplimiento };
         if (!conDinero) delete fila.salario;
         return fila;
     });
     return {
-        periodo,
-        con_dinero: conDinero,
+        ...base,
         filas,
         por_campania: agruparPorCampania(filas),
         totales: reglas.totalesDe(filas)
     };
 }
 
-/** El mismo reporte en Excel (hoja "Horas extra" y hoja "Resumen"). */
-async function excelFinanciera({ periodo, campaniaId = null, conDinero = true }) {
-    const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero });
+function assertEstado(estado) {
+    if (estado && !cumplimiento.CATEGORIAS.includes(estado)) throw new ValidacionError('Estado de hora extra no válido');
+}
+
+// Las horas extra de la auditoría en un estado, sin salario (Workforce no lo ve y la lista no lo necesita).
+function horasExtraDeEstado(auditoria, estado) {
+    return auditoria
+        .filter((h) => h.categoria === estado)
+        .map(({ salario, aclaraciones, ...h }) => h); // eslint-disable-line no-unused-vars
+}
+
+/**
+ * Excel de un solo estado (§124): una hoja con las horas extra de ese estado (las columnas de la hoja
+ * "Cumplimiento") y el resumen del mes por estado.
+ */
+async function excelDeEstado({ periodo, campaniaId, estado }) {
+    const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero: false, estado });
+    const etiqueta = reportesExcel.ETIQUETA_CATEGORIA[estado];
+    const libro = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(reportesExcel.filasCumplimiento(reporte.horas_extra), { header: reportesExcel.ENCABEZADOS_CUMPLIMIENTO });
+    ws['!cols'] = reportesExcel.ENCABEZADOS_CUMPLIMIENTO.map((h) => ({ wch: h === 'Nombre' || h === 'Motivo' ? 36 : Math.max(10, h.length + 2) }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    XLSX.utils.book_append_sheet(libro, ws, etiqueta.slice(0, 31));
+    const { cantidad, horas } = reporte.por_estado[estado];
+    const resumen = XLSX.utils.aoa_to_sheet([
+        ['Periodo', periodo],
+        ['Campaña', campaniaId ? (reporte.horas_extra[0]?.campania || String(campaniaId)) : 'Todas'],
+        ['Estado', etiqueta],
+        ['Horas extra', cantidad],
+        ['Horas', horas],
+        [],
+        ['Horas extra del mes por estado', 'Cantidad', 'Horas'],
+        ...cumplimiento.CATEGORIAS.map((c) => [reportesExcel.ETIQUETA_CATEGORIA[c], reporte.por_estado[c].cantidad, reporte.por_estado[c].horas])
+    ]);
+    resumen['!cols'] = [{ wch: 32 }, { wch: 14 }, { wch: 12 }];
+    XLSX.utils.book_append_sheet(libro, resumen, 'Resumen');
+    return {
+        nombre: `horas_extra_${periodo}_${estado}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
+/** El mismo reporte en Excel (hoja "Horas extra" y hoja "Resumen"). Con `estado`, solo las de ese estado (§124). */
+async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, estado = null }) {
+    assertPeriodo(periodo);
+    assertEstado(estado);
+    if (estado) return excelDeEstado({ periodo, campaniaId, estado });
+    const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero, conPorEstado: false });
     const { desde, hasta } = rangoDelMes(periodo);
     const auditoria = await auditoriaDelMes({ campaniaId, desde, hasta });
     const libro = XLSX.utils.book_new();

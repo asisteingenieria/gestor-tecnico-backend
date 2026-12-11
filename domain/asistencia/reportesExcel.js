@@ -3,6 +3,7 @@
 // lo que ya calcularon los servicios y devuelve objetos { encabezado: valor }; el libro lo escribe el servicio.
 const { instanteATextoBogota } = require('../../utils/fechaBogota');
 const { CLASES } = require('./reporteHorasExtra');
+const { minutosDeCategoria } = require('./cumplimientoHoraExtra');
 
 const ETIQUETA_CLASE = {
     recargo_nocturno: 'Recargo nocturno',
@@ -74,8 +75,7 @@ function resumenAuditoria(auditoria) {
     for (const [categoria, etiqueta] of Object.entries(ETIQUETA_CATEGORIA)) {
         const de = auditoria.filter((h) => h.categoria === categoria);
         if (de.length === 0) continue;
-        const minutos = de.reduce((acc, h) => acc + (categoria === 'cumplida' ? h.minutos_cumplidos
-            : ['pendiente', 'rechazada', 'cancelada'].includes(categoria) ? h.minutos_solicitados : h.minutos_aprobados), 0);
+        const minutos = de.reduce((acc, h) => acc + minutosDeCategoria(h), 0);
         filas.push([etiqueta, de.length, horasDe(minutos)]);
     }
     return filas;

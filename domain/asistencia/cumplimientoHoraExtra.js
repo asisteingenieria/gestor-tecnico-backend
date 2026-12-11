@@ -109,7 +109,31 @@ function categoriaDe(estadoSolicitud, estadoCumplimiento = null) {
     return 'cumplida';
 }
 
+// Las categorías en el orden en que se muestran (filtro de estado del reporte de financiera y Workforce, §124).
+const CATEGORIAS = ['pendiente', 'por_cumplir', 'cumplida', 'no_cumplida', 'rechazada', 'cancelada'];
+
+/**
+ * Minutos con que cuenta una hora extra de la auditoría en su categoría: las cumplidas, lo cumplido; las que no se
+ * decidieron (pendiente, rechazada, cancelada), lo solicitado; las aprobadas por cumplir o no cumplidas, lo aprobado.
+ */
+function minutosDeCategoria(h) {
+    if (h.categoria === 'cumplida') return Number(h.minutos_cumplidos) || 0;
+    if (['pendiente', 'rechazada', 'cancelada'].includes(h.categoria)) return Number(h.minutos_solicitados) || 0;
+    return Number(h.minutos_aprobados) || 0;
+}
+
 const horas = (minutos) => Math.round((minutos / 60) * 100) / 100;
+
+/** Cuántas horas extra hay en cada categoría y sus horas: { pendiente: { cantidad, horas }, ... }. */
+function resumenPorCategoria(auditoria) {
+    const resumen = Object.fromEntries(CATEGORIAS.map((c) => [c, { cantidad: 0, minutos: 0 }]));
+    for (const h of auditoria) {
+        if (!resumen[h.categoria]) continue;
+        resumen[h.categoria].cantidad += 1;
+        resumen[h.categoria].minutos += minutosDeCategoria(h);
+    }
+    return Object.fromEntries(Object.entries(resumen).map(([c, r]) => [c, { cantidad: r.cantidad, horas: horas(r.minutos) }]));
+}
 
 /**
  * Resumen del cumplimiento de una persona en el mes a partir del detalle de sus horas extra
@@ -130,4 +154,4 @@ function resumenDe(detalle) {
     return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
 }
 
-module.exports = { ESTADOS, franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
+module.exports = { ESTADOS, CATEGORIAS, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
