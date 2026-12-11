@@ -164,8 +164,8 @@ test('semana con festivo: menos de 42 h pasa, más de 42 h no, y el festivo sin 
     // El festivo sin trabajar es el descanso de la semana: trabaja los otros 6 días.
     const festivoEsDescanso = SEMANA.map((f, i) => (i === 1 ? descanso(f) : turno(f, '08:00', '14:00', 0)));
     assert.equal(validar(festivoEsDescanso, { festivos }).desajustes.length, 0);
-    // Pasarse de 42 h sigue siendo desajuste.
-    const pasada = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '16:00')), descanso(SEMANA[6])];
+    // Pasarse de 42 h sigue siendo desajuste: 6 días de 8,5 h = 51 h, 42,5 h sin el festivo (§129).
+    const pasada = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '17:00')), descanso(SEMANA[6])];
     assert.match(validar(pasada, { festivos }).desajustes[0].problemas[0], /se pasa/);
 });
 
@@ -189,4 +189,37 @@ test('§125: domingosDetallados trae un registro por domingo, también los de 0 
     assert.equal(trabajado.extra, 'x');
     assert.equal(ausente.minutos_pagados, 0);
     assert.equal(ausente.minutos_dominical + ausente.minutos_extra_dominical, 0);
+});
+
+// Festivo trabajado (asistencia.md §129): caso Bryan Galeano, semana del 21 al 27-dic-2026 con Navidad el viernes.
+test('§129: las horas del festivo trabajado no cuentan para las 42 h, ni para el 115 % del domingo', () => {
+    const NAVIDAD = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27'];
+    const festivos = new Set(['2026-12-25']);
+    // Lun-jue 7,5 h, festivo 8 h, sábado descanso, domingo 8 h: 46 h en total, 38 h ordinarias.
+    const semana = [...NAVIDAD.slice(0, 4).map((f) => turno(f, '13:00', '21:30', 60)), turno(NAVIDAD[4], '08:00', '17:00', 60),
+        descanso(NAVIDAD[5]), turno(NAVIDAD[6], '08:00', '17:00', 60)];
+    const r = validar(semana, { festivos });
+    assert.equal(r.desajustes.length, 0);
+    assert.equal(r.domingos[0].minutos_semana, 38 * 60);
+    assert.equal(r.domingos[0].minutos_extra_dominical, 0);
+    // Sin festivo es la regla de siempre: 46 h con un descanso no carga.
+    assert.match(validar(semana).desajustes[0].problemas[0], /se pasa 4 h/);
+    // Ordinarias por encima de 42 h siguen sin cargar, y el mensaje dice cuánto fue del festivo.
+    const larga = [...NAVIDAD.slice(0, 4).map((f) => turno(f, '08:00', '20:00', 60)), turno(NAVIDAD[4], '08:00', '17:00', 60),
+        descanso(NAVIDAD[5]), descanso(NAVIDAD[6])];
+    assert.match(validar(larga, { festivos }).desajustes[0].problemas[0], /44 h sin contar las 8 h del festivo/);
+    // El reporte de domingos tampoco cuenta el festivo para el 115 %.
+    const horarios = semana.map((d) => ({ users_company_id: 1, fecha: d.fecha, es_descanso: d.esDescanso ? 1 : 0, hora_entrada: d.horaEntrada, hora_salida: d.horaSalida, minutos_almuerzo: d.minutosAlmuerzo }));
+    const [dom] = domingosDetallados({ domingos: [{ users_company_id: 1, fecha: NAVIDAD[6], minutos_trabajados: 480 }], horarios, minutosSemana: MIN_42, festivos });
+    assert.equal(dom.minutos_extra_dominical, 0);
+    assert.equal(dom.minutos_dominical, 480);
+});
+
+// Festivo trabajado en el reporte de horas extra (asistencia.md §130).
+const { festivoTrabajado } = require('../../domain/asistencia/semanaMalla');
+test('§130: el festivo trabajado se paga hasta lo programado, todo al 90 %', () => {
+    assert.deepEqual(festivoTrabajado({ minutosProgramados: 480, minutosTrabajados: 500 }),
+        { minutos_programados: 480, minutos_pagados: 480, minutos_dominical: 480, minutos_extra_dominical: 0, minutos_semana: null });
+    assert.equal(festivoTrabajado({ minutosProgramados: 480, minutosTrabajados: 300 }).minutos_dominical, 300);
+    assert.equal(festivoTrabajado({ minutosProgramados: 480, minutosTrabajados: 0 }).minutos_pagados, 0);
 });

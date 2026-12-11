@@ -5,6 +5,7 @@ const cumplimiento = require('../../domain/asistencia/cumplimientoHoraExtra');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
+const festivoRepo = require('../../repositories/asistencia/festivoRepository');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
 const { rangoDelMes, instanteATextoBogota } = require('../../utils/fechaBogota');
@@ -164,7 +165,7 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, e
         const wsDomingos = XLSX.utils.json_to_sheet(filasDomingos, { header: reportesExcel.ENCABEZADOS_DOMINGOS });
         wsDomingos['!cols'] = reportesExcel.ENCABEZADOS_DOMINGOS.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, h.length + 2) }));
         wsDomingos['!autofilter'] = { ref: wsDomingos['!ref'] };
-        XLSX.utils.book_append_sheet(libro, wsDomingos, 'Domingos');
+        XLSX.utils.book_append_sheet(libro, wsDomingos, 'Domingos y festivos');
     }
     const t = reporte.totales;
     const resumen = XLSX.utils.aoa_to_sheet([
@@ -220,6 +221,7 @@ async function auditoriaDelMes({ campaniaId = null, desde, hasta }, ahora = new 
 
 const sinMinutos = () => Object.fromEntries(reglas.CLASES.map((c) => [c, 0]));
 const horaMinuto = (instante) => instanteATextoBogota(instante).slice(11, 16);
+const fechaTexto = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : String(f).slice(0, 10));
 const hhmm = (hora) => (hora ? String(hora).slice(0, 5) : null);
 
 /**
@@ -337,19 +339,27 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
     const ids = [...new Set(evaluados.map(({ d }) => d.users_company_id))];
     const primerLunes = semanaMalla.lunesDe(evaluados.map(({ d }) => d.fecha).sort()[0]);
     const horarios = await horarioAsignadoRepo.findRangoPorEmpleados(ids, primerLunes, hasta);
-    const detallados = semanaMalla.domingosDetallados({
-        domingos: evaluados.map(({ d, r }) => ({
-            users_company_id: d.users_company_id, fecha: d.fecha,
-            minutos_trabajados: cumplimiento.esPagable(r.estado) ? r.minutos_trabajados : 0
-        })),
+    // Lo trabajado en festivos no cuenta para las 42 h de la semana (§129).
+    const festivos = await festivoRepo.sonFestivos([...new Set(horarios.map((h) => fechaTexto(h.fecha)))]);
+    const pagables = ({ r }) => (cumplimiento.esPagable(r.estado) ? r.minutos_trabajados : 0);
+    // Domingos: 90 % o 115 % según la semana (§107). Festivos de lunes a sábado: todo al 90 % (§130).
+    const soloDomingos = evaluados.filter(({ d }) => d.es_domingo !== false);
+    const porDomingo = new Map(semanaMalla.domingosDetallados({
+        festivos,
+        domingos: soloDomingos.map((e) => ({ users_company_id: e.d.users_company_id, fecha: e.d.fecha, minutos_trabajados: pagables(e) })),
         horarios,
         minutosSemana: horasSemana * 60
-    });
-    return detallados.map((x, i) => {
-        const { d, r } = evaluados[i];
+    }).map((x, i) => [soloDomingos[i], x]));
+    return evaluados.map((e) => {
+        const { d, r } = e;
+        const x = porDomingo.get(e) ?? semanaMalla.festivoTrabajado({
+            minutosProgramados: semanaMalla.minutosDelDia({ esDescanso: false, horaEntrada: d.hora_entrada, horaSalida: d.hora_salida, minutosAlmuerzo: d.minutos_almuerzo }),
+            minutosTrabajados: pagables(e)
+        });
         return {
             ...datosEmpleado(d),
             fecha: d.fecha,
+            tipo: d.es_domingo === false ? 'festivo' : 'domingo',
             hora_entrada: hhmm(d.hora_entrada),
             hora_salida: hhmm(d.hora_salida),
             estado: r.estado,

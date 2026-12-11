@@ -174,7 +174,21 @@ async function listaEmpleadosACargo(directorUsersCompanyId, conn = db) {
 // abajo. Para ESCRIBIR (horarios, horas extra, correcciones) sigue valiendo solo GESTOR: esSubordinado y
 // listaEmpleadosACargo.
 // Desde §87 un backoffice cuelga solo de quien lo gestiona (la Jefe de Backoffice) y de sus jefes que sean de backoffice.
-const LINEAS_CTE = `lineas AS (
+// Desde §128 hay una cuarta línea, solo de CONSULTA: el jefe de área de un centro de costo ve a todo el personal de ese
+// centro aunque otro le asigne el horario (caso Kevin Vargas, GTR de Workforce con centro CBAH WHATSAPP de Hogar, que
+// ve Mayra Barbosa). El jefe de área de un centro es quien figura como `jefe_area_id` de más contratos activos de ese
+// centro (en empate, todos los empatados). No da escritura: esSubordinado y listaEmpleadosACargo siguen con GESTOR.
+const JEFE_CENTRO_CTE = `jefe_centro AS (
+        SELECT centro_id, jefe_id
+          FROM (SELECT c.centro_costo_idcentro_costo AS centro_id, c.jefe_area_id AS jefe_id,
+                       RANK() OVER (PARTITION BY c.centro_costo_idcentro_costo ORDER BY COUNT(*) DESC) AS puesto
+                  FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+                 WHERE ec.nombre IN (?, ?) AND c.jefe_area_id IS NOT NULL AND c.centro_costo_idcentro_costo IS NOT NULL
+                 GROUP BY c.centro_costo_idcentro_costo, c.jefe_area_id) t
+         WHERE puesto = 1
+    )`;
+const LINEAS_CTE = `${JEFE_CENTRO_CTE},
+    lineas AS (
         SELECT c.users_company_id AS empleado_id, c.jefe_inmediato_id AS jefe_id
           FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          WHERE ec.nombre IN (?, ?) AND c.jefe_inmediato_id IS NOT NULL AND ${lineaVisible('c', 'jefe_inmediato_id')}
@@ -186,8 +200,14 @@ const LINEAS_CTE = `lineas AS (
         SELECT c.users_company_id, ${GESTOR}
           FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          WHERE ec.nombre IN (?, ?) AND ${GESTOR} IS NOT NULL
+        UNION
+        SELECT c.users_company_id, jc.jefe_id
+          FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+          JOIN jefe_centro jc ON jc.centro_id = c.centro_costo_idcentro_costo
+         WHERE ec.nombre IN (?, ?) AND c.users_company_id <> jc.jefe_id
+           AND (NOT ${ES_BACKOFFICE('c')} OR jc.jefe_id IN ${PERSONAL_BACKOFFICE})
     )`;
-const PARAMS_LINEAS = [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS];
+const PARAMS_LINEAS = [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS];
 
 // ¿Es jefe inmediato, jefe de área o gestor de alguien con contrato activo? Abre las pantallas de
 // consulta del equipo (canVerEquipo), no las de gestión (canDirigirEquipo, que es solo GESTOR).
