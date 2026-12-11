@@ -138,3 +138,29 @@ test('una jornada que quedó abierta en un día pasado no deja la hora extra pro
     assert.equal(r.estado, 'parcial');
     assert.equal(r.minutos_cumplidos, 70);
 });
+
+// Filtro por estado del reporte de financiera y Workforce (asistencia.md §124).
+const { resumenPorCategoria, minutosDeCategoria, CATEGORIAS } = require('../../domain/asistencia/cumplimientoHoraExtra');
+
+test('§124: cada categoría cuenta sus horas: cumplidas lo cumplido, pendientes lo solicitado, aprobadas lo aprobado', () => {
+    assert.equal(minutosDeCategoria({ categoria: 'cumplida', minutos_solicitados: 120, minutos_aprobados: 120, minutos_cumplidos: 90 }), 90);
+    assert.equal(minutosDeCategoria({ categoria: 'pendiente', minutos_solicitados: 60, minutos_aprobados: 0, minutos_cumplidos: 0 }), 60);
+    assert.equal(minutosDeCategoria({ categoria: 'rechazada', minutos_solicitados: 30, minutos_aprobados: 0, minutos_cumplidos: 0 }), 30);
+    assert.equal(minutosDeCategoria({ categoria: 'por_cumplir', minutos_solicitados: 120, minutos_aprobados: 90, minutos_cumplidos: 0 }), 90);
+    assert.equal(minutosDeCategoria({ categoria: 'no_cumplida', minutos_solicitados: 120, minutos_aprobados: 120, minutos_cumplidos: 0 }), 120);
+});
+
+test('§124: el resumen por estado trae todas las categorías, también las vacías, con cantidad y horas', () => {
+    const r = resumenPorCategoria([
+        { categoria: 'pendiente', minutos_solicitados: 90 },
+        { categoria: 'pendiente', minutos_solicitados: 30 },
+        { categoria: 'cumplida', minutos_cumplidos: 45 },
+        { categoria: 'no_cumplida', minutos_aprobados: 120 },
+        { categoria: 'otra' }
+    ]);
+    assert.deepEqual(Object.keys(r), CATEGORIAS);
+    assert.deepEqual(r.pendiente, { cantidad: 2, horas: 2 });
+    assert.deepEqual(r.cumplida, { cantidad: 1, horas: 0.75 });
+    assert.deepEqual(r.no_cumplida, { cantidad: 1, horas: 2 });
+    assert.deepEqual(r.por_cumplir, { cantidad: 0, horas: 0 });
+});

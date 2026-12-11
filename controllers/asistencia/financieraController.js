@@ -14,7 +14,8 @@ async function reporte(req, res) {
     res.json(await reporteService.reporteFinanciera({
         periodo: req.query.periodo,
         campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
-        conDinero: conDinero(req)
+        conDinero: conDinero(req),
+        estado: req.query.estado || null
     }));
 }
 
@@ -22,7 +23,8 @@ async function reporteExcel(req, res) {
     const { nombre, buffer } = await reporteService.excelFinanciera({
         periodo: req.query.periodo,
         campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
-        conDinero: conDinero(req)
+        conDinero: conDinero(req),
+        estado: req.query.estado || null
     });
     enviarExcel(res, nombre, buffer);
 }

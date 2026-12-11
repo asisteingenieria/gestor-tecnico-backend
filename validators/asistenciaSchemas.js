@@ -248,7 +248,12 @@ const periodoQuerySchema = {
 
 // Reporte de financiera: el periodo y, opcionalmente, una campaña.
 const reporteFinancieraQuerySchema = {
-    query: { periodo: { requerido: true, tipo: 'texto' }, campania_id: { tipo: 'entero' } }
+    query: {
+        periodo: { requerido: true, tipo: 'texto' },
+        campania_id: { tipo: 'entero' },
+        // Filtro por estado de la hora extra (§124); sin él, el reporte por empleado.
+        estado: { tipo: 'texto', enum: ['pendiente', 'por_cumplir', 'cumplida', 'no_cumplida', 'rechazada', 'cancelada'] }
+    }
 };
 
 const empleadosFinancieraQuerySchema = {

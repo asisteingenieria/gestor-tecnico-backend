@@ -5692,3 +5692,32 @@ alertas y filtros que Workforce (`claude/modulo recursoshumanos.md` §70) para v
     grilla). La búsqueda encuentra también por cédula.
 - Verificado en local con su ficha (49), semana 7-13 dic: 389 vigentes, 388 con días sin horario en 17 campañas; otro
   jefe → 403; más de 31 días → 400. 599 tests. Sin migración.
+
+## 124. Reporte de horas extra de financiera y Workforce: filtro por estado y Excel según el filtro (2026-12-11)
+
+Pedido: en la vista de Workforce (y de financiera) no se distinguía en qué estado iba cada hora extra: pendiente de
+aprobación y, ya aprobada, programada, cumplida o no cumplida. Se mostraba todo junto y el Excel no se podía filtrar.
+
+- **API:** `GET /api/asistencia/financiera/reporte-horas-extra` y `/excel` aceptan `estado` = `pendiente` |
+  `por_cumplir` | `cumplida` | `no_cumplida` | `rechazada` | `cancelada` (otro valor → 400).
+  - La respuesta trae siempre `por_estado`: cuántas horas extra del mes hay en cada estado y sus horas
+    (`cumplimientoHoraExtra.resumenPorCategoria`, con test). Las horas cuentan así (`minutosDeCategoria`, la misma
+    regla de la hoja "Resumen" del Excel): cumplidas lo cumplido; pendientes y rechazadas lo solicitado; programadas y
+    no cumplidas lo aprobado.
+  - Con `estado`, en vez del reporte por empleado trae `horas_extra`: una fila por hora extra de ese estado (las filas
+    de la auditoría de §113.1, sin salario), con fecha, franja, solicitadas/aprobadas/cumplidas, detalle del
+    cumplimiento, último registro, motivo y comentario del director.
+  - El Excel con `estado` trae una hoja con esas horas extra (las columnas de la hoja "Cumplimiento") y "Resumen" con
+    el conteo por estado; se llama `horas_extra_<periodo>_<estado>.xlsx`. Sin `estado`, el Excel de siempre.
+  - El Home de financiera y el Excel completo no piden `por_estado` (`conPorEstado: false`), para no hacer la consulta
+    de más.
+- **Pantalla** (`financiera/ReportesHorasExtra.jsx`, la misma para financiera y Workforce): fila de mosaicos que
+  filtran, con cantidad y horas: "Reporte del mes" (el reporte por empleado de siempre), **Pendientes de aprobación**,
+  **Programadas**, **Cumplidas**, **No cumplidas** y **Rechazadas**. El filtro vive en la URL (`?estado=`). Con un
+  estado se ve la lista de esas horas extra con búsqueda por nombre o cédula, y "Descargar Excel (<estado>)" baja solo
+  esas. Workforce sigue sin dinero: la lista por estado no trae pesos ni salario.
+- Los domingos de la malla (§107) no son horas extra solicitadas: salen solo en "Reporte del mes".
+- Verificado contra la BD local, dic-2026: 3 pendientes (6 h), 3 programadas (6 h), 5 cumplidas (5,63 h), 3 no
+  cumplidas (5,5 h), 1 rechazada (1,5 h); Excel de cumplidas generado; estado inválido rechazado. 601 tests, `vite
+  build` sin errores. Sin migración. Backend y frontend juntos (el frontend nuevo con el backend viejo no muestra los
+  mosaicos de estado, porque no llega `por_estado`).
