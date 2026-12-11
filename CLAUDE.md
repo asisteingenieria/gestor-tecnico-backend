@@ -167,7 +167,7 @@ nombre normalizado para usuarios ya existentes; reporta los que no matchean para
 mano. Sigue sirviendo para backfill masivo, pero desde el 2026-09-16 ya no es el único camino:
 crear un usuario `director_operaciones`/`empleado` desde `/users` (admin) pide elegir la ficha
 de RRHH en el momento y lo vincula directo — ver `asistencia.md` §15.
-`node scripts/cerrarJornadasDelDia.js` (cron 23:30 Bogotá = `30 4 * * *` UTC; acepta `--fecha=AAAA-MM-DD` para un día pasado; hasta el 2026-11-23 producción no tenía crontab, `asistencia.md` §77) y
+`node scripts/cerrarJornadasDelDia.js` (cron 23:30 Bogotá = `30 4 * * *` UTC; acepta `--fecha=AAAA-MM-DD` para un día pasado; en el crontab de `root` de producción desde el 2026-12-11, log en `/root/logs/cierre-asistencia.log`; las jornadas de días pasados que quedaron abiertas se cierran a mano con `asistencia.md` §119, no con `--fecha`; §77, §119.1) y
 `node scripts/recalcularJornadas.js` son del cierre diario de asistencia — ver `asistencia.md` §10.
 
 ## Asistencia en vivo (Socket.IO)

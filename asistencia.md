@@ -5588,6 +5588,17 @@ Para que no se repita: el cierre nocturno en el crontab de producción (`crontab
 ```
 (la ruta de `which node`; `mkdir -p /root/logs` antes). Ese corre sobre el día actual y ahí sí crear ausencias es lo correcto.
 
+### 119.1 Segunda limpieza y crontab instalado en producción (2026-12-11)
+
+- Se habían vuelto a acumular **145 jornadas abiertas**: 41 del 2026-12-09 y 104 del 2026-12-10. Se cerraron con los pasos de arriba (primero el 9 como prueba, luego el resto), con `Cerradas: 41 Errores: 0` y `Cerradas: 104 Errores: 0`. La verificación final dio `Cerradas: 0`.
+- **El crontab de `root` quedó instalado el 2026-12-11** (antes no existía: `no crontab for root`). `which node` → `/usr/bin/node`, y se creó `/root/logs`. `crontab -l`:
+  ```
+  30 4 * * * cd /root/gestor-tecnico-backend && /usr/bin/node scripts/cerrarJornadasDelDia.js >> /root/logs/cierre-asistencia.log 2>&1
+  ```
+  Corre a las 04:30 UTC = 11:30 p. m. de Bogotá. La primera corrida fue la noche del 2026-12-11. Para revisar: `tail -n 50 /root/logs/cierre-asistencia.log`.
+- El crontab tiene **solo el cierre nocturno**. Los despachadores de Hydra (`scripts/despacharEnviosHydra.js`, cada minuto, `conexionhydra.md`) y de AsisLock (§31, espera la URL y la clave de AsisLock) siguen sin instalar.
+- Si un día vuelven a aparecer jornadas abiertas de días pasados, revisa primero el log: el cierre falló o no corrió. Después ciérralas con los pasos de §119.
+
 ### 118.1 El Director de Tecnología ajusta cualquier cédula (2026-12-10)
 
 Pedido: que pueda escribir cualquier cédula para ajustar la hora de llegada, no solo la suya. `POST /api/asistencia/mi-jornada/molinete/primera-marcacion` acepta `{ cedula?, fecha }`: sin cédula usa la suya. El permiso sigue por cargo en el servidor (`CARGOS_AJUSTE_PROPIO_MOLINETE`); otro cargo recibe 403 aunque mande cédula. La pantalla trae su cédula por defecto, editable, con un botón "Mi cédula" para volver a la suya; el panel se llama "Ajustar marcación del molinete". Mismo resultado y mismos errores de §99 (404 si la cédula no tiene ficha o no tiene marcaciones). Sin migración.

@@ -4100,3 +4100,10 @@ cliente en RRHH aparece con su campaña de RRHH (p. ej. OBAMACARE). Sin migraci�
 La pestaña Nuevos ingresos de la Red Maestra (`GET /api/red-maestra/ingresos`, `RedMaestra.ingresos`) lista solo
 **agentes** (cargo de agente/asesor por `tipoPersonal`); coordinadores, backoffice y otros cargos ya no salen. Se
 quitó la columna "Tipo" de `IngresosRedMaestra.jsx`. Sin migración.
+
+### 73.9 Arriba solo los agentes (2026-12-11)
+
+En producción todavía salían los indicadores de Coordinadores, Backoffice y Otros (staff) porque el frontend de §73.7
+no se había desplegado. Además se quitó "Personal vigente de Claro", que contaba a todos los cargos: la Red Maestra
+es solo de agentes. Arriba queda un único indicador, "Agentes vigentes de Claro" (agentes de Claro vigentes en RRHH,
+por el cargo del contrato), en `RedMaestra.jsx`. Solo frontend, sin migración.
