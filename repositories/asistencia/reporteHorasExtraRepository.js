@@ -102,13 +102,14 @@ async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta
 }
 
 /**
- * Domingos del mes con turno (no descanso) que la persona ya cumplió —jornada finalizada, no en curso— (§107): con su jornada y los datos del empleado para
- * el reporte. La clasificación al 90 % o 115 % la hace el dominio con el horario de toda la semana
- * (`semanaMalla.domingosDelReporte`). Mismos filtros que `reporteDelMes`.
+ * Domingos del mes con turno (no descanso), hayan venido o no (§107, §125), con el turno programado, la jornada de ese
+ * día (estado, entrada real, último registro —último evento o última marcación válida del molinete— y minutos
+ * trabajados) y los datos del empleado. El dominio decide si cumplió, fue parcial, no cumplió o sigue programado
+ * (`semanaMalla.evaluarDomingo`) y clasifica lo pagado al 90 % o 115 % con el horario de toda la semana. Mismos
+ * filtros que `horasExtraDelMes`.
  */
-async function domingosTrabajados({ jefeId = null, campaniaId = null, desde, hasta }, conn = db) {
-    const condiciones = ['ha.fecha BETWEEN ? AND ?', 'DAYOFWEEK(ha.fecha) = 1', 'ha.es_descanso = 0',
-        "j.estado = 'finalizada'", 'j.minutos_trabajados > 0'];
+async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta }, conn = db) {
+    const condiciones = ['ha.fecha BETWEEN ? AND ?', 'DAYOFWEEK(ha.fecha) = 1', 'ha.es_descanso = 0'];
     const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
     if (jefeId != null) {
         condiciones.push(`${gestorDe('c')} = ?`);
@@ -128,14 +129,22 @@ async function domingosTrabajados({ jefeId = null, campaniaId = null, desde, has
                 car.nombre AS cargo,
                 ${SALARIO_VIGENTE} AS salario,
                 DATE_FORMAT(ha.fecha, '%Y-%m-%d') AS fecha,
-                j.minutos_trabajados
+                TIME_FORMAT(ha.hora_entrada, '%H:%i:%s') AS hora_entrada,
+                TIME_FORMAT(ha.hora_salida, '%H:%i:%s') AS hora_salida,
+                ha.minutos_almuerzo,
+                j.estado AS jornada_estado,
+                j.hora_entrada_real AS jornada_entrada,
+                j.minutos_trabajados,
+                (SELECT MAX(je.ocurrido_en) FROM jornada_evento je WHERE je.jornada_id = j.idjornada) AS ultimo_evento,
+                (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
+                  WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion
          FROM horario_asignado ha
-         JOIN jornada j ON j.users_company_id = ha.users_company_id AND j.fecha = ha.fecha
          JOIN users_company uc ON uc.id = ha.users_company_id
          JOIN contrato c ON ${contratoDe('ha.users_company_id')}
          LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
+         LEFT JOIN jornada j ON j.users_company_id = ha.users_company_id AND j.fecha = ha.fecha
          WHERE ${condiciones.join(' AND ')}
          ORDER BY uc.id, ha.fecha`,
         parametros
@@ -150,8 +159,17 @@ async function domingosTrabajados({ jefeId = null, campaniaId = null, desde, has
         cargo: f.cargo,
         salario: f.salario != null ? Number(f.salario) : null,
         fecha: f.fecha,
-        minutos_trabajados: Number(f.minutos_trabajados) || 0
+        hora_entrada: f.hora_entrada,
+        hora_salida: f.hora_salida,
+        minutos_almuerzo: Number(f.minutos_almuerzo) || 0,
+        jornada: f.jornada_estado ? {
+            ...jornadaComoCumplimiento({
+                estado: f.jornada_estado, hora_entrada_real: f.jornada_entrada,
+                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion
+            }),
+            minutos_trabajados: Number(f.minutos_trabajados) || 0
+        } : null
     }));
 }
 
-module.exports = { horasExtraDelMes, domingosTrabajados };
+module.exports = { horasExtraDelMes, domingosConTurno };

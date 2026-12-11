@@ -168,3 +168,25 @@ test('semana con festivo: menos de 42 h pasa, más de 42 h no, y el festivo sin 
     const pasada = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '16:00')), descanso(SEMANA[6])];
     assert.match(validar(pasada, { festivos }).desajustes[0].problemas[0], /se pasa/);
 });
+
+// Detalle por domingo (asistencia.md §125).
+const { domingosDetallados } = require('../../domain/asistencia/semanaMalla');
+
+test('§125: domingosDetallados trae un registro por domingo, también los de 0 minutos', () => {
+    const lunes = '2026-11-30';
+    const dias = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${lunes}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
+    // Lunes a sábado 6 h, domingo 8 h: 44 h en la semana.
+    const horarios = dias.map((fecha, i) => ({ users_company_id: 1, fecha, es_descanso: 0, hora_entrada: '08:00', hora_salida: i === 6 ? '16:00' : '14:00', minutos_almuerzo: 0 }));
+    const [trabajado, ausente] = domingosDetallados({
+        domingos: [{ users_company_id: 1, fecha: dias[6], minutos_trabajados: 480, extra: 'x' }, { users_company_id: 1, fecha: dias[6], minutos_trabajados: 0 }],
+        horarios, minutosSemana: 2520
+    });
+    assert.equal(trabajado.minutos_programados, 480);
+    assert.equal(trabajado.minutos_pagados, 480);
+    assert.equal(trabajado.minutos_extra_dominical, 120);
+    assert.equal(trabajado.minutos_dominical, 360);
+    assert.equal(trabajado.minutos_semana, 2640);
+    assert.equal(trabajado.extra, 'x');
+    assert.equal(ausente.minutos_pagados, 0);
+    assert.equal(ausente.minutos_dominical + ausente.minutos_extra_dominical, 0);
+});

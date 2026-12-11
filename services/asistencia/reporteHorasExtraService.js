@@ -122,6 +122,14 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, e
     wsCumplimiento['!cols'] = reportesExcel.ENCABEZADOS_CUMPLIMIENTO.map((h) => ({ wch: h === 'Nombre' || h === 'Motivo' ? 36 : Math.max(10, h.length + 2) }));
     wsCumplimiento['!autofilter'] = { ref: wsCumplimiento['!ref'] };
     XLSX.utils.book_append_sheet(libro, wsCumplimiento, 'Cumplimiento');
+    // Domingos de la malla (§125): llegada, último registro y si cumplió, uno por fila.
+    const filasDomingos = reportesExcel.filasDomingos(reporte.filas);
+    if (filasDomingos.length > 0) {
+        const wsDomingos = XLSX.utils.json_to_sheet(filasDomingos, { header: reportesExcel.ENCABEZADOS_DOMINGOS });
+        wsDomingos['!cols'] = reportesExcel.ENCABEZADOS_DOMINGOS.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, h.length + 2) }));
+        wsDomingos['!autofilter'] = { ref: wsDomingos['!ref'] };
+        XLSX.utils.book_append_sheet(libro, wsDomingos, 'Domingos');
+    }
     const t = reporte.totales;
     const resumen = XLSX.utils.aoa_to_sheet([
         ['Periodo', periodo],
@@ -205,7 +213,7 @@ async function tramosDeLaParte(he, resultado, aprobados) {
 async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true }, ahora = new Date()) {
     const [horasExtra, domingos] = await Promise.all([
         reporteRepo.horasExtraDelMes({ jefeId, campaniaId, desde, hasta }),
-        reporteRepo.domingosTrabajados({ jefeId, campaniaId, desde, hasta })
+        reporteRepo.domingosConTurno({ jefeId, campaniaId, desde, hasta })
     ]);
 
     const tramosPorId = new Map();
@@ -217,7 +225,7 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
     const filas = new Map();
     const filaDe = (d) => {
         if (!filas.has(d.users_company_id)) {
-            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), detalle: [], motivos: [] });
+            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), detalle: [], motivos: [], domingos: [] });
         }
         return filas.get(d.users_company_id);
     };
@@ -248,26 +256,57 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
         if (motivo && !fila.motivos.includes(motivo)) fila.motivos.push(motivo);
     }
 
-    if (domingos.length > 0) {
+    // Domingos de la malla (§107, §125): cada domingo con turno ya pasado, con su llegada, su último registro y si
+    // cumplió. Se paga lo trabajado hasta lo programado, solo si cumplió o fue parcial. Los que aún no terminan no salen;
+    // el jefe ve solo los pagables y financiera también los no cumplidos y las jornadas sin cerrar, en 0 h.
+    const evaluados = domingos
+        .map((d) => {
+            const programados = semanaMalla.minutosDelDia({ esDescanso: false, horaEntrada: d.hora_entrada, horaSalida: d.hora_salida, minutosAlmuerzo: d.minutos_almuerzo });
+            return { d, r: cumplimiento.evaluarDomingo({ ...d, minutos_programados: programados }, ahora) };
+        })
+        .filter(({ r }) => r.estado !== 'programada' && (!soloPagables || cumplimiento.esPagable(r.estado)));
+    if (evaluados.length > 0) {
         const { horas_semanales_malla: horasSemana } = await parametroRepo.obtener();
         if (Number.isFinite(horasSemana) && horasSemana > 0) { // sin la 110 no hay con qué separar el 115 %
-            const ids = [...new Set(domingos.map((d) => d.users_company_id))];
-            const primerLunes = semanaMalla.lunesDe(domingos.map((d) => d.fecha).sort()[0]);
+            const ids = [...new Set(evaluados.map(({ d }) => d.users_company_id))];
+            const primerLunes = semanaMalla.lunesDe(evaluados.map(({ d }) => d.fecha).sort()[0]);
             const horarios = await horarioAsignadoRepo.findRangoPorEmpleados(ids, primerLunes, hasta);
-            const porPersona = semanaMalla.domingosDelReporte({ domingos, horarios, minutosSemana: horasSemana * 60 });
-            for (const [id, m] of porPersona) {
-                const fila = filaDe(domingos.find((x) => x.users_company_id === id));
-                fila.minutos.dominicales_festivas += m.dominicales_festivas;
-                fila.minutos.extras_dominicales_festivas += m.extras_dominicales_festivas;
-            }
+            const detallados = semanaMalla.domingosDetallados({
+                domingos: evaluados.map(({ d, r }) => ({
+                    users_company_id: d.users_company_id, fecha: d.fecha,
+                    minutos_trabajados: cumplimiento.esPagable(r.estado) ? r.minutos_trabajados : 0
+                })),
+                horarios,
+                minutosSemana: horasSemana * 60
+            });
+            detallados.forEach((x, i) => {
+                const { d, r } = evaluados[i];
+                const fila = filaDe(d);
+                fila.minutos.dominicales_festivas += x.minutos_dominical;
+                fila.minutos.extras_dominicales_festivas += x.minutos_extra_dominical;
+                fila.domingos.push({
+                    fecha: d.fecha,
+                    hora_entrada: hhmm(d.hora_entrada),
+                    hora_salida: hhmm(d.hora_salida),
+                    estado: r.estado,
+                    entrada: r.entrada,
+                    ultimo_registro: r.ultimo_registro,
+                    minutos_programados: x.minutos_programados,
+                    minutos_trabajados: r.minutos_trabajados,
+                    minutos_pagados: x.minutos_pagados,
+                    minutos_dominical: x.minutos_dominical,
+                    minutos_extra_dominical: x.minutos_extra_dominical,
+                    minutos_semana: x.minutos_semana
+                });
+            });
         }
     }
 
     return [...filas.values()]
-        .map(({ detalle, motivos, ...fila }) => ({
+        .map(({ detalle, motivos, domingos: detalleDomingos, ...fila }) => ({
             ...fila,
             aclaraciones: motivos.length > 0 ? motivos.join(' | ') : null,
-            cumplimiento: { ...cumplimiento.resumenDe(detalle), horas_extra: detalle }
+            cumplimiento: { ...cumplimiento.resumenDe(detalle), horas_extra: detalle, domingos: detalleDomingos }
         }))
         .sort((a, b) => (a.campania ?? '').localeCompare(b.campania ?? '') || (a.nombre ?? '').localeCompare(b.nombre ?? ''));
 }

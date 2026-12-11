@@ -164,3 +164,30 @@ test('§124: el resumen por estado trae todas las categorías, también las vac�
     assert.deepEqual(r.no_cumplida, { cantidad: 1, horas: 2 });
     assert.deepEqual(r.por_cumplir, { cantidad: 0, horas: 0 });
 });
+
+// Domingos de la malla: ¿vino? (asistencia.md §125). Domingo 6-dic-2026, turno 09:00–15:30 con 30 min de almuerzo (6 h).
+const { evaluarDomingo } = require('../../domain/asistencia/cumplimientoHoraExtra');
+const DOMINGO = { fecha: '2026-12-06', hora_entrada: '09:00:00', hora_salida: '15:30:00', minutos_programados: 360 };
+const jornadaDomingo = (estado, minutos, entrada = '08:57', ultimo = '15:34') => ({
+    estado, minutos_trabajados: minutos,
+    entrada: entrada ? h(entrada, '2026-12-06') : null, ultimo_registro: ultimo ? h(ultimo, '2026-12-06') : null
+});
+
+test('§125: domingo cumplido trae llegada y último registro', () => {
+    const r = evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('finalizada', 365) }, h('08:00', '2026-12-07'));
+    assert.equal(r.estado, 'cumplio');
+    assert.equal(r.entrada, '08:57:00');
+    assert.equal(r.ultimo_registro, '15:34:00');
+    assert.equal(r.minutos_trabajados, 365);
+});
+
+test('§125: domingo parcial, no cumplido, programado y sin cerrar', () => {
+    assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('finalizada', 240) }, h('08:00', '2026-12-07')).estado, 'parcial');
+    assert.equal(evaluarDomingo({ ...DOMINGO, jornada: null }, h('08:00', '2026-12-07')).estado, 'no_cumplio');
+    assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('ausente', 0, null, null) }, h('08:00', '2026-12-07')).estado, 'no_cumplio');
+    // El turno no ha terminado: todavía no se sabe.
+    assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('en_curso', 200) }, h('12:00', '2026-12-06')).estado, 'programada');
+    // Jornada abierta: espera 12 h después del turno; luego queda "sin cerrar" y no se paga.
+    assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('en_curso', 360) }, h('20:00', '2026-12-06')).estado, 'programada');
+    assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('en_curso', 360) }, h('12:00', '2026-12-07')).estado, 'abierta');
+});

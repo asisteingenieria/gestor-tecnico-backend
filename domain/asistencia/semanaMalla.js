@@ -178,22 +178,35 @@ function rangoDeSemanas(fechas) {
  * @returns {Map<number, { dominicales_festivas: number, extras_dominicales_festivas: number }>} minutos por persona
  */
 function domingosDelReporte({ domingos, horarios, minutosSemana }) {
-    const porDia = new Map(horarios.map((h) => [`${h.users_company_id}|${fechaIso(h.fecha)}`, diaDeExistente(h)]));
     const porPersona = new Map();
-    for (const d of domingos) {
-        const fecha = fechaIso(d.fecha);
-        const semana = diasDeSemana(lunesDe(fecha)).map((f) => porDia.get(`${d.users_company_id}|${f}`));
-        const programado = minutosDelDia(semana[6] ?? { esDescanso: true });
-        const trabajado = Math.min(programado, Math.max(0, Number(d.minutos_trabajados) || 0));
-        if (trabajado === 0) continue;
-        const total = semana.reduce((acc, dia) => acc + (dia ? minutosDelDia(dia) : 0), 0);
-        const c = clasificarDomingo({ minutosSemana, minutosTotales: total - programado + trabajado, minutosDomingo: trabajado });
+    for (const d of domingosDetallados({ domingos, horarios, minutosSemana })) {
+        if (d.minutos_pagados === 0) continue;
         const acc = porPersona.get(d.users_company_id) ?? { dominicales_festivas: 0, extras_dominicales_festivas: 0 };
-        acc.dominicales_festivas += c.minutos_dominical;
-        acc.extras_dominicales_festivas += c.minutos_extra_dominical;
+        acc.dominicales_festivas += d.minutos_dominical;
+        acc.extras_dominicales_festivas += d.minutos_extra_dominical;
         porPersona.set(d.users_company_id, acc);
     }
     return porPersona;
 }
 
-module.exports = { validarSemanas, rangoDeSemanas, lunesDe, diasDeSemana, minutosDelDia, textoHoras, clasificarDomingo, domingosDelReporte, NOVEDADES_SIN_VALIDAR };
+/**
+ * Lo mismo que `domingosDelReporte` pero un registro por domingo (§125), para mostrar el detalle: lo programado el
+ * domingo, lo que se paga (lo trabajado hasta lo programado) y cuánto va al 90 % y al 115 %. Un domingo con 0 minutos
+ * trabajados sale con todo en 0. Cada registro conserva los campos que trae `domingos`.
+ */
+function domingosDetallados({ domingos, horarios, minutosSemana }) {
+    const porDia = new Map(horarios.map((h) => [`${h.users_company_id}|${fechaIso(h.fecha)}`, diaDeExistente(h)]));
+    return domingos.map((d) => {
+        const fecha = fechaIso(d.fecha);
+        const semana = diasDeSemana(lunesDe(fecha)).map((f) => porDia.get(`${d.users_company_id}|${f}`));
+        const programado = minutosDelDia(semana[6] ?? { esDescanso: true });
+        const pagado = Math.min(programado, Math.max(0, Number(d.minutos_trabajados) || 0));
+        const total = semana.reduce((acc, dia) => acc + (dia ? minutosDelDia(dia) : 0), 0);
+        const c = pagado > 0
+            ? clasificarDomingo({ minutosSemana, minutosTotales: total - programado + pagado, minutosDomingo: pagado })
+            : { minutos_dominical: 0, minutos_extra_dominical: 0 };
+        return { ...d, fecha, minutos_programados: programado, minutos_semana: total, minutos_pagados: pagado, ...c };
+    });
+}
+
+module.exports = { validarSemanas, rangoDeSemanas, lunesDe, diasDeSemana, minutosDelDia, textoHoras, clasificarDomingo, domingosDelReporte, domingosDetallados, NOVEDADES_SIN_VALIDAR };

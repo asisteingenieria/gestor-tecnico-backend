@@ -5721,3 +5721,33 @@ aprobación y, ya aprobada, programada, cumplida o no cumplida. Se mostraba todo
   cumplidas (5,5 h), 1 rechazada (1,5 h); Excel de cumplidas generado; estado inválido rechazado. 601 tests, `vite
   build` sin errores. Sin migración. Backend y frontend juntos (el frontend nuevo con el backend viejo no muestra los
   mosaicos de estado, porque no llega `por_estado`).
+
+## 125. Domingos de la malla con su detalle: llegada, último registro y si cumplió (2026-12-11)
+
+Pedido: en el reporte de horas extra, una persona con "Solo domingos de la malla" (p. ej. 6 h al 90 %) no decía qué
+domingo fue, a qué hora llegó ni hasta cuándo estuvo, ni si cumplió. Antes el reporte solo traía los domingos con
+jornada finalizada y los sumaba sin detalle.
+
+- **Repositorio:** `reporteHorasExtraRepository.domingosConTurno` (reemplaza a `domingosTrabajados`) trae todos los
+  domingos del mes con turno (no descanso), hayan venido o no, con el turno programado y la jornada del día: estado,
+  entrada real, último registro (último evento o última marcación válida del molinete, como en §113) y minutos
+  trabajados.
+- **Dominio:** `cumplimientoHoraExtra.evaluarDomingo` (con tests): **programada** (el turno no ha terminado o la jornada
+  sigue abierta dentro de las 12 h de espera; no sale en el reporte), **sin cerrar** (`abierta`: la jornada nunca se
+  cerró; no se paga hasta cerrarla), **no cumplió** (sin jornada, ausente o 0 minutos), **cumplió** (trabajó lo
+  programado o más) y **parcial** (trabajó menos). `semanaMalla.domingosDetallados` (con test) da por domingo lo
+  programado, lo pagado (lo trabajado hasta lo programado), lo que va al 90 % y al 115 % y las horas de la semana;
+  `domingosDelReporte` ahora suma desde ahí (mismo resultado que antes).
+- **Lo que se paga no cambia:** solo cumplió y parcial, lo trabajado hasta lo programado, clasificado con la semana.
+  Noviembre en local: 48 h al 90 % y 4 h al 115 %, igual que en §107.
+- **Quién ve qué:** el jefe solo los domingos que se pagan; financiera y Workforce también los no cumplidos y los sin
+  cerrar, en 0 h (como las horas extra, §113.1). Cada fila lleva `cumplimiento.domingos`.
+- **Pantalla:** la columna Cumplimiento (`CumplimientoHorasExtra.jsx`) muestra "N domingos de la malla · X pagados" y
+  por domingo: etiqueta (Cumplió / Parcial / No cumplió / Sin cerrar), "Dom dd/mm" con el turno, llegada, último
+  registro, "trabajó X de Y" y cuánto va al 90 % y al 115 %. Reemplaza el texto "Solo domingos de la malla".
+- **Excel de financiera/Workforce:** hoja nueva **"Domingos"**, un domingo por fila: turno, llegada, último registro,
+  programadas, trabajadas, estado, pagadas, 90 %, 115 % y horas de la semana.
+- **Ojo:** un domingo con novedad de RRHH (incapacidad, vacaciones…) sin jornada sale como "No cumplió"; y como en §113,
+  si el agente no hizo logout el cierre nocturno pone la salida programada, así que el último registro puede ser la
+  hora de cierre y no la real.
+- 604 tests. Sin migración. Backend y frontend juntos (el frontend viejo no muestra el detalle de los domingos).
