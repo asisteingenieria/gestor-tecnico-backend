@@ -191,3 +191,20 @@ test('§125: domingo parcial, no cumplido, programado y sin cerrar', () => {
     assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('en_curso', 360) }, h('20:00', '2026-12-06')).estado, 'programada');
     assert.equal(evaluarDomingo({ ...DOMINGO, jornada: jornadaDomingo('en_curso', 360) }, h('12:00', '2026-12-07')).estado, 'abierta');
 });
+
+// Filtros de domingos (asistencia.md §126).
+const { resumenDomingos, filtroDomingoDe } = require('../../domain/asistencia/cumplimientoHoraExtra');
+
+test('§126: cumplidos cuentan lo pagado; no cumplidos (y sin cerrar), lo programado', () => {
+    assert.equal(filtroDomingoDe('parcial'), 'domingo_cumplido');
+    assert.equal(filtroDomingoDe('abierta'), 'domingo_no_cumplido');
+    assert.equal(filtroDomingoDe('programada'), null);
+    const r = resumenDomingos([
+        { estado: 'cumplio', minutos_pagados: 360, minutos_programados: 360 },
+        { estado: 'parcial', minutos_pagados: 240, minutos_programados: 360 },
+        { estado: 'no_cumplio', minutos_pagados: 0, minutos_programados: 390 },
+        { estado: 'abierta', minutos_pagados: 0, minutos_programados: 420 }
+    ]);
+    assert.deepEqual(r.domingo_cumplido, { cantidad: 2, horas: 10 });
+    assert.deepEqual(r.domingo_no_cumplido, { cantidad: 2, horas: 13.5 });
+});

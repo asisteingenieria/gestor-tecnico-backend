@@ -5751,3 +5751,18 @@ jornada finalizada y los sumaba sin detalle.
   si el agente no hizo logout el cierre nocturno pone la salida programada, así que el último registro puede ser la
   hora de cierre y no la real.
 - 604 tests. Sin migración. Backend y frontend juntos (el frontend viejo no muestra el detalle de los domingos).
+
+## 126. Filtros de domingos cumplidos y no cumplidos en el reporte de horas extra (2026-12-11)
+
+Seguimiento de §125: como el reporte de financiera y Workforce ahora trae también los domingos de la malla no
+cumplidos, se agregan dos cuadros a los de §124: **Domingos cumplidos** (cumplió o parcial; horas = lo pagado) y
+**Domingos no cumplidos** (no vino o la jornada quedó sin cerrar; horas = lo programado).
+
+- `GET /api/asistencia/financiera/reporte-horas-extra?estado=domingo_cumplido|domingo_no_cumplido` trae `domingos`: uno
+  por fila con la persona, turno, llegada, último registro, programadas, trabajadas, pagadas, 90 %, 115 % y estado.
+  `por_estado` suma `domingo_cumplido` y `domingo_no_cumplido` (`cumplimientoHoraExtra.resumenDomingos`, con test).
+- El Excel con esos filtros trae solo esos domingos (hoja "Domingos cumplidos"/"Domingos no cumplidos" + Resumen),
+  `horas_extra_<periodo>_<filtro>.xlsx`.
+- `reporteHorasExtraService.domingosDelMes` calcula los domingos una vez y los usa el reporte por empleado y los
+  cuadros. Lo que se paga no cambia (noviembre en local: 5 domingos cumplidos = 52 h = 48 h al 90 % + 4 h al 115 %).
+- El reporte del jefe no cambia. 605 tests. Sin migración.

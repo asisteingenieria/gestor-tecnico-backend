@@ -152,6 +152,29 @@ function minutosDeCategoria(h) {
 
 const horas = (minutos) => Math.round((minutos / 60) * 100) / 100;
 
+// Filtros de los domingos de la malla en el reporte de financiera y Workforce (§126): cumplidos (cumplió o parcial,
+// se pagan) y no cumplidos (no vino o la jornada quedó sin cerrar, no se pagan).
+const ESTADOS_DOMINGO = {
+    domingo_cumplido: ['cumplio', 'parcial'],
+    domingo_no_cumplido: ['no_cumplio', 'abierta']
+};
+const filtroDomingoDe = (estadoDomingo) => Object.keys(ESTADOS_DOMINGO).find((f) => ESTADOS_DOMINGO[f].includes(estadoDomingo)) ?? null;
+
+/**
+ * Cuántos domingos hay en cada filtro y sus horas: los cumplidos cuentan lo pagado; los no cumplidos, lo programado.
+ * @param {Array<{ estado: string, minutos_pagados: number, minutos_programados: number }>} domingos
+ */
+function resumenDomingos(domingos) {
+    const resumen = Object.fromEntries(Object.keys(ESTADOS_DOMINGO).map((f) => [f, { cantidad: 0, minutos: 0 }]));
+    for (const d of domingos) {
+        const filtro = filtroDomingoDe(d.estado);
+        if (!filtro) continue;
+        resumen[filtro].cantidad += 1;
+        resumen[filtro].minutos += Number(filtro === 'domingo_cumplido' ? d.minutos_pagados : d.minutos_programados) || 0;
+    }
+    return Object.fromEntries(Object.entries(resumen).map(([f, r]) => [f, { cantidad: r.cantidad, horas: horas(r.minutos) }]));
+}
+
 /** Cuántas horas extra hay en cada categoría y sus horas: { pendiente: { cantidad, horas }, ... }. */
 function resumenPorCategoria(auditoria) {
     const resumen = Object.fromEntries(CATEGORIAS.map((c) => [c, { cantidad: 0, minutos: 0 }]));
@@ -182,4 +205,4 @@ function resumenDe(detalle) {
     return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
 }
 
-module.exports = { ESTADOS, CATEGORIAS, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
+module.exports = { ESTADOS, CATEGORIAS, ESTADOS_DOMINGO, filtroDomingoDe, resumenDomingos, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
