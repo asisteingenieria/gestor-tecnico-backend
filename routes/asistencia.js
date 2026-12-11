@@ -158,6 +158,9 @@ router.post('/workforce/horarios/malla/previsualizar', isWorkforce, subirMalla, 
 router.post('/workforce/horarios/malla/aplicar', isWorkforce, subirMalla, asyncHandler(horarioController.aplicarMallaWorkforce));
 router.post('/workforce/horarios', isWorkforce, validar(asignarHorarioWorkforceSchema), asyncHandler(horarioController.asignarWorkforce));
 router.put('/workforce/horarios/:id', isWorkforce, validar(actualizarHorarioWorkforceSchema), asyncHandler(horarioController.actualizarWorkforce));
+// Quién no tiene horario en todas las campañas, para quien las consulta todas (Director de Tecnología, §123): la
+// misma consulta de Workforce (§70), en solo lectura. El permiso por cargo lo valida el servicio.
+router.get('/horarios/sin-horario', canDirigirEquipo, validar(horariosWorkforceQuerySchema), asyncHandler(horarioController.sinHorarioTodasCampanias));
 router.get('/horarios', canDirigirEquipo, validar(consultarHorariosQuerySchema), asyncHandler(horarioController.consultarHorarios));
 router.get('/horarios/marcas', canDirigirEquipo, validar(consultarHorariosQuerySchema), asyncHandler(horarioController.marcasHorarios));
 router.post('/horarios', canDirigirEquipo, validar(asignarHorarioSchema), asyncHandler(horarioController.asignarMasivo));

@@ -695,6 +695,18 @@ async function sinHorarioWorkforce({ campaniaId, centroCostoId, desde, hasta }) 
 }
 
 /**
+ * La misma consulta para quien ve todas las campañas por cargo (Director de Tecnología, asistencia.md §123), en solo
+ * lectura. Cualquier otro jefe recibe 403: solo consulta los horarios de su equipo.
+ */
+async function sinHorarioTodasCampanias({ usersCompanyId, ...filtro }) {
+    requireUsersCompanyId(usersCompanyId);
+    if (!(await equipoService.veTodasLasCampaniasDe(usersCompanyId))) {
+        throw new NoAutorizadoError('Solo puedes consultar los horarios de tu equipo');
+    }
+    return sinHorarioWorkforce(filtro);
+}
+
+/**
  * Excel de los horarios del filtro (recursoshumanos §68): una fila por empleado y día del rango, con los días sin
  * horario, quién asignó y editó cada día y cuándo. Sin campaña = todas. Máximo 31 días, como la vista.
  */
@@ -820,6 +832,7 @@ module.exports = {
     marcasDeHorarios,
     horariosWorkforce,
     sinHorarioWorkforce,
+    sinHorarioTodasCampanias,
     excelHorariosWorkforce,
     centrosWorkforce,
     asignarWorkforce,

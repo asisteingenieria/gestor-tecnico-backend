@@ -5673,3 +5673,22 @@ quedan pendientes, §122), ordenadas por **cuándo RRHH registró el retiro** (`
 primero; antes: pendientes primero y por fecha de retiro). `RedMaestra.retiros` quita el filtro de campaña, trae
 `retiro_registrado_en` y ordena por él; `RetirosRedMaestra.jsx` muestra "Registrado dd/mm/aaaa" bajo la fecha de
 retiro. "Fechas de jefes" vuelve a ver todas las campañas. Sin migración.
+
+## 123. El Director de Tecnología ve quién no tiene horario en todas las campañas (2026-12-11)
+
+Pedido: que el Director de Tecnología, que ya consulta los horarios de todas las campañas (§74), tenga las mismas
+alertas y filtros que Workforce (`claude/modulo recursoshumanos.md` §70) para ver a quién le falta horario.
+
+- **API:** `GET /api/asistencia/horarios/sin-horario?desde&hasta[&campania_id][&centro_costo_id]` (`canDirigirEquipo`,
+  máximo 31 días). `horarioService.sinHorarioTodasCampanias` exige `veTodasLasCampaniasDe` (cargo en
+  `CARGOS_VISTA_TODAS_CAMPANIAS`) y reusa `sinHorarioWorkforce`: misma respuesta que la de Workforce. Cualquier otro
+  jefe recibe 403. Solo lectura.
+- **Pantalla** (`GestionHorarios.jsx`, `/operaciones/horarios`):
+  - Botón **"Sin horario"** junto al filtro de campañas, solo para quien ve todas las campañas. Abre el modal
+    "¿Quién no tiene horario?", que ahora es un componente compartido con Workforce (`ModalSinHorario.jsx`): rango,
+    campaña, centro de costo, totales, tabla por campaña o centro y lista de personas. "Ver" cambia el filtro a esa
+    campaña, en la semana del "desde", con su centro y la cédula de la persona en la búsqueda.
+  - Casilla **"Solo personas sin horario"** en la barra de filtros (para todos los jefes, es solo un filtro de la
+    grilla). La búsqueda encuentra también por cédula.
+- Verificado en local con su ficha (49), semana 7-13 dic: 389 vigentes, 388 con días sin horario en 17 campañas; otro
+  jefe → 403; más de 31 días → 400. 599 tests. Sin migración.
