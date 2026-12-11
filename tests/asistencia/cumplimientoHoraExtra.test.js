@@ -208,3 +208,20 @@ test('§126: cumplidos cuentan lo pagado; no cumplidos (y sin cerrar), lo progra
     assert.deepEqual(r.domingo_cumplido, { cantidad: 2, horas: 10 });
     assert.deepEqual(r.domingo_no_cumplido, { cantidad: 2, horas: 13.5 });
 });
+
+// Novedad de RRHH el día de la hora extra o del domingo (asistencia.md §127).
+const { novedadDelDia, conNovedad, categoriaDe: categoria127 } = require('../../domain/asistencia/cumplimientoHoraExtra');
+
+test('§127: no cumplió con incapacidad ese día sigue "no cumplió" y lleva la novedad', () => {
+    const novedades = [{ users_company_id: 5, tipo: 'Incapacidad', fecha_inicial: new Date('2026-12-03T00:00:00Z'), fecha_final: '2026-12-06' }];
+    assert.equal(novedadDelDia(novedades, 5, '2026-12-05'), 'Incapacidad');
+    assert.equal(novedadDelDia(novedades, 5, '2026-12-07'), null);
+    assert.equal(novedadDelDia(novedades, 6, '2026-12-05'), null);
+    const r = conNovedad({ estado: 'no_cumplio', minutos_cumplidos: 0 }, 'Incapacidad');
+    assert.equal(r.estado, 'no_cumplio');
+    assert.equal(r.novedad, 'Incapacidad');
+    assert.equal(categoria127('aprobada', r.estado), 'no_cumplida');
+    assert.equal(conNovedad({ estado: 'cumplio' }, 'Incapacidad').novedad, undefined);
+    assert.equal(conNovedad({ estado: 'programada' }, 'Incapacidad').novedad, undefined);
+    assert.equal(conNovedad({ estado: 'no_cumplio' }, null).novedad, undefined);
+});
