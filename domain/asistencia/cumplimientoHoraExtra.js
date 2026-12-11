@@ -65,6 +65,34 @@ function evaluarCumplimiento(horaExtra, jornada, ahora) {
     return resultado(minutos >= aprobados ? 'cumplio' : 'parcial', minutos, desde, hasta);
 }
 
+/**
+ * ¿Vino el domingo de la malla? (§125). Igual que la hora extra, pero contra el turno del domingo y los minutos que
+ * calculó la jornada (que ya descuentan pausas):
+ *   - programada: el turno no ha terminado, o la jornada sigue abierta dentro de la espera de 12 h → aún no se sabe.
+ *   - abierta: la jornada nunca se cerró (pasadas las 12 h) → no se paga hasta que se cierre.
+ *   - no_cumplio: sin jornada, ausente o sin minutos trabajados.
+ *   - cumplio: trabajó lo programado o más (se paga lo programado); parcial: trabajó menos (se paga lo trabajado).
+ * @param {{ fecha: string, hora_entrada: string, hora_salida: string, minutos_programados: number,
+ *           jornada: { estado: string, entrada: Date|null, ultimo_registro: Date|null, minutos_trabajados: number }|null }} domingo
+ * @returns {{ estado: string, entrada: string|null, ultimo_registro: string|null, minutos_trabajados: number }}
+ */
+function evaluarDomingo({ fecha, hora_entrada: horaEntrada, hora_salida: horaSalida, minutos_programados: programados, jornada }, ahora) {
+    const trabajados = Math.max(0, Math.round(Number(jornada?.minutos_trabajados) || 0));
+    const resultado = (estado) => ({
+        estado,
+        entrada: horaTexto(jornada?.entrada ?? null),
+        ultimo_registro: horaTexto(jornada?.ultimo_registro ?? jornada?.entrada ?? null),
+        minutos_trabajados: trabajados
+    });
+    const turno = franjaDe({ fecha, hora_inicio: horaEntrada, hora_fin: horaSalida });
+    if (turno && ahora < turno.fin) return resultado('programada');
+    if (jornada && JORNADA_ABIERTA.has(jornada.estado)) {
+        return resultado(turno && ahora - turno.fin < ESPERA_JORNADA_ABIERTA_MS ? 'programada' : 'abierta');
+    }
+    if (!jornada || jornada.estado !== 'finalizada' || trabajados <= 0) return resultado('no_cumplio');
+    return resultado(trabajados >= (Number(programados) || 0) ? 'cumplio' : 'parcial');
+}
+
 /** Lleva unos tramos a un total de minutos (reparto proporcional, por mayor residuo). Si ya caben, igual. */
 function ajustarTramos(tramos, minutos) {
     const total = tramos.reduce((acc, t) => acc + t.minutos, 0);
@@ -124,6 +152,29 @@ function minutosDeCategoria(h) {
 
 const horas = (minutos) => Math.round((minutos / 60) * 100) / 100;
 
+// Filtros de los domingos de la malla en el reporte de financiera y Workforce (§126): cumplidos (cumplió o parcial,
+// se pagan) y no cumplidos (no vino o la jornada quedó sin cerrar, no se pagan).
+const ESTADOS_DOMINGO = {
+    domingo_cumplido: ['cumplio', 'parcial'],
+    domingo_no_cumplido: ['no_cumplio', 'abierta']
+};
+const filtroDomingoDe = (estadoDomingo) => Object.keys(ESTADOS_DOMINGO).find((f) => ESTADOS_DOMINGO[f].includes(estadoDomingo)) ?? null;
+
+/**
+ * Cuántos domingos hay en cada filtro y sus horas: los cumplidos cuentan lo pagado; los no cumplidos, lo programado.
+ * @param {Array<{ estado: string, minutos_pagados: number, minutos_programados: number }>} domingos
+ */
+function resumenDomingos(domingos) {
+    const resumen = Object.fromEntries(Object.keys(ESTADOS_DOMINGO).map((f) => [f, { cantidad: 0, minutos: 0 }]));
+    for (const d of domingos) {
+        const filtro = filtroDomingoDe(d.estado);
+        if (!filtro) continue;
+        resumen[filtro].cantidad += 1;
+        resumen[filtro].minutos += Number(filtro === 'domingo_cumplido' ? d.minutos_pagados : d.minutos_programados) || 0;
+    }
+    return Object.fromEntries(Object.entries(resumen).map(([f, r]) => [f, { cantidad: r.cantidad, horas: horas(r.minutos) }]));
+}
+
 /** Cuántas horas extra hay en cada categoría y sus horas: { pendiente: { cantidad, horas }, ... }. */
 function resumenPorCategoria(auditoria) {
     const resumen = Object.fromEntries(CATEGORIAS.map((c) => [c, { cantidad: 0, minutos: 0 }]));
@@ -154,4 +205,4 @@ function resumenDe(detalle) {
     return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
 }
 
-module.exports = { ESTADOS, CATEGORIAS, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
+module.exports = { ESTADOS, CATEGORIAS, ESTADOS_DOMINGO, filtroDomingoDe, resumenDomingos, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };

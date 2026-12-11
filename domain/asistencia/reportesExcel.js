@@ -22,8 +22,39 @@ const ETIQUETA_CUMPLIMIENTO = {
     parcial: 'Parcial',
     no_cumplio: 'No cumplió',
     programada: 'Programada',
-    sin_franja: 'Sin franja (cuenta lo aprobado)'
+    sin_franja: 'Sin franja (cuenta lo aprobado)',
+    abierta: 'Jornada sin cerrar'
 };
+
+const ENCABEZADOS_DOMINGOS = [
+    'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Fecha', 'Turno', 'Llegada', 'Último registro',
+    'Programadas (h)', 'Trabajadas (h)', 'Estado', 'Pagadas (h)', 'Dominical 90% (h)', 'Extra dominical 115% (h)', 'Horas de la semana'
+];
+
+/**
+ * Hoja "Domingos" (§125): un domingo de la malla por fila, con su llegada, su último registro y si cumplió.
+ * Recibe la lista plana (cada domingo con documento, nombre, campaña y centro de costo de la persona).
+ */
+function filasDomingos(domingos) {
+    return domingos.map((d, i) => ({
+        'N°': i + 1,
+        Documento: texto(d.documento),
+        Nombre: texto(d.nombre),
+        'Campaña': texto(d.campania),
+        'Centro de costo': texto(d.centro_costo),
+        Fecha: texto(d.fecha),
+        Turno: d.hora_entrada && d.hora_salida ? `${d.hora_entrada} – ${d.hora_salida}` : '',
+        Llegada: texto(d.entrada),
+        'Último registro': texto(d.ultimo_registro),
+        'Programadas (h)': horasDe(d.minutos_programados),
+        'Trabajadas (h)': horasDe(d.minutos_trabajados),
+        Estado: ETIQUETA_CUMPLIMIENTO[d.estado] || d.estado,
+        'Pagadas (h)': horasDe(d.minutos_pagados),
+        'Dominical 90% (h)': horasDe(d.minutos_dominical),
+        'Extra dominical 115% (h)': horasDe(d.minutos_extra_dominical),
+        'Horas de la semana': horasDe(d.minutos_semana)
+    }));
+}
 
 const horasDe = (minutos) => Math.round(((Number(minutos) || 0) / 60) * 100) / 100;
 
@@ -40,7 +71,9 @@ const ETIQUETA_CATEGORIA = {
     cumplida: 'Cumplida',
     no_cumplida: 'No cumplida',
     rechazada: 'Rechazada',
-    cancelada: 'Cancelada'
+    cancelada: 'Cancelada',
+    domingo_cumplido: 'Domingos cumplidos',
+    domingo_no_cumplido: 'Domingos no cumplidos'
 };
 
 const ENCABEZADOS_CUMPLIMIENTO = [
@@ -322,7 +355,7 @@ function filasHorarios(empleados, fechas, horarios) {
 
 module.exports = {
     ENCABEZADOS_HORARIOS, filasHorarios,
-    ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ETIQUETA_CUMPLIMIENTO, ETIQUETA_CATEGORIA, ENCABEZADOS_CUMPLIMIENTO, filasCumplimiento, resumenAuditoria, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
+    ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ETIQUETA_CUMPLIMIENTO, ETIQUETA_CATEGORIA, ENCABEZADOS_CUMPLIMIENTO, filasCumplimiento, resumenAuditoria, ENCABEZADOS_DOMINGOS, filasDomingos, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
     ENCABEZADOS_ASISTENCIA_CAMPANIAS, filasAsistenciaCampanias,
     ENCABEZADOS_ASISTENCIA_EMPLEADOS, filasAsistenciaEmpleados,
     ENCABEZADOS_ASISTENCIA_DIAS, filasAsistenciaDias

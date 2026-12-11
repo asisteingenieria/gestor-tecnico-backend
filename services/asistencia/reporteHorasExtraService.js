@@ -43,11 +43,21 @@ async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true,
     const { desde, hasta } = rangoDelMes(periodo);
     // Financiera ve todas las aprobadas (también por cumplir y no cumplidas) y decide a quién paga (§113.1); los
     // totales solo suman lo cumplido.
+    const esDomingo = estado in cumplimiento.ESTADOS_DOMINGO;
+    const conResumen = Boolean(estado) || conPorEstado;
+    // Los domingos se calculan una vez: sirven al reporte por empleado y a los cuadros de domingos (§126).
+    const domingos = await domingosDelMes({ campaniaId, desde, hasta, soloPagables: false });
     const [crudas, auditoria] = await Promise.all([
-        estado ? [] : crudasDelMes({ campaniaId, desde, hasta, soloPagables: false }),
-        estado || conPorEstado ? auditoriaDelMes({ campaniaId, desde, hasta }) : null
+        estado ? [] : crudasDelMes({ campaniaId, desde, hasta, soloPagables: false, domingos }),
+        conResumen ? auditoriaDelMes({ campaniaId, desde, hasta }) : null
     ]);
-    const base = { periodo, con_dinero: conDinero, estado, ...(auditoria ? { por_estado: cumplimiento.resumenPorCategoria(auditoria) } : {}) };
+    const base = {
+        periodo, con_dinero: conDinero, estado,
+        ...(conResumen ? { por_estado: { ...cumplimiento.resumenPorCategoria(auditoria), ...cumplimiento.resumenDomingos(domingos) } } : {})
+    };
+    if (esDomingo) {
+        return { ...base, domingos: domingos.filter((d) => cumplimiento.filtroDomingoDe(d.estado) === estado).map(({ salario, aclaraciones, ...d }) => d) }; // eslint-disable-line no-unused-vars
+    }
     if (estado) return { ...base, horas_extra: horasExtraDeEstado(auditoria, estado) };
     const filas = crudas.map((c) => {
         const fila = { ...reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero }), cumplimiento: c.cumplimiento };
@@ -63,7 +73,7 @@ async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true,
 }
 
 function assertEstado(estado) {
-    if (estado && !cumplimiento.CATEGORIAS.includes(estado)) throw new ValidacionError('Estado de hora extra no válido');
+    if (estado && !cumplimiento.CATEGORIAS.includes(estado) && !(estado in cumplimiento.ESTADOS_DOMINGO)) throw new ValidacionError('Estado de hora extra no válido');
 }
 
 // Las horas extra de la auditoría en un estado, sin salario (Workforce no lo ve y la lista no lo necesita).
@@ -78,6 +88,7 @@ function horasExtraDeEstado(auditoria, estado) {
  * "Cumplimiento") y el resumen del mes por estado.
  */
 async function excelDeEstado({ periodo, campaniaId, estado }) {
+    if (estado in cumplimiento.ESTADOS_DOMINGO) return excelDeDomingos({ periodo, campaniaId, estado });
     const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero: false, estado });
     const etiqueta = reportesExcel.ETIQUETA_CATEGORIA[estado];
     const libro = XLSX.utils.book_new();
@@ -104,6 +115,30 @@ async function excelDeEstado({ periodo, campaniaId, estado }) {
     };
 }
 
+/** Excel de los domingos cumplidos o no cumplidos (§126): la hoja "Domingos" de ese filtro y su resumen. */
+async function excelDeDomingos({ periodo, campaniaId, estado }) {
+    const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero: false, estado });
+    const etiqueta = reportesExcel.ETIQUETA_CATEGORIA[estado];
+    const libro = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(reportesExcel.filasDomingos(reporte.domingos), { header: reportesExcel.ENCABEZADOS_DOMINGOS });
+    ws['!cols'] = reportesExcel.ENCABEZADOS_DOMINGOS.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, h.length + 2) }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    XLSX.utils.book_append_sheet(libro, ws, etiqueta.slice(0, 31));
+    const resumen = XLSX.utils.aoa_to_sheet([
+        ['Periodo', periodo],
+        ['Campaña', campaniaId ? (reporte.domingos[0]?.campania || String(campaniaId)) : 'Todas'],
+        ['Filtro', etiqueta],
+        ['Domingos', reporte.por_estado[estado].cantidad],
+        [estado === 'domingo_cumplido' ? 'Horas pagadas' : 'Horas programadas', reporte.por_estado[estado].horas]
+    ]);
+    resumen['!cols'] = [{ wch: 24 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(libro, resumen, 'Resumen');
+    return {
+        nombre: `horas_extra_${periodo}_${estado}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
 /** El mismo reporte en Excel (hoja "Horas extra" y hoja "Resumen"). Con `estado`, solo las de ese estado (§124). */
 async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, estado = null }) {
     assertPeriodo(periodo);
@@ -122,6 +157,14 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, e
     wsCumplimiento['!cols'] = reportesExcel.ENCABEZADOS_CUMPLIMIENTO.map((h) => ({ wch: h === 'Nombre' || h === 'Motivo' ? 36 : Math.max(10, h.length + 2) }));
     wsCumplimiento['!autofilter'] = { ref: wsCumplimiento['!ref'] };
     XLSX.utils.book_append_sheet(libro, wsCumplimiento, 'Cumplimiento');
+    // Domingos de la malla (§125): llegada, último registro y si cumplió, uno por fila.
+    const filasDomingos = reportesExcel.filasDomingos(reporte.filas.flatMap((f) => (f.cumplimiento?.domingos ?? []).map((d) => ({ ...f, ...d }))));
+    if (filasDomingos.length > 0) {
+        const wsDomingos = XLSX.utils.json_to_sheet(filasDomingos, { header: reportesExcel.ENCABEZADOS_DOMINGOS });
+        wsDomingos['!cols'] = reportesExcel.ENCABEZADOS_DOMINGOS.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, h.length + 2) }));
+        wsDomingos['!autofilter'] = { ref: wsDomingos['!ref'] };
+        XLSX.utils.book_append_sheet(libro, wsDomingos, 'Domingos');
+    }
     const t = reporte.totales;
     const resumen = XLSX.utils.aoa_to_sheet([
         ['Periodo', periodo],
@@ -202,10 +245,11 @@ async function tramosDeLaParte(he, resultado, aprobados) {
  * domingo, como extra dominical al 115 %. No necesitan solicitud ni aprobación: salen del horario cargado y entran
  * cuando la jornada del domingo termina (finalizada); cuenta lo trabajado hasta lo programado.
  */
-async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true }, ahora = new Date()) {
+// `domingos`: los de `domingosDelMes` si ya se calcularon (financiera los usa también para los filtros, §126).
+async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true, domingos: yaCalculados = null }, ahora = new Date()) {
     const [horasExtra, domingos] = await Promise.all([
         reporteRepo.horasExtraDelMes({ jefeId, campaniaId, desde, hasta }),
-        reporteRepo.domingosTrabajados({ jefeId, campaniaId, desde, hasta })
+        yaCalculados ?? domingosDelMes({ jefeId, campaniaId, desde, hasta, soloPagables }, ahora)
     ]);
 
     const tramosPorId = new Map();
@@ -217,7 +261,7 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
     const filas = new Map();
     const filaDe = (d) => {
         if (!filas.has(d.users_company_id)) {
-            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), detalle: [], motivos: [] });
+            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), detalle: [], motivos: [], domingos: [] });
         }
         return filas.get(d.users_company_id);
     };
@@ -248,29 +292,71 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
         if (motivo && !fila.motivos.includes(motivo)) fila.motivos.push(motivo);
     }
 
-    if (domingos.length > 0) {
-        const { horas_semanales_malla: horasSemana } = await parametroRepo.obtener();
-        if (Number.isFinite(horasSemana) && horasSemana > 0) { // sin la 110 no hay con qué separar el 115 %
-            const ids = [...new Set(domingos.map((d) => d.users_company_id))];
-            const primerLunes = semanaMalla.lunesDe(domingos.map((d) => d.fecha).sort()[0]);
-            const horarios = await horarioAsignadoRepo.findRangoPorEmpleados(ids, primerLunes, hasta);
-            const porPersona = semanaMalla.domingosDelReporte({ domingos, horarios, minutosSemana: horasSemana * 60 });
-            for (const [id, m] of porPersona) {
-                const fila = filaDe(domingos.find((x) => x.users_company_id === id));
-                fila.minutos.dominicales_festivas += m.dominicales_festivas;
-                fila.minutos.extras_dominicales_festivas += m.extras_dominicales_festivas;
-            }
-        }
+    for (const d of domingos) {
+        const fila = filaDe(d);
+        fila.minutos.dominicales_festivas += d.minutos_dominical;
+        fila.minutos.extras_dominicales_festivas += d.minutos_extra_dominical;
+        fila.domingos.push(detalleDomingo(d));
     }
 
     return [...filas.values()]
-        .map(({ detalle, motivos, ...fila }) => ({
+        .map(({ detalle, motivos, domingos: detalleDomingos, ...fila }) => ({
             ...fila,
             aclaraciones: motivos.length > 0 ? motivos.join(' | ') : null,
-            cumplimiento: { ...cumplimiento.resumenDe(detalle), horas_extra: detalle }
+            cumplimiento: { ...cumplimiento.resumenDe(detalle), horas_extra: detalle, domingos: detalleDomingos }
         }))
         .sort((a, b) => (a.campania ?? '').localeCompare(b.campania ?? '') || (a.nombre ?? '').localeCompare(b.nombre ?? ''));
 }
+
+/**
+ * Domingos de la malla del mes (§107, §125), uno por registro con los datos de la persona: cada domingo con turno ya
+ * pasado, con su llegada, su último registro y si cumplió. Se paga lo trabajado hasta lo programado, solo si cumplió o
+ * fue parcial, al 90 % o 115 % según la semana. Los que aún no terminan no salen; con `soloPagables` (el jefe) solo los
+ * que se pagan, sin él (financiera y Workforce) también los no cumplidos y los sin cerrar, en 0 h.
+ */
+async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true }, ahora = new Date()) {
+    const evaluados = (await reporteRepo.domingosConTurno({ jefeId, campaniaId, desde, hasta }))
+        .map((d) => {
+            const programados = semanaMalla.minutosDelDia({ esDescanso: false, horaEntrada: d.hora_entrada, horaSalida: d.hora_salida, minutosAlmuerzo: d.minutos_almuerzo });
+            return { d, r: cumplimiento.evaluarDomingo({ ...d, minutos_programados: programados }, ahora) };
+        })
+        .filter(({ r }) => r.estado !== 'programada' && (!soloPagables || cumplimiento.esPagable(r.estado)));
+    if (evaluados.length === 0) return [];
+    const { horas_semanales_malla: horasSemana } = await parametroRepo.obtener();
+    if (!Number.isFinite(horasSemana) || horasSemana <= 0) return []; // sin la 110 no hay con qué separar el 115 %
+    const ids = [...new Set(evaluados.map(({ d }) => d.users_company_id))];
+    const primerLunes = semanaMalla.lunesDe(evaluados.map(({ d }) => d.fecha).sort()[0]);
+    const horarios = await horarioAsignadoRepo.findRangoPorEmpleados(ids, primerLunes, hasta);
+    const detallados = semanaMalla.domingosDetallados({
+        domingos: evaluados.map(({ d, r }) => ({
+            users_company_id: d.users_company_id, fecha: d.fecha,
+            minutos_trabajados: cumplimiento.esPagable(r.estado) ? r.minutos_trabajados : 0
+        })),
+        horarios,
+        minutosSemana: horasSemana * 60
+    });
+    return detallados.map((x, i) => {
+        const { d, r } = evaluados[i];
+        return {
+            ...datosEmpleado(d),
+            fecha: d.fecha,
+            hora_entrada: hhmm(d.hora_entrada),
+            hora_salida: hhmm(d.hora_salida),
+            estado: r.estado,
+            entrada: r.entrada,
+            ultimo_registro: r.ultimo_registro,
+            minutos_programados: x.minutos_programados,
+            minutos_trabajados: r.minutos_trabajados,
+            minutos_pagados: x.minutos_pagados,
+            minutos_dominical: x.minutos_dominical,
+            minutos_extra_dominical: x.minutos_extra_dominical,
+            minutos_semana: x.minutos_semana
+        };
+    });
+}
+
+// Lo de un domingo que va en `cumplimiento.domingos` de la fila de la persona (sin repetir sus datos).
+const detalleDomingo = ({ users_company_id, documento, nombre, idcampania, campania, centro_costo, cargo, salario, aclaraciones, ...d }) => d; // eslint-disable-line no-unused-vars
 
 const datosEmpleado = (c) => ({
     users_company_id: c.users_company_id,

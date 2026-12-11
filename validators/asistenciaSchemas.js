@@ -252,7 +252,7 @@ const reporteFinancieraQuerySchema = {
         periodo: { requerido: true, tipo: 'texto' },
         campania_id: { tipo: 'entero' },
         // Filtro por estado de la hora extra (§124); sin él, el reporte por empleado.
-        estado: { tipo: 'texto', enum: ['pendiente', 'por_cumplir', 'cumplida', 'no_cumplida', 'rechazada', 'cancelada'] }
+        estado: { tipo: 'texto', enum: ['pendiente', 'por_cumplir', 'cumplida', 'no_cumplida', 'rechazada', 'cancelada', 'domingo_cumplido', 'domingo_no_cumplido'] }
     }
 };
 
