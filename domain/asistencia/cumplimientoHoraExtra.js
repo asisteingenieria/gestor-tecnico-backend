@@ -140,6 +140,28 @@ function categoriaDe(estadoSolicitud, estadoCumplimiento = null) {
 // Las categorías en el orden en que se muestran (filtro de estado del reporte de financiera y Workforce, §124).
 const CATEGORIAS = ['pendiente', 'por_cumplir', 'cumplida', 'no_cumplida', 'rechazada', 'cancelada'];
 
+const fechaTexto = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? '').slice(0, 10));
+
+/**
+ * Tipo de la novedad de RRHH (incapacidad, vacaciones, licencia…) que cubre `fecha` para esa persona, o null (§127).
+ * @param {Array<{ users_company_id: number, tipo: string, fecha_inicial: Date|string, fecha_final: Date|string }>} novedades
+ */
+function novedadDelDia(novedades, usersCompanyId, fecha) {
+    const dia = fechaTexto(fecha);
+    const n = novedades.find((x) => x.users_company_id === usersCompanyId
+        && fechaTexto(x.fecha_inicial) <= dia && dia <= fechaTexto(x.fecha_final));
+    return n ? n.tipo : null;
+}
+
+/**
+ * Una hora extra o un domingo de la malla que salió "no cumplió" un día en que la persona tenía novedad de RRHH sigue
+ * siendo "no cumplió" (§127), pero lleva el tipo de la novedad para que se sepa por qué. Los demás estados no cambian.
+ */
+function conNovedad(resultado, novedad) {
+    if (!novedad || resultado.estado !== 'no_cumplio') return resultado;
+    return { ...resultado, novedad };
+}
+
 /**
  * Minutos con que cuenta una hora extra de la auditoría en su categoría: las cumplidas, lo cumplido; las que no se
  * decidieron (pendiente, rechazada, cancelada), lo solicitado; las aprobadas por cumplir o no cumplidas, lo aprobado.
@@ -205,4 +227,4 @@ function resumenDe(detalle) {
     return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
 }
 
-module.exports = { ESTADOS, CATEGORIAS, ESTADOS_DOMINGO, filtroDomingoDe, resumenDomingos, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
+module.exports = { ESTADOS, CATEGORIAS, novedadDelDia, conNovedad, ESTADOS_DOMINGO, filtroDomingoDe, resumenDomingos, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };

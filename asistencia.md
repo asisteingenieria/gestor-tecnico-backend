@@ -5766,3 +5766,23 @@ cumplidos, se agregan dos cuadros a los de §124: **Domingos cumplidos** (cumpli
 - `reporteHorasExtraService.domingosDelMes` calcula los domingos una vez y los usa el reporte por empleado y los
   cuadros. Lo que se paga no cambia (noviembre en local: 5 domingos cumplidos = 52 h = 48 h al 90 % + 4 h al 115 %).
 - El reporte del jefe no cambia. 605 tests. Sin migración.
+
+## 127. Hora extra o domingo "no cumplido" con novedad de RRHH ese día (2026-12-11)
+
+Caso: una persona con hora extra aprobada de 1 p. m. a 3 p. m. el 5-dic salía "No cumplió" y ese día tenía
+incapacidad; en el reporte no se veía por qué.
+
+- **Decisión del usuario:** sigue siendo **"No cumplió"** (cuenta en No cumplidas / Domingos no cumplidos y no se
+  paga), pero lleva **"con novedad: <tipo>"** para que se sepa el motivo. No hay estado ni cuadro aparte (se probó un
+  "Con novedad RRHH" separado y se descartó).
+- **Dominio (con test):** `cumplimientoHoraExtra.novedadDelDia` busca la novedad de RRHH que cubre la fecha
+  (`fecha_inicial` ≤ día ≤ `fecha_final`; sin fecha final = un día; cualquier tipo) y `conNovedad` le agrega
+  `novedad` al resultado solo si es `no_cumplio`. Si trabajó pese a la novedad, vale lo trabajado sin marca.
+- Aplica a las horas extra (auditoría y reporte por empleado) y a los domingos de la malla (§125). Las novedades salen
+  de `novedadEquipoRepository.vigentesDe` (solo tipo y fechas, sin diagnóstico), una consulta por reporte.
+- **Pantalla:** "No cumplió · con novedad: Incapacidad" en la columna Cumplimiento, en la tabla de No cumplidas y en
+  la de Domingos no cumplidos. **Excel:** el estado dice "No cumplida (con novedad: Incapacidad)".
+- Es en vivo: si RRHH registra la novedad después, el reporte la muestra en la siguiente consulta; si no la registra,
+  sale "No cumplió" sin motivo.
+- En local: Yurani Orjuela, domingo 22-nov, "No cumplió · con novedad: Licencia de Maternidad".
+- 606 tests. Sin migración.

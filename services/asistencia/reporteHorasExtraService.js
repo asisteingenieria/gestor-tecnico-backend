@@ -4,6 +4,7 @@ const horaExtraService = require('./horaExtraService');
 const cumplimiento = require('../../domain/asistencia/cumplimientoHoraExtra');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
+const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
 const { rangoDelMes, instanteATextoBogota } = require('../../utils/fechaBogota');
@@ -194,8 +195,11 @@ async function auditoriaDelMes({ campaniaId = null, desde, hasta }, ahora = new 
     const horasExtra = await reporteRepo.horasExtraDelMes({
         campaniaId, desde, hasta, estados: ['pendiente', 'aprobada', 'rechazada', 'cancelada']
     });
+    const novedades = await novedadesDe(horasExtra, desde, hasta);
     return horasExtra.map((he) => {
-        const r = he.estado === 'aprobada' ? cumplimiento.evaluarCumplimiento(he, he.jornada, ahora) : null;
+        const r = he.estado === 'aprobada'
+            ? cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha))
+            : null;
         return {
             ...datosEmpleado(he),
             fecha: he.fecha,
@@ -207,6 +211,7 @@ async function auditoriaDelMes({ campaniaId = null, desde, hasta }, ahora = new 
             minutos_aprobados: r ? r.minutos_aprobados : 0,
             minutos_cumplidos: r && cumplimiento.esPagable(r.estado) ? r.minutos_cumplidos : 0,
             ultimo_registro: r?.ultimo_registro ?? null,
+            novedad: r?.novedad ?? null,
             motivo: he.motivo || null,
             comentario_director: he.comentario_director || null
         };
@@ -266,8 +271,9 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
         return filas.get(d.users_company_id);
     };
 
+    const novedades = await novedadesDe(horasExtra, desde, hasta);
     for (const he of horasExtra) {
-        const resultado = cumplimiento.evaluarCumplimiento(he, he.jornada, ahora);
+        const resultado = cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha));
         // El jefe ve solo lo que se paga (§113.1): programadas y no cumplidas las ve en "Horas extra". Financiera las
         // ve todas (`soloPagables: false`), en 0 h, con su estado y su último registro.
         if (soloPagables && !cumplimiento.esPagable(resultado.estado)) continue;
@@ -286,6 +292,7 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
             minutos_aprobados: resultado.minutos_aprobados,
             minutos_cumplidos: resultado.minutos_cumplidos,
             ultimo_registro: resultado.ultimo_registro,
+            novedad: resultado.novedad ?? null,
             motivo: he.motivo || null
         });
         const motivo = (he.motivo || '').trim();
@@ -315,10 +322,13 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
  * que se pagan, sin él (financiera y Workforce) también los no cumplidos y los sin cerrar, en 0 h.
  */
 async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true }, ahora = new Date()) {
-    const evaluados = (await reporteRepo.domingosConTurno({ jefeId, campaniaId, desde, hasta }))
+    const conTurno = await reporteRepo.domingosConTurno({ jefeId, campaniaId, desde, hasta });
+    const novedades = await novedadesDe(conTurno, desde, hasta);
+    const evaluados = conTurno
         .map((d) => {
             const programados = semanaMalla.minutosDelDia({ esDescanso: false, horaEntrada: d.hora_entrada, horaSalida: d.hora_salida, minutosAlmuerzo: d.minutos_almuerzo });
-            return { d, r: cumplimiento.evaluarDomingo({ ...d, minutos_programados: programados }, ahora) };
+            const r = cumplimiento.evaluarDomingo({ ...d, minutos_programados: programados }, ahora);
+            return { d, r: cumplimiento.conNovedad(r, cumplimiento.novedadDelDia(novedades, d.users_company_id, d.fecha)) };
         })
         .filter(({ r }) => r.estado !== 'programada' && (!soloPagables || cumplimiento.esPagable(r.estado)));
     if (evaluados.length === 0) return [];
@@ -345,6 +355,7 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
             estado: r.estado,
             entrada: r.entrada,
             ultimo_registro: r.ultimo_registro,
+            novedad: r.novedad ?? null,
             minutos_programados: x.minutos_programados,
             minutos_trabajados: r.minutos_trabajados,
             minutos_pagados: x.minutos_pagados,
@@ -357,6 +368,10 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
 
 // Lo de un domingo que va en `cumplimiento.domingos` de la fila de la persona (sin repetir sus datos).
 const detalleDomingo = ({ users_company_id, documento, nombre, idcampania, campania, centro_costo, cargo, salario, aclaraciones, ...d }) => d; // eslint-disable-line no-unused-vars
+
+// Novedades de RRHH (tipo y fechas, sin diagnóstico) de las personas de `filas` en el mes (§127).
+const novedadesDe = (filas, desde, hasta) =>
+    novedadEquipoRepo.vigentesDe([...new Set(filas.map((f) => f.users_company_id))], desde, hasta);
 
 const datosEmpleado = (c) => ({
     users_company_id: c.users_company_id,
