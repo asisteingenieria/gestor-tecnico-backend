@@ -171,6 +171,13 @@ async function sinHorarioWorkforce(req, res) {
     }));
 }
 
+async function sinHorarioTodasCampanias(req, res) {
+    res.json(await horarioService.sinHorarioTodasCampanias({
+        usersCompanyId: req.user.users_company_id,
+        campaniaId: req.query.campania_id, centroCostoId: req.query.centro_costo_id, desde: req.query.desde, hasta: req.query.hasta
+    }));
+}
+
 async function centrosWorkforce(req, res) {
     res.json(await horarioService.centrosWorkforce({ campaniaId: req.query.campania_id }));
 }
@@ -221,6 +228,7 @@ async function aplicarMallaWorkforce(req, res) {
 module.exports = {
     horariosWorkforce,
     sinHorarioWorkforce,
+    sinHorarioTodasCampanias,
     excelHorariosWorkforce,
     centrosWorkforce,
     asignarWorkforce,
