@@ -4215,3 +4215,17 @@ Pedido del usuario, para que cada pestaña tenga un solo propósito:
 
 El aviso de ingresos de la pantalla principal pasa a decir "agentes vigentes de Claro sin acción de ingreso en la RM".
 Sin migración.
+
+### 74.3 El Excel de bajas no entra por el cargue de la RM (2026-12-14)
+
+El usuario subió `BAJAS PLANTILLA RM ASISTE.xlsx` por el botón de arriba, que es el cargue de la plantilla RM de los
+activos (§73). La vista previa dio 160 a cargar, 1.533 con error, 0 requerimientos y 4 valores nuevos de Estado RM.
+No se confirmó.
+
+Cambios:
+- El cargue de la RM rechaza ese archivo con un 400: "Este es el Excel de bajas… Cárgalo en la pestaña Bajas". Lo
+  reconoce porque trae RQ ESCALADO o ESTADO RQ y no trae REQUERIMIENTO ni ESTADO REQUERIMIENTO
+  (`utils/redMaestra.esExcelDeBajas`, con test).
+- El botón de arriba ahora se llama **"Cargar plantilla RM"**.
+
+616 tests. Sin migración.

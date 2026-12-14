@@ -391,6 +391,9 @@ const redMaestraController = {
         } catch (e) {
             return { status: 400, mensaje: 'No se pudo leer el archivo. ¿Es un Excel válido?' };
         }
+        if (redMaestra.esExcelDeBajas(leido.encabezados)) {
+            return { status: 400, mensaje: 'Este es el Excel de bajas (trae RQ ESCALADO y ESTADO RQ). Cárgalo en la pestaña Bajas con "Cargar Excel de bajas".' };
+        }
         if (leido.faltantes.length) {
             return { status: 400, mensaje: `Al archivo le falta la columna ${leido.faltantes.join(', ')}` };
         }
