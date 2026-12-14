@@ -5877,3 +5877,27 @@ El log dice cuántos activos y cuántos no activos con la jornada abierta recorr
 Sin migración; 608 tests.
 
 **Producción:** pull del backend. No hace falta `pm2 restart`, porque el cron corre el script como proceso aparte.
+
+## 132. Excel de "¿Quién no tiene horario?" (2026-12-14)
+
+Pedido del usuario: quien ve los horarios de todas las campañas necesita descargar a las personas sin horario para
+reportarlas. Eso incluye a Workforce (recursoshumanos §70) y al Director de Tecnología por cargo (§123).
+
+- **Backend:** `sinHorarioWorkforce` ahora trae, por persona, `fechas_sin_horario`, es decir, los días del rango sin
+  turno, descanso ni libre.
+  - Las fechas salen de `horarioAsignadoRepository.fechasPorEmpleados` (días distintos con horario).
+  - El cálculo lo hace `domain/asistencia/horarioWorkforce.conFechasSinHorario`, con test.
+  - Los conteos no cambian.
+  - Sirve a las dos rutas: `/workforce/horarios/sin-horario` y `/horarios/sin-horario`.
+- **Frontend:** botón **"Descargar Excel"** en `ModalSinHorario.jsx`, compartido por las dos pantallas. Lo genera el
+  navegador con `xlsx`, cargado solo al descargar, a partir de lo que ya está en pantalla y con los mismos filtros:
+  campaña, centro de costo, búsqueda y "Solo sin ningún horario". Hojas:
+  - **Personas sin horario:** cédula, nombre, cargo, campaña, centro, días del rango, con horario, sin horario y las
+    fechas.
+  - **Días sin horario:** una fila por persona y día, con el día de la semana.
+  - **Por campaña y centro.**
+  - **Filtros.**
+- Nombre del archivo: `sin_horario[_campaña][_centro]_<desde>_a_<hasta>.xlsx`.
+- Probado en local con Workforce, semana del 14 al 20 de diciembre: 388 personas, 2.716 días y 52 filas por campaña y
+  centro.
+- Sin migración. 617 tests.

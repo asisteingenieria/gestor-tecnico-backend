@@ -191,4 +191,16 @@ async function contarDiasPorEmpleados(empleadoIds, desde, hasta, conn = db) {
     return filas;
 }
 
-module.exports = { findByEmpleadoYFecha, findRango, findRangoPorEmpleados, findConTrazaPorEmpleados, contarDiasPorEmpleados, findById, insertar, insertarVarios, actualizar, eliminar };
+/** Días (sin repetir) con horario de cada empleado en el rango: para listar las fechas sin horario (§132). */
+async function fechasPorEmpleados(empleadoIds, desde, hasta, conn = db) {
+    if (empleadoIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT DISTINCT users_company_id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha
+         FROM horario_asignado
+         WHERE users_company_id IN (?) AND fecha BETWEEN ? AND ?`,
+        [empleadoIds, desde, hasta]
+    );
+    return filas;
+}
+
+module.exports = { findByEmpleadoYFecha, findRango, findRangoPorEmpleados, findConTrazaPorEmpleados, contarDiasPorEmpleados, fechasPorEmpleados, findById, insertar, insertarVarios, actualizar, eliminar };
