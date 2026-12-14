@@ -207,3 +207,18 @@ test('Sin horario: fechas del rango sin horario de cada persona, para el Excel (
     assert.deepEqual(r.map((p) => p.fechas_sin_horario), [['2026-12-14', '2026-12-16'], fechas]);
     assert.equal(r[0].nombre_propio, 'Ana');
 });
+
+test('Sin horario: quién debe cargarle el horario (§132)', () => {
+    const { coberturaHorarios, quienCargaHorario } = require('../../domain/asistencia/horarioWorkforce');
+    const r = coberturaHorarios([
+        { users_company_id: 1, nombre_propio: 'Ana', gestor_id: 9, gestor_nombre: 'GERALDIN CRUZ', gestor_cedula: '1', gestor_cargo: 'DIRECTOR FINANCIERO', gestor_vigente: 1 },
+        { users_company_id: 2, nombre_propio: 'Beto', gestor_id: 8, gestor_nombre: 'EDWIN BELLO', gestor_vigente: 0 },
+        { users_company_id: 3, nombre_propio: 'Caro', gestor_id: null }
+    ], [], 7);
+    const por = Object.fromEntries(r.personas.map((p) => [p.nombre_propio, quienCargaHorario(p)]));
+    assert.deepEqual(por, {
+        Ana: 'GERALDIN CRUZ (DIRECTOR FINANCIERO)',
+        Beto: 'EDWIN BELLO — retirado, revisar jefe',
+        Caro: 'Sin jefe asignado'
+    });
+});

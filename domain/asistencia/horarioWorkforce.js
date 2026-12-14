@@ -92,7 +92,9 @@ function coberturaHorarios(empleados, conteos, totalDias) {
                 users_company_id: e.users_company_id, nombre_propio: e.nombre_propio, numero_identificacion: e.numero_identificacion,
                 cargo: e.cargo, idcampania: e.idcampania ?? null, campania: e.campania || 'Sin campaña',
                 centro_costo_id: e.centro_costo_id ?? null, centro_costo: e.centro_costo || 'Sin centro de costo',
-                dias_con_horario: dias, dias_sin_horario: faltan
+                dias_con_horario: dias, dias_sin_horario: faltan,
+                gestor_nombre: e.gestor_nombre ?? null, gestor_cedula: e.gestor_cedula ?? null,
+                gestor_cargo: e.gestor_cargo ?? null, gestor_vigente: e.gestor_id == null ? null : Boolean(Number(e.gestor_vigente))
             });
         }
     }
@@ -125,8 +127,19 @@ function conFechasSinHorario(personas, fechas, conHorario) {
     });
 }
 
+/**
+ * Texto de "quién debe cargarle el horario" para el Excel (§132): el gestor de su asistencia —jefe de área, salvo
+ * gestor_asistencia_id, Jefe de Backoffice o Director de Formación—, avisando si no tiene o ya no está vigente.
+ */
+function quienCargaHorario(p) {
+    if (!p.gestor_nombre) return 'Sin jefe asignado';
+    const cargo = p.gestor_cargo ? ` (${p.gestor_cargo})` : '';
+    return p.gestor_vigente === false ? `${p.gestor_nombre} — retirado, revisar jefe` : `${p.gestor_nombre}${cargo}`;
+}
+
 module.exports = {
     coberturaHorarios,
+    quienCargaHorario,
     conFechasSinHorario,
     MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION,
     errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno
