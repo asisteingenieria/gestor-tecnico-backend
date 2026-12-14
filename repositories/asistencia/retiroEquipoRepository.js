@@ -28,7 +28,9 @@ const ULTIMA_CONEXION = `(SELECT MAX(j.fecha) FROM jornada j
 
 // Desde §122.1 la fecha la registra solo quien está en `retiro_rm_cedulas` (Kevin Buitrago) y ve TODOS los retiros
 // de T&T de Claro, no solo los de su árbol: el listado ya no filtra por línea de mando.
-async function listar({ soloPendientes = false } = {}, conn = db) {
+// `desde` (primer día del mes en curso, §74): solo los retiros con fecha desde ese día. Los de meses anteriores ya no
+// los registra ningún jefe: se cruzan con el Excel de bajas en la Red Maestra del admin.
+async function listar({ soloPendientes = false, desde = null } = {}, conn = db) {
     const [filas] = await conn.query(
         `SELECT uc.id AS empleado_id, uc.nombre_propio AS empleado_nombre, uc.numero_identificacion AS empleado_identificacion,
                 car.nombre AS cargo, cam.nombre AS campania, cc.nombre AS centro_costo, ji.nombre_propio AS jefe_inmediato,
@@ -47,31 +49,34 @@ async function listar({ soloPendientes = false } = {}, conn = db) {
          LEFT JOIN users rmu ON rmu.id = rm.retiro_rm_por_user_id
          WHERE ${ES_RETIRO_VIGENTE_CLARO}
            ${soloPendientes ? 'AND rm.fecha_retiro_rm IS NULL' : ''}
+           AND (? IS NULL OR r.fecha_retiro >= ?)
          ORDER BY rm.fecha_retiro_rm IS NOT NULL, r.fecha_retiro DESC, uc.nombre_propio`,
-        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM]
+        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, desde, desde]
     );
     return filas;
 }
 
-async function contarPendientes(conn = db) {
+async function contarPendientes({ desde = null } = {}, conn = db) {
     const [[fila]] = await conn.query(
         `SELECT COUNT(*) AS total
          ${FROM_RETIRO}
          LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
-         WHERE ${ES_RETIRO_VIGENTE_CLARO} AND rm.fecha_retiro_rm IS NULL`,
-        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM]
+         WHERE ${ES_RETIRO_VIGENTE_CLARO} AND rm.fecha_retiro_rm IS NULL
+           AND (? IS NULL OR r.fecha_retiro >= ?)`,
+        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, desde, desde]
     );
     return Number(fila.total);
 }
 
 // El retiro de T&T de Claro de este empleado (para validar la escritura), o null.
-async function retiroDe(empleadoId, conn = db) {
+async function retiroDe(empleadoId, { desde = null } = {}, conn = db) {
     const [filas] = await conn.query(
         `SELECT uc.id AS empleado_id, c.fecha_ingreso, r.fecha_retiro
          ${FROM_RETIRO}
          WHERE ${ES_RETIRO_VIGENTE_CLARO} AND uc.id = ?
+           AND (? IS NULL OR r.fecha_retiro >= ?)
          LIMIT 1`,
-        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, empleadoId]
+        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, empleadoId, desde, desde]
     );
     return filas[0] || null;
 }

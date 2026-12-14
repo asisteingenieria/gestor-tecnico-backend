@@ -1,10 +1,10 @@
 const RedMaestra = require('../models/RedMaestra');
 const redMaestra = require('../utils/redMaestra');
+const redMaestraBajas = require('../utils/redMaestraBajas');
 const { fechaLaboral, combinarFechaHora, sumarDias } = require('../utils/fechaBogota');
 // Regla compartida con el retiro que registran los jefes (asistencia.md §59): función pura del dominio.
 const { errorFechaRetiroRm } = require('../domain/asistencia/retirosEquipo');
 
-const DIAS_INGRESOS = 30; // rango por defecto del historial de nuevos ingresos
 
 /**
  * Red Maestra (RM) de Claro — solo el admin del Gestor (claude/modulo recursoshumanos.md §52).
@@ -175,17 +175,19 @@ const redMaestraController = {
 
     // ── Nuevos ingresos y retiros (§53) ──────────────────────────────────────────────────────
 
-    /** Fichas de Claro registradas por RRHH entre dos fechas de Bogotá (por defecto, los últimos 30 días). */
+    /**
+     * Agentes vigentes de Claro sin el ingreso hecho en la RM (§74.2), sin importar la fecha; desde/hasta (fechas de
+     * Bogotá, opcionales) acotan por cuándo RRHH registró la ficha.
+     */
     async ingresos(req, res) {
         try {
-            const hoy = fechaLaboral(new Date());
-            const hasta = req.query.hasta ? redMaestra.fechaISO(String(req.query.hasta)) : hoy;
-            const desde = req.query.desde ? redMaestra.fechaISO(String(req.query.desde)) : sumarDias(hoy, -(DIAS_INGRESOS - 1));
-            if (!desde || !hasta) return error(res, 400, 'Las fechas no son válidas');
-            if (desde > hasta) return error(res, 400, 'La fecha inicial no puede ser posterior a la final');
+            const hasta = req.query.hasta ? redMaestra.fechaISO(String(req.query.hasta)) : null;
+            const desde = req.query.desde ? redMaestra.fechaISO(String(req.query.desde)) : null;
+            if ((req.query.desde && !desde) || (req.query.hasta && !hasta)) return error(res, 400, 'Las fechas no son válidas');
+            if (desde && hasta && desde > hasta) return error(res, 400, 'La fecha inicial no puede ser posterior a la final');
             const filas = await RedMaestra.ingresos({
-                desdeUtc: combinarFechaHora(desde, '00:00'),
-                hastaUtc: combinarFechaHora(sumarDias(hasta, 1), '00:00')
+                desdeUtc: desde ? combinarFechaHora(desde, '00:00') : null,
+                hastaUtc: hasta ? combinarFechaHora(sumarDias(hasta, 1), '00:00') : null
             });
             res.json({ success: true, desde, hasta, data: filas });
         } catch (e) {
@@ -196,10 +198,17 @@ const redMaestraController = {
 
     async retiros(req, res) {
         try {
-            const desde = req.query.desde ? redMaestra.fechaISO(String(req.query.desde)) : null;
+            // mes=actual: solo los retiros del mes en curso (pestaña Retiros, §74); los anteriores van en Bajas.
+            const mesActual = req.query.mes === 'actual';
+            const desde = mesActual
+                ? redMaestraBajas.inicioDeMes(fechaLaboral(new Date()))
+                : (req.query.desde ? redMaestra.fechaISO(String(req.query.desde)) : null);
             const hasta = req.query.hasta ? redMaestra.fechaISO(String(req.query.hasta)) : null;
             if ((req.query.desde && !desde) || (req.query.hasta && !hasta)) return error(res, 400, 'Las fechas no son válidas');
-            res.json({ success: true, data: await RedMaestra.retiros({ desde, hasta }) });
+            const filas = await RedMaestra.retiros({ desde, hasta });
+            // La pestaña Retiros (mes=actual) muestra solo lo que todavía necesita algo en la RM; lo hecho pasa a
+            // Bajas (§74.2).
+            res.json({ success: true, data: mesActual ? filas.filter((r) => r.accion_rm !== 'hecha') : filas, desde });
         } catch (e) {
             console.error('Error al listar los retiros RM:', e);
             error(res, 500, 'Error interno del servidor');
@@ -298,6 +307,77 @@ const redMaestraController = {
             res.send(buffer);
         } catch (e) {
             console.error('Error al exportar la Red Maestra:', e);
+            error(res, 500, 'Error interno del servidor');
+        }
+    },
+
+    // ── Bajas: Excel de bajas de la RM (§74) ─────────────────────────────────────────────────
+
+    async bajas(req, res) {
+        try {
+            res.json({ success: true, data: await RedMaestra.bajas() });
+        } catch (e) {
+            console.error('Error al listar las bajas RM:', e);
+            error(res, 500, 'Error interno del servidor');
+        }
+    },
+
+    /** Lee el Excel de bajas y enlaza cada cédula con su ficha (si la tiene). Lo comparten vista previa y confirmación. */
+    async _resolverArchivoBajas(req) {
+        if (!req.file) return { status: 400, mensaje: 'Adjunta el archivo Excel' };
+        let leido;
+        try {
+            leido = redMaestraBajas.parsearArchivoBajas(req.file.buffer);
+        } catch (e) {
+            return { status: 400, mensaje: 'No se pudo leer el archivo. ¿Es un Excel válido y sin contraseña?' };
+        }
+        if (leido.faltantes.length) return { status: 400, mensaje: `Al archivo le falta la columna ${leido.faltantes.join(', ')}` };
+        if (!leido.filas.length) return { status: 400, mensaje: 'El archivo no tiene filas con cédula' };
+        const indice = redMaestra.indiceEmpleados(await RedMaestra.getEmpleadosParaCargue());
+        const filas = leido.filas.map((f) => {
+            const r = redMaestra.buscarEmpleado(indice, f.cedula);
+            return { ...f, users_company_id: r.empleado ? r.empleado.id : null, accion_rm: redMaestraBajas.accionRM({ tipo: 'retiro', ...f }) };
+        });
+        // FECHA DE ENVIO del Excel = fecha de retiro en la RM (§74.1) de los retirados sin esa fecha.
+        const fechasRetiroRm = redMaestraBajas.fechasRetiroRmDelExcel(filas, await RedMaestra.retiros({ conAccion: false }), fechaLaboral(new Date()));
+        return { leido, filas, fechasRetiroRm };
+    },
+
+    async previewCargueBajas(req, res) {
+        try {
+            const r = await redMaestraController._resolverArchivoBajas(req);
+            if (r.mensaje) return error(res, r.status, r.mensaje);
+            const cuenta = (a) => r.filas.filter((f) => f.accion_rm === a).length;
+            res.json({
+                success: true,
+                data: {
+                    hoja: r.leido.hoja,
+                    total_filas: r.filas.length,
+                    cedulas: new Set(r.filas.map((f) => f.cedula)).size,
+                    con_ficha: r.filas.filter((f) => f.users_company_id).length,
+                    sin_cedula: r.leido.sin_cedula,
+                    hechas: cuenta('hecha'),
+                    en_tramite: cuenta('en_tramite'),
+                    falta: cuenta('falta'),
+                    fechas_retiro_rm: r.fechasRetiroRm.length,
+                    columnas_no_encontradas: Object.keys(redMaestraBajas.COLUMNAS_BAJAS).filter((c) => r.leido.columnas[c] === undefined),
+                    actual: await RedMaestra.ultimoCargueBajas()
+                }
+            });
+        } catch (e) {
+            console.error('Error en la vista previa del cargue de bajas RM:', e);
+            error(res, 500, 'Error interno del servidor');
+        }
+    },
+
+    async confirmarCargueBajas(req, res) {
+        try {
+            const r = await redMaestraController._resolverArchivoBajas(req);
+            if (r.mensaje) return error(res, r.status, r.mensaje);
+            const resultado = await RedMaestra.aplicarCargueBajas(r.filas, { archivo: req.file.originalname, userId: req.user.id, fechasRetiroRm: r.fechasRetiroRm });
+            res.json({ success: true, data: { ...resultado, sin_cedula: r.leido.sin_cedula.length } });
+        } catch (e) {
+            console.error('Error al confirmar el cargue de bajas RM:', e);
             error(res, 500, 'Error interno del servidor');
         }
     },
