@@ -4286,3 +4286,8 @@ Pedido del usuario: el Excel de personal de Workforce trae, para los retirados, 
 - En local, todos los retiros (119) tienen esa fecha. Sin migración. 620 tests.
 - La tabla de `PersonalLaboral.jsx` también la muestra: columna "Última conexión" junto a "Retiro registrado",
   visible al filtrar Retirado o Inactivo (frontend `0d6a4c0`).
+- **Respaldo con las jornadas (2026-12-14):** en producción RRHH deja vacía la "Fecha última conexión" de muchos
+  retiros, y la tabla salía con "—". Ahora `getParaExportar` trae también `ultima_conexion_jornadas` (la última
+  jornada con entrada real, la misma regla de `asistencia.md` §100, solo para quien tiene retiro), y
+  `CAMPOS_LABORALES` usa la de RRHH si existe y si no esa. Aplica a la tabla, la ficha y el Excel de Workforce; el
+  Excel de RRHH (`reporteEmpleados`) sigue con solo el dato de RRHH.

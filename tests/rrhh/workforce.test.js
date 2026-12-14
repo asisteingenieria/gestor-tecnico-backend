@@ -230,4 +230,7 @@ test('Workforce: los retirados traen la fecha de última conexión del retiro (�
     assert.equal(ENCABEZADOS_LABORALES[ENCABEZADOS_LABORALES.indexOf('Fecha De Retiro') + 1], 'Fecha Última Conexión');
     assert.equal(filasExcelLaborales([e])[0]['Fecha Última Conexión'], '28/11/2026');
     assert.equal(empleadoLaboral({ estado_contrato: 'activo' }).fecha_ultima_conexion, null);
+    // Sin la de RRHH, la última jornada con entrada; la de RRHH manda si existe.
+    assert.equal(empleadoLaboral({ estado_contrato: 'retirado', ultima_conexion_jornadas: new Date('2026-11-27T00:00:00Z') }).fecha_ultima_conexion, '2026-11-27');
+    assert.equal(empleadoLaboral({ estado_contrato: 'retirado', fecha_ultima_conexion: '2026-11-28', ultima_conexion_jornadas: '2026-11-27' }).fecha_ultima_conexion, '2026-11-28');
 });
