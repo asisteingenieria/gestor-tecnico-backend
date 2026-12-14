@@ -111,3 +111,11 @@ test('FECHA DE ENVIO del Excel de bajas es la fecha de retiro en la RM de quien 
         { users_company_id: 4, fecha: '2026-12-01' }
     ]);
 });
+
+test('el cargue de la RM reconoce el Excel de bajas y lo manda a la pestaña Bajas', () => {
+    const { esExcelDeBajas } = require('../../utils/redMaestra');
+    assert.strictEqual(esExcelDeBajas(ENCABEZADOS), true);
+    assert.strictEqual(esExcelDeBajas(['CEDULA', 'NOMBRE COMPLETO', ' SEDE RM ', 'CAMPAÑA', 'ESTADO RM', 'REQUERIMIENTO',
+        'FECHA DE ENVIO', 'OBSERVACIÓN ', 'ESTADO REQUERIMIENTO']), false);
+    assert.strictEqual(esExcelDeBajas([]), false);
+});

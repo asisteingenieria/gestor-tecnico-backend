@@ -4215,3 +4215,41 @@ Pedido del usuario, para que cada pestaña tenga un solo propósito:
 
 El aviso de ingresos de la pantalla principal pasa a decir "agentes vigentes de Claro sin acción de ingreso en la RM".
 Sin migración.
+
+### 74.3 El Excel de bajas no entra por el cargue de la RM (2026-12-14)
+
+El usuario subió `BAJAS PLANTILLA RM ASISTE.xlsx` por el botón de arriba, que es el cargue de la plantilla RM de los
+activos (§73). La vista previa dio 160 a cargar, 1.533 con error, 0 requerimientos y 4 valores nuevos de Estado RM.
+No se confirmó.
+
+Cambios:
+- El cargue de la RM rechaza ese archivo con un 400: "Este es el Excel de bajas… Cárgalo en la pestaña Bajas". Lo
+  reconoce porque trae RQ ESCALADO o ESTADO RQ y no trae REQUERIMIENTO ni ESTADO REQUERIMIENTO
+  (`utils/redMaestra.esExcelDeBajas`, con test).
+- El botón de arriba ahora se llama **"Cargar plantilla RM"**.
+
+616 tests. Sin migración.
+
+### 74.4 Sin "Listas" ni cargue de la plantilla RM; error del cargue de bajas con su causa (2026-12-14)
+
+- Pedido del usuario: la pantalla ya no tiene los botones **"Listas"** ni **"Cargar plantilla RM"**. Arriba quedan
+  Actualizar y Descargar Excel; el único cargue es el Excel de bajas, en la pestaña Bajas.
+  - `CargueRedMaestraModal.jsx` y `ListasRedMaestraModal.jsx` quedan en el repo sin uso, por si se vuelven a pedir.
+  - Las rutas del backend (`/opciones`, `/cargue/*`) siguen existiendo.
+- El usuario vio "No se pudo leer el archivo" al cargar las bajas. Con el mismo archivo, el backend local respondió
+  200 (1.693 filas). Ese mensaje salía cuando el servidor no daba un mensaje propio, por ejemplo con un 404 de un
+  backend sin desplegar. Ahora el modal y la pestaña dicen la causa:
+  - sin respuesta del servidor;
+  - 404: falta desplegar el backend de §74 y correr la 119;
+  - 413: archivo demasiado grande;
+  - cualquier otro código, con su número.
+- Solo frontend, sin migración.
+
+### 74.5 Bajas sin ficha en RRHH = "Histórico" (2026-12-14)
+
+Pedido del usuario: Bajas es un histórico. A las filas del Excel cuya cédula no tiene ficha en RRHH no se les agrega
+nada más en la RM, así que ya no salen como Falta acción, En trámite ni Hechas. Su acción es `historico`: distintivo
+gris "Histórico", sin fondo rojo y con su propio indicador "Histórico sin ficha en RRHH". La vista previa del cargue
+también lo cuenta aparte. La acción (falta / en trámite / hecha) solo se calcula para las bajas con ficha.
+En local: 1.535 históricas; de las 162 con ficha, 79 hechas, 75 en trámite y 4 con falta de acción, más 4 retiros del
+Gestor que no están en el Excel. Sin migración.

@@ -159,7 +159,16 @@ function parsearArchivo(buffer, XLSX = require('xlsx')) {
     const wb = XLSX.read(buffer, { type: 'buffer' });
     const hoja = wb.Sheets[wb.SheetNames[0]];
     const filasCrudas = XLSX.utils.sheet_to_json(hoja, { header: 1, raw: true, defval: null });
-    return { hoja: wb.SheetNames[0], ...leerFilas(filasCrudas) };
+    return { hoja: wb.SheetNames[0], encabezados: filasCrudas[0] || [], ...leerFilas(filasCrudas) };
+}
+
+/**
+ * El archivo es el Excel de bajas (RQ ESCALADO / ESTADO RQ en vez de REQUERIMIENTO / ESTADO REQUERIMIENTO): va en la
+ * pestaña Bajas, no en el cargue de la RM (§74.3).
+ */
+function esExcelDeBajas(encabezados) {
+    const n = (encabezados || []).map(normalizarEncabezado);
+    return (n.includes('rq escalado') || n.includes('estado rq')) && !n.includes('requerimiento') && !n.includes('estado requerimiento');
 }
 
 // PPT de 7 dígitos → la forma con la que lo guarda RRHH (misma regla de domain/asistencia/asislock.js).
@@ -424,6 +433,7 @@ module.exports = {
     detectarColumnas,
     leerFilas,
     parsearArchivo,
+    esExcelDeBajas,
     resolverFilas,
     documentoRM,
     filasExport,
