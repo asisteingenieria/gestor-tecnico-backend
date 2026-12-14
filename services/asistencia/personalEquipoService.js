@@ -15,19 +15,26 @@ async function personalDe(usersCompanyId) {
         throw new NoAutorizadoError('La vista de personal es solo para jefes de área y directores');
     }
     const ids = await equipoRepo.idsDelArbol(usersCompanyId);
-    const filas = await personalEquipoRepo.laboralesDe(ids, usersCompanyId);
-    return filas.map(personalEquipo.empleadoPersonal);
+    const [filas, retirados] = await Promise.all([
+        personalEquipoRepo.laboralesDe(ids, usersCompanyId),
+        personalEquipoRepo.retiradosDe(ids, usersCompanyId)
+    ]);
+    return {
+        empleados: filas.map((f) => personalEquipo.empleadoPersonal(f)),
+        // Retirados que tenía a cargo (§133).
+        retirados: retirados.map(personalEquipo.empleadoRetirado)
+    };
 }
 
 async function listar({ usersCompanyId }) {
-    return { success: true, empleados: await personalDe(usersCompanyId) };
+    return { success: true, ...(await personalDe(usersCompanyId)) };
 }
 
 async function excel({ usersCompanyId }) {
     const ahora = new Date();
-    const empleados = await personalDe(usersCompanyId);
+    const { empleados, retirados } = await personalDe(usersCompanyId);
     return {
-        buffer: personalEquipo.libroPersonalEquipo(empleados, fechaHoraBogota(ahora)),
+        buffer: personalEquipo.libroPersonalEquipo(empleados, fechaHoraBogota(ahora), undefined, retirados),
         nombre: personalEquipo.nombreArchivo(fechaLaboral(ahora)),
         total: empleados.length
     };
