@@ -4284,3 +4284,5 @@ Pedido del usuario: el Excel de personal de Workforce trae, para los retirados, 
 - La pestaña Personal de los jefes (§133 de asistencia) **no** la incluye: queda en `CAMPOS_DE_RETIRO` de
   `utils/personalEquipo.js`.
 - En local, todos los retiros (119) tienen esa fecha. Sin migración. 620 tests.
+- La tabla de `PersonalLaboral.jsx` también la muestra: columna "Última conexión" junto a "Retiro registrado",
+  visible al filtrar Retirado o Inactivo (frontend `0d6a4c0`).
