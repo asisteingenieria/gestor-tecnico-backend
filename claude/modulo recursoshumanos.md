@@ -4286,3 +4286,22 @@ Pedido del usuario: el Excel de personal de Workforce trae, para los retirados, 
 - En local, todos los retiros (119) tienen esa fecha. Sin migración. 620 tests.
 - La tabla de `PersonalLaboral.jsx` también la muestra: columna "Última conexión" junto a "Retiro registrado",
   visible al filtrar Retirado o Inactivo (frontend `0d6a4c0`).
+
+## 77. Selectores de jefes: sin retirados y con los líderes nuevos (2026-12-14)
+
+Había dos problemas en los selectores de jefe inmediato, jefe de área y director: el formulario de empleado,
+traspasos y Contratación Hydra.
+
+- **Mostraban jefes retirados.** `getCatalogos().empleadosPorRol` tomaba cualquier contrato que alguna vez tuvo a
+  esa persona de jefe. Ahora solo cuenta si el jefe está vigente (su último contrato no está retirado ni inactivo)
+  y si el contrato del subordinado está vigente.
+- **Un coordinador nuevo no aparecía nunca.** Caso de Omar Casallas, coordinador de HOGAR: solo se ofrecía a quien
+  ya era jefe de alguien, y como no era jefe de nadie no se le podía asignar ningún agente. Ahora entran también
+  los líderes vigentes por cargo, con su campaña y `cargo_id` NULL:
+  - jefe inmediato: COORDINADOR, SUPERVISOR, LIDER, JEFE, DIRECTOR y GERENTE;
+  - jefe de área: JEFE, DIRECTOR y GERENTE;
+  - director: DIRECTOR y GERENTE.
+- `jefesCandidatos` (frontend, `utils/catalogosRRHH.js`) suma esos líderes de la campaña a los candidatos exactos
+  de campaña + cargo.
+- En local: 42 personas en las listas, 0 retiradas (antes había 6 jefes inmediatos retirados). Omar aparece en
+  HOGAR. Sin migración. Back y front en `sebas-branch`.
