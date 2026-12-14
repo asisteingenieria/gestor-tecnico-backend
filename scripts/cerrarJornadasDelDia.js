@@ -2,7 +2,9 @@
  * Cierre nocturno de asistencia (asistencia.md §10): cierra con una salida de origen='sistema'
  * las jornadas del día que quedaron sin marcar salida, y crea jornadas 'ausente' para quienes
  * tenían horario asignado y nunca marcaron entrada. Pensado para correr por cron a las 23:30
- * hora Bogotá (04:30 UTC). No reimplementa nada: delega todo en cierreService.
+ * hora Bogotá (04:30 UTC). No reimplementa nada: delega todo en cierreService. Recorre los empleados activos y,
+ * además, a quien no está activo pero dejó la jornada del día abierta (retirado después de marcar entrada, §131):
+ * a ese solo se le cierra la jornada, nunca se le crea ausencia.
  *
  *   node scripts/cerrarJornadasDelDia.js
  *
@@ -12,6 +14,7 @@
  */
 const db = require('../config/db');
 const cierreService = require('../services/asistencia/cierreService');
+const jornadaRepo = require('../repositories/asistencia/jornadaRepository');
 const { fechaLaboral } = require('../utils/fechaBogota');
 
 async function empleadosActivos() {
@@ -34,9 +37,16 @@ async function empleadosActivos() {
         if (argFecha && !(/^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha < hoy)) {
             throw new Error(`--fecha debe ser un día anterior a hoy (${hoy}) con formato AAAA-MM-DD`);
         }
-        const empleados = await empleadosActivos();
+        const activos = await empleadosActivos();
+        // Quien ya no está activo pero dejó la jornada abierta (se retiró después de marcar entrada) también se
+        // cierra. A él no se le crea ausencia: normalizarJornada solo crea una cuando no hay jornada (§131).
+        const abiertas = await jornadaRepo.findAbiertasDelDia(fecha);
+        const setActivos = new Set(activos);
+        const noActivosAbiertos = abiertas.filter((id) => !setActivos.has(id));
+        const empleados = [...activos, ...noActivosAbiertos];
 
-        console.log(`Cerrando jornadas de ${fecha} para ${empleados.length} empleados activos...`);
+        console.log(`Cerrando jornadas de ${fecha} para ${activos.length} empleados activos`
+            + ` y ${noActivosAbiertos.length} no activo(s) con la jornada abierta...`);
 
         let cerradas = 0;
         let ausentes = 0;

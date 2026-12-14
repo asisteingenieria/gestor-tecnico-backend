@@ -87,6 +87,16 @@ async function actualizarTotales(idjornada, totales, conn) {
     );
 }
 
+// Quiénes tienen la jornada de un día todavía abierta (en curso o en pausa), estén activos o no: el cierre nocturno
+// también cierra la de quien se retiró después de marcar entrada (§131).
+async function findAbiertasDelDia(fecha, conn = db) {
+    const [filas] = await conn.query(
+        "SELECT users_company_id FROM jornada WHERE fecha = ? AND estado IN ('en_curso', 'en_pausa')",
+        [fecha]
+    );
+    return filas.map((f) => f.users_company_id);
+}
+
 async function marcarCerradaAutomaticamente(idjornada, conn = db) {
     await conn.query('UPDATE jornada SET cerrada_automaticamente = 1 WHERE idjornada = ?', [idjornada]);
 }
@@ -119,5 +129,6 @@ module.exports = {
     findRango,
     crear,
     actualizarTotales,
+    findAbiertasDelDia,
     marcarCerradaAutomaticamente
 };
