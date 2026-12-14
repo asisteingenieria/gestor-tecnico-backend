@@ -62,6 +62,8 @@ const CAMPOS_LABORALES = [
     ['fecha_fin_periodo_prueba', 'Fecha Fin Periodo De Prueba', (f) => iso(f.fecha_fin_periodo_prueba), 'fecha'],
     ['fecha_fin_contrato', 'Fecha Fin Contrato', (f) => iso(f.fecha_fin_contrato), 'fecha'],
     ['fecha_retiro', 'Fecha De Retiro', (f) => iso(f.fecha_retiro), 'fecha'],
+    // Fecha última conexión que RRHH registra en el retiro (§76): solo la tienen los retirados.
+    ['fecha_ultima_conexion', 'Fecha Última Conexión', (f) => iso(f.fecha_ultima_conexion), 'fecha'],
     // Día (Bogotá) en que RRHH registró el retiro en el sistema (§71); retiro.created_at está en UTC.
     ['retiro_registrado_en', 'Retiro Registrado En', (f) => diaRegistro(f.retiro_registrado_en), 'fecha'],
     ['tipo_retiro', 'Tipo De Retiro', (f) => texto(f.tipo_retiro)],
