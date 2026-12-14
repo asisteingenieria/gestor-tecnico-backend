@@ -425,7 +425,10 @@ async function listaEmpleadosVigentes({ campaniaId = null, centroCostoId = null 
         `SELECT uc.id AS users_company_id, uc.nombre_propio, uc.numero_identificacion, car.nombre AS cargo,
                 c.campania_idcampania AS idcampania, cam.nombre AS campania,
                 c.centro_costo_idcentro_costo AS centro_costo_id, cc.nombre AS centro_costo,
-                moda.nombre AS modalidad_contrato, c.fecha_ingreso
+                moda.nombre AS modalidad_contrato, c.fecha_ingreso,
+                -- Quién gestiona su asistencia y por tanto le carga el horario (gestorDe, §132), y si sigue vigente.
+                g.id AS gestor_id, g.nombre_propio AS gestor_nombre, g.numero_identificacion AS gestor_cedula,
+                carg.nombre AS gestor_cargo, (cg.idcontrato IS NOT NULL) AS gestor_vigente
          FROM users_company uc
          JOIN contrato c ON c.users_company_id = uc.id
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
@@ -433,6 +436,10 @@ async function listaEmpleadosVigentes({ campaniaId = null, centroCostoId = null 
          LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN modalidad moda ON moda.idmodalidad = c.modalidad_idmodalidad
+         LEFT JOIN users_company g ON g.id = ${GESTOR}
+         LEFT JOIN contrato cg ON cg.users_company_id = g.id AND ${CONTRATO_VIGENTE('cg')}
+              AND cg.estado_contrato_idestado_contrato IN (SELECT ecg.idestado_contrato FROM estado_contrato ecg WHERE ecg.nombre IN ${ACTIVOS_SQL})
+         LEFT JOIN cargo carg ON carg.idcargo = cg.cargo_idcargo
          WHERE ${condiciones.join(' AND ')}
          ORDER BY uc.nombre_propio`,
         parametros

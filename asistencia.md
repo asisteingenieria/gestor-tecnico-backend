@@ -5901,3 +5901,26 @@ reportarlas. Eso incluye a Workforce (recursoshumanos §70) y al Director de Tec
 - Probado en local con Workforce, semana del 14 al 20 de diciembre: 388 personas, 2.716 días y 52 filas por campaña y
   centro.
 - Sin migración. 617 tests.
+
+### 132.1 Quién debe cargarle el horario (2026-12-14)
+
+Pedido del usuario: el Excel de "¿Quién no tiene horario?" dice quién debe cargarle el horario a cada persona.
+
+- **Quién carga el horario:** el gestor de su asistencia. Es la misma regla de Equipo y Horarios (`gestorDe`):
+  - los formadores, el Director de Formación;
+  - si no, el gestor puesto a mano (`gestor_asistencia_id`);
+  - los backoffice, la Jefe de Backoffice;
+  - si no, el jefe de área.
+- **Backend:**
+  - `listaEmpleadosVigentes` trae `gestor_id/nombre/cedula/cargo` y `gestor_vigente`.
+  - `coberturaHorarios` los pasa a cada persona.
+  - `quienCargaHorario` arma el texto, con test. Si no hay gestor dice "Sin jefe asignado"; si el gestor ya no está
+    vigente dice "— retirado, revisar jefe".
+- **Excel:**
+  - columnas **"Debe cargar el horario"** y **"Cédula de quien carga"** en Personas sin horario;
+  - "Debe cargar el horario" también en Días sin horario;
+  - hoja nueva **"Por responsable"**, con cuántas personas, cuántas sin ningún horario y cuántos días le faltan a cada
+    uno, para saber a quién reportarle.
+- En local, semana del 14 al 20 de diciembre: 16 responsables. Mayra Barbosa tiene 151 personas, Kevin Buitrago 126 y
+  Hellen Martínez (backoffice) 23; 4 personas no tienen jefe asignado.
+- 618 tests. Sin migración.
