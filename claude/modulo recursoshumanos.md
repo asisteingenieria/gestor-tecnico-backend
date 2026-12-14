@@ -4270,3 +4270,19 @@ de retiro en SSFF** (SuccessFactors de Claro). No es obligatoria.
   - en la ficha (`EmpleadoDrawer.jsx`), la sección Retiro muestra "Retiro en SSFF".
 - Probado en local sobre un retiro existente: guarda 2026-12-10, rechaza "10/12/2026" con 400 y la vacía vuelve a
   NULL.
+
+## 76. Workforce: fecha de última conexión de los retirados (2026-12-14)
+
+Pedido del usuario: el Excel de personal de Workforce trae, para los retirados, la **fecha de última conexión**.
+
+- Es `retiro.fecha_ultima_conexion`, el dato que RRHH registra en el formulario de retiro. **No** es la última
+  conexión calculada desde las jornadas (`asistencia.md` §100).
+- Se agregó a la lista blanca `utils/workforce.CAMPOS_LABORALES` como "Fecha Última Conexión", después de "Fecha De
+  Retiro". Es una fecha real de Excel, con test.
+  - A los activos les sale vacía.
+  - La ficha (ojo) de `PersonalLaboral.jsx` la muestra en la sección Retiro.
+- La pestaña Personal de los jefes (§133 de asistencia) **no** la incluye: queda en `CAMPOS_DE_RETIRO` de
+  `utils/personalEquipo.js`.
+- En local, todos los retiros (119) tienen esa fecha. Sin migración. 620 tests.
+- La tabla de `PersonalLaboral.jsx` también la muestra: columna "Última conexión" junto a "Retiro registrado",
+  visible al filtrar Retirado o Inactivo (frontend `0d6a4c0`).

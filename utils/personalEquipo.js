@@ -11,7 +11,7 @@ const { fechaDMY } = require('./reporteEmpleados');
 const { fechasReales } = require('./excelFechas');
 const { fechaLaboral } = require('./fechaBogota');
 
-const CAMPOS_DE_RETIRO = ['fecha_retiro', 'retiro_registrado_en', 'tipo_retiro', 'motivo_retiro'];
+const CAMPOS_DE_RETIRO = ['fecha_retiro', 'fecha_ultima_conexion', 'retiro_registrado_en', 'tipo_retiro', 'motivo_retiro'];
 // Día (Bogotá) en que se creó la ficha en el sistema: la lista va de la más reciente a la más antigua.
 const diaRegistro = (v) => {
     if (!v) return null;

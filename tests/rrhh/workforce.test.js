@@ -222,3 +222,12 @@ test('Sin horario: quién debe cargarle el horario (§132)', () => {
         Caro: 'Sin jefe asignado'
     });
 });
+
+test('Workforce: los retirados traen la fecha de última conexión del retiro (§76)', () => {
+    const { empleadoLaboral, ENCABEZADOS_LABORALES, filasExcelLaborales } = require('../../utils/workforce');
+    const e = empleadoLaboral({ estado_contrato: 'retirado', fecha_retiro: new Date('2026-11-30T00:00:00Z'), fecha_ultima_conexion: new Date('2026-11-28T00:00:00Z') });
+    assert.equal(e.fecha_ultima_conexion, '2026-11-28');
+    assert.equal(ENCABEZADOS_LABORALES[ENCABEZADOS_LABORALES.indexOf('Fecha De Retiro') + 1], 'Fecha Última Conexión');
+    assert.equal(filasExcelLaborales([e])[0]['Fecha Última Conexión'], '28/11/2026');
+    assert.equal(empleadoLaboral({ estado_contrato: 'activo' }).fecha_ultima_conexion, null);
+});
