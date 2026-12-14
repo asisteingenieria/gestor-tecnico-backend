@@ -4107,3 +4107,111 @@ En producción todavía salían los indicadores de Coordinadores, Backoffice y O
 no se había desplegado. Además se quitó "Personal vigente de Claro", que contaba a todos los cargos: la Red Maestra
 es solo de agentes. Arriba queda un único indicador, "Agentes vigentes de Claro" (agentes de Claro vigentes en RRHH,
 por el cargo del contrato), en `RedMaestra.jsx`. Solo frontend, sin migración.
+
+## 74. Red Maestra: pestaña Bajas con el Excel de bajas, Retiros solo del mes y acción en la RM (migración 119, 2026-12-14)
+
+**Pedido:** los retiros de meses anteriores que seguían pendientes de fecha de retiro en la RM ya no los registra
+ningún jefe. En su lugar se cruzan con el Excel de bajas de la encargada (`BAJAS PLANTILLA RM ASISTE.xlsx`). La
+pestaña Retiros muestra solo los retiros del mes en curso. Una pestaña nueva, Bajas, guarda el histórico de meses
+anteriores al día según el Excel. En ingresos y retiros recientes se ve claro a quién le falta acción en la RM.
+
+**Los Excel:**
+- `BAJAS PLANTILLA RM ASISTE.xlsx`: 1.693 filas, 1.609 cédulas, desde 2023. En local solo 158 filas tienen ficha en
+  RRHH; el resto son de antes del Gestor y se guardan igual.
+  - Columnas: CEDULA, Nombre, Cargo (en muchas filas trae la sede), Campaña, NOVEDADES, Estado (BAJA), ESTA REAL RM,
+    ESTADO RM, RQ ESCALADO (el requerimiento), FECHA DE ENVIO, OBSERVACIÓN y ESTADO RQ.
+  - **FECHA DE ENVIO es la fecha de retiro en la Red Maestra** (lo aclaró el usuario).
+- `Plantilla RM OK.xlsx` (la RM de los activos, 290 filas; la versión con contraseña no se puede leer): se carga como
+  siempre con "Cargar Excel" (§73). En local quedaron 259 a cargar y 31 cédulas que no están en la base local.
+
+**Migración 119** (`119_red_maestra_bajas.sql`, idempotente, **va ANTES del código**):
+- `red_maestra_baja`: las filas del Excel tal cual, con `users_company_id` cuando la cédula tiene ficha.
+- `red_maestra_baja_cargue`: archivo, filas, filas con ficha, quién lo cargó y cuándo.
+- Solo une por id entero, así que el collation distinto de producción no aplica.
+
+**Acción en la RM** (`utils/redMaestraBajas.accionRM`, con tests): cada retiro o ingreso queda en **Hecha**,
+**En trámite** o **Falta acción**.
+- **Retiro:**
+  - Hecha: estado RM INACTIVO RM, o requerimiento de retiro FINALIZADO. Cuenta como de retiro todo requerimiento que
+    no sea de ingreso, cambio de campaña, ascenso ni traslado.
+  - En trámite: estado RM "RQ EN CURSO" o escalado, o un requerimiento de retiro abierto (EN CURSO, INICIADA,
+    EN PROCESO, escalado, o con número y sin estado). Una fecha de retiro en la RM también cuenta como al menos
+    en trámite.
+  - Falta acción: todo lo demás.
+  - En el Excel de bajas, "ACTIVO RM" con el RQ de RETIRO FINALIZADA (861 filas) es una baja hecha: el estado RM de
+    esa hoja no siempre se actualizó y lo que manda es el requerimiento. Resultado en el Excel: 1.334 hechas,
+    317 en trámite y 42 con falta de acción.
+- **Ingreso:**
+  - Hecha: ACTIVO RM (no "ACTIVO EN/CON OTRO ALIADO"), o requerimiento de ingreso finalizado.
+  - En trámite y falta acción: con la misma lógica que el retiro.
+  - Quien ya está retirado no tiene acción de ingreso: sale como "Retirado".
+- **Retiros:** para cada retiro se toma la acción más avanzada entre la RM del Gestor (estado RM y su último
+  requerimiento de retiro enviado desde su ingreso) y las filas del Excel de bajas de esa cédula (enlazadas o por
+  cédula, con o sin el 600 del PPT). La pantalla dice de dónde salió: el Excel o la RM.
+
+**Cargue de bajas:**
+- Rutas: `POST /api/red-maestra/bajas/cargue/preview` y `/confirmar`.
+- **Reemplaza** todas las filas: la pestaña queda igual al último Excel.
+- Las filas sin cédula se omiten.
+- Además, **registra la fecha de retiro en la RM** (`red_maestra.fecha_retiro_rm`) con la FECHA DE ENVIO. Aplica a
+  cada retirado de Claro con ficha y sin esa fecha, con la fecha de baja más reciente, que no sea futura y que sea
+  desde su ingreso (`fechasRetiroRmDelExcel`). Queda a nombre de quien cargó el Excel y **no pisa** la que ya puso el
+  jefe o el admin.
+- En local registró 73 fechas (de 85 retiros sin fecha quedaron 12). Al recargar el mismo archivo registró 0.
+
+**Pantallas** (frontend `src/components/redMaestra/`):
+- **Bajas** (`BajasRedMaestra.jsx`, `CargueBajasModal.jsx`):
+  - Muestra el último cargue y el botón "Cargar Excel de bajas".
+  - Tiene indicadores que también sirven de filtro: Bajas, Falta acción en RM, En trámite, Hechas y "Retiros que no
+    están en el Excel". Estos últimos son retiros de agentes de Claro de meses anteriores que el Excel no trae; su
+    acción sale de la RM del Gestor.
+  - Filtros: búsqueda, campaña, acción y origen.
+  - La tabla, sin scroll horizontal, lleva CEDULA, NOMBRE, CAMPAÑA, ESTADO RM, RETIRO RM (la FECHA DE ENVIO), RQ,
+    ESTADO RQ (con la observación debajo) y ACCIÓN EN RM. Primero va lo que falta, en rojo, y el ojo abre la ficha
+    si la cédula la tiene.
+- **Retiros** (`GET /api/red-maestra/retiros?mes=actual`):
+  - Solo el mes en curso ("Retiros de diciembre de 2026").
+  - Los contadores Falta acción, En trámite y Hecha también sirven de filtro.
+  - La columna "Acción en RM" lleva el estado RM, el RQ, la fecha y el estado debajo. Lo que falta va primero y en rojo.
+  - La fecha de retiro en la RM sigue aquí, solo para T&T.
+- **Nuevos ingresos:** columna "Acción en RM" y filtro "Falta acción en RM".
+- **Avisos en la pantalla principal:**
+  - Retiros de agentes de este mes sin acción en la RM. Reemplaza el aviso viejo de "sin fecha de retiro".
+  - Ingresos de los últimos 30 días sin acción en la RM.
+  - Las pestañas Nuevos ingresos y Retiros llevan su contador rojo.
+
+**Jefes** (`asistencia.md` §59, §122): Equipo → Retiros solo lista, cuenta y deja registrar la fecha de retiro RM de
+los retiros **del mes en curso**: `retiroEquipoRepository` con `desde`, `inicioMesRetiros` y `esRetiroDelMes` en
+`domain/asistencia/retirosEquipo`. Un retiro de un mes anterior ya no avisa a la campana. Los de meses anteriores
+quedan cubiertos por el Excel de bajas.
+
+615 tests.
+
+**Producción, en este orden:**
+1. Correr la 119.
+2. Pull del backend y `pm2 restart gestor-backend`.
+3. Pull del frontend y `npm install && npm run build`.
+4. El admin entra a Red Maestra → Bajas → "Cargar Excel de bajas" con `BAJAS PLANTILLA RM ASISTE.xlsx`. En la vista
+   previa revisa cuántas fechas de retiro RM se van a registrar y confirma.
+5. Si quiere, carga `Plantilla RM OK.xlsx` con "Cargar Excel" para poner al día la RM de los activos.
+
+### 74.2 Cada pestaña con su propósito (2026-12-14)
+
+Pedido del usuario, para que cada pestaña tenga un solo propósito:
+
+- **Red Maestra:** solo los agentes **con datos de la RM**, es decir, que vinieron en la plantilla o tienen estado
+  RM, cargo RM, novedades o requerimiento (`listar` → `en_rm`). No entran la ficha vacía del ingreso automático
+  (§73.4) ni la que solo tiene la fecha de retiro del Excel de bajas. Afecta la tabla, los indicadores y la descarga.
+  En local: 254 agentes, 249 activos, 0 sin estado RM.
+- **Nuevos ingresos** (`GET /api/red-maestra/ingresos`):
+  - Muestra los agentes **vigentes** de Claro cuyo ingreso **no está hecho** en la RM (falta acción o en trámite),
+    **sin importar la fecha**. Desde/hasta son opcionales y filtran por el registro en RRHH.
+  - Al quedar en ACTIVO RM pasan a Red Maestra.
+  - En local: 37 (32 con falta de acción, 5 en trámite).
+- **Retiros** (`?mes=actual`): solo los del mes en curso que **todavía necesitan algo** en la RM (falta acción o en
+  trámite).
+- **Bajas:** además del Excel y de los retiros de meses anteriores que el Excel no trae, recibe los del mes en curso
+  que ya quedaron **hechos** y no vienen en el Excel.
+
+El aviso de ingresos de la pantalla principal pasa a decir "agentes vigentes de Claro sin acción de ingreso en la RM".
+Sin migración.

@@ -1,6 +1,17 @@
 const db = require('../config/db');
 const { CAMPOS_OPCION, tipoPersonal, estadoAgente, tieneRequerimiento } = require('../utils/redMaestra');
 const { aplicaFechaRetiroRm } = require('../domain/asistencia/retirosEquipo');
+const { fechaLaboral } = require('../utils/fechaBogota');
+const { accionRM, mejorAccion, esReqRetiro, esReqOtroMovimiento, inicioDeMes } = require('../utils/redMaestraBajas');
+
+// Requerimiento que cuenta para la acción de un movimiento (§74): para un retiro, el último que no es de otro
+// movimiento (ingreso, cambio, ascenso); para un ingreso, el último que no es de retiro. Solo los enviados desde el
+// ingreso del contrato (o sin fecha), para que un retiro de un contrato anterior no cuente.
+function reqDelMovimiento(reqs, tipo, desde) {
+    return (reqs || []).find((q) => (!desde || !q.fecha_envio || q.fecha_envio >= desde)
+        && (tipo === 'retiro' ? (esReqRetiro(q.observacion) || !esReqOtroMovimiento(q.observacion)) : !esReqRetiro(q.observacion)))
+        || null;
+}
 
 /**
  * Red Maestra (RM) de Claro (claude/modulo recursoshumanos.md §52, migración 101).
@@ -108,7 +119,10 @@ class RedMaestra {
             es_claro_vigente: Boolean(r.es_claro_vigente),
             // Está en la Red Maestra (vino en la plantilla de Claro o se le abrió ficha/requerimiento). Los
             // vigentes de Claro en RRHH que no están en la RM solo cuentan para los totales por tipo (§73.1).
-            en_rm: Boolean(r.rm_id || r.req_id),
+            // Desde §74.2 "en la RM" = con datos de la RM (vino en la plantilla o tiene estado, cargo, novedades o
+            // requerimiento): la ficha vacía del ingreso automático (§73.4) o la que solo tiene la fecha de retiro del
+            // Excel de bajas no cuenta; esos agentes se ven en Nuevos ingresos.
+            en_rm: Boolean(r.cedula_rm || r.estado_rm_id || r.cargo_rm_id || r.novedades || r.req_id),
             tipo_personal: tipoPersonal(r.cargo),
             estado_agente: estadoAgente(r.estado_contrato)
         }));
@@ -199,10 +213,11 @@ class RedMaestra {
     // ── Nuevos ingresos y retiros (§53) ──────────────────────────────────────────────────────
 
     /**
-     * Historial de registros nuevos de RRHH en Claro: fichas creadas entre dos instantes UTC (el controller
-     * convierte las fechas de Bogotá), con su estado en la RM y si ya tienen requerimiento.
+     * Nuevos ingresos (§74.2): agentes VIGENTES de Claro cuyo ingreso todavía no está hecho en la RM (falta acción o
+     * en trámite), sin importar cuándo se registraron; al quedar en ACTIVO RM pasan a la pestaña Red Maestra.
+     * desdeUtc/hastaUtc (opcionales) acotan por cuándo RRHH registró la ficha.
      */
-    static async ingresos({ desdeUtc, hastaUtc }) {
+    static async ingresos({ desdeUtc = null, hastaUtc = null } = {}) {
         const [rows] = await db.query(
             `SELECT uc.id, uc.numero_identificacion AS cedula, ti.codigo AS tipo_documento, ${NOMBRE_RM} AS nombre,
                     uc.usuario_ssff, cam.nombre AS campania, cc.nombre AS centro_costo, car.nombre AS cargo,
@@ -213,17 +228,105 @@ class RedMaestra {
              ${FROM_EMPLEADO}
              LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
              LEFT JOIN red_maestra_opcion oer ON oer.id = rm.estado_rm_id
-             WHERE UPPER(TRIM(cl.nombre)) = ? AND uc.created_at >= ? AND uc.created_at < ?
+             WHERE ${ES_CLARO_VIGENTE}
+               AND (? IS NULL OR uc.created_at >= ?) AND (? IS NULL OR uc.created_at < ?)
              ORDER BY uc.created_at DESC, uc.id DESC`,
-            [CLIENTE_RM, desdeUtc, hastaUtc]
+            [...PARAMS_CLARO_VIGENTE, desdeUtc, desdeUtc, hastaUtc, hastaUtc]
         );
         // Solo agentes (cargo de agente/asesor): coordinadores, backoffice y otros cargos no son nuevos ingresos de
         // la Red Maestra (§73.8).
-        return rows.map((r) => ({ ...r, tipo_personal: tipoPersonal(r.cargo) })).filter((r) => r.tipo_personal === 'agente');
+        const agentes = rows.map((r) => ({ ...r, tipo_personal: tipoPersonal(r.cargo) })).filter((r) => r.tipo_personal === 'agente');
+        // Acción en la RM del ingreso (§74): hecha con ACTIVO RM o el requerimiento de ingreso finalizado.
+        const reqs = await this._requerimientosDe(agentes.map((r) => r.id));
+        return agentes.map((r) => {
+            const q = reqDelMovimiento(reqs.get(r.id), 'ingreso', null);
+            return {
+                ...r,
+                req_numero: q?.numero ?? null,
+                req_estado: q?.estado_requerimiento ?? null,
+                accion_rm: accionRM({ tipo: 'ingreso', estado_rm: r.estado_rm, requerimiento: q?.numero,
+                    observacion: q?.observacion, estado_rq: q?.estado_requerimiento })
+            };
+        }).filter((r) => r.accion_rm !== 'hecha');
+    }
+
+    /** Requerimientos de varias fichas, el más reciente primero: Map users_company_id → [requerimientos]. */
+    static async _requerimientosDe(ids) {
+        const mapa = new Map();
+        if (!ids.length) return mapa;
+        const [rows] = await db.query(
+            `SELECT q.users_company_id, q.numero, DATE_FORMAT(q.fecha_envio, '%Y-%m-%d') AS fecha_envio, q.fecha_envio_texto,
+                    q.observacion, oes.valor AS estado_requerimiento
+             FROM red_maestra_requerimiento q
+             LEFT JOIN red_maestra_opcion oes ON oes.id = q.estado_requerimiento_id
+             WHERE q.users_company_id IN (?)
+             ORDER BY q.fecha_envio IS NULL, q.fecha_envio DESC, q.id DESC`,
+            [ids]
+        );
+        for (const r of rows) {
+            if (!mapa.has(r.users_company_id)) mapa.set(r.users_company_id, []);
+            mapa.get(r.users_company_id).push(r);
+        }
+        return mapa;
+    }
+
+    /**
+     * Filas del Excel de bajas (§74) de unos retirados: por la ficha enlazada en el cargue o por la cédula (con o sin
+     * el prefijo 600 del PPT), por si la ficha se creó después del cargue. Map users_company_id → [filas].
+     */
+    static async _bajasExcelDe(retirados) {
+        const mapa = new Map();
+        if (!retirados.length) return mapa;
+        const sinPrefijo = (c) => String(c || '').replace(/^600(?=\d{7}$)/, '');
+        const cedulas = [...new Set(retirados.flatMap((r) => [String(r.cedula || ''), sinPrefijo(r.cedula)]).filter(Boolean))];
+        const [rows] = await db.query(
+            `SELECT id, users_company_id, cedula, estado_rm, requerimiento, DATE_FORMAT(fecha_envio, '%Y-%m-%d') AS fecha_envio,
+                    fecha_envio_texto, observacion, estado_rq
+             FROM red_maestra_baja
+             WHERE users_company_id IN (?) OR cedula IN (?)
+             ORDER BY fecha_envio IS NULL, fecha_envio DESC, fila DESC`,
+            [retirados.map((r) => r.id), cedulas]
+        );
+        for (const r of retirados) {
+            const propias = new Set([String(r.cedula || ''), sinPrefijo(r.cedula)]);
+            mapa.set(r.id, rows.filter((b) => b.users_company_id === r.id || (!b.users_company_id && propias.has(b.cedula))));
+        }
+        return mapa;
+    }
+
+    /**
+     * Acción en la RM de cada retiro (§74): la más avanzada entre la RM del Gestor (estado RM y requerimiento de
+     * retiro) y las filas del Excel de bajas de esa persona enviadas desde su ingreso. Devuelve las filas con
+     * accion_rm, fuente_accion ('excel' | 'rm' | null) y el requerimiento que se muestra.
+     */
+    static async _conAccionRetiro(rows) {
+        const [reqs, bajas] = await Promise.all([this._requerimientosDe(rows.map((r) => r.id)), this._bajasExcelDe(rows)]);
+        return rows.map((r) => {
+            const q = reqDelMovimiento(reqs.get(r.id), 'retiro', r.fecha_ingreso);
+            const accionRm = accionRM({ tipo: 'retiro', estado_rm: r.estado_rm, requerimiento: q?.numero,
+                observacion: q?.observacion, estado_rq: q?.estado_requerimiento });
+            const delExcel = (bajas.get(r.id) || []).filter((b) => !r.fecha_ingreso || !b.fecha_envio || b.fecha_envio >= r.fecha_ingreso)
+                .map((b) => ({ ...b, accion: accionRM({ tipo: 'retiro', ...b }) }));
+            // La fecha de retiro en la RM (del jefe, del admin o del Excel de bajas, §74.1) es al menos "en trámite".
+            const accion = mejorAccion(accionRm, ...delExcel.map((b) => b.accion), r.fecha_retiro_rm ? 'en_tramite' : 'falta');
+            // Lo que se muestra: la fila del Excel que dio la acción, si la hay; si no, el requerimiento de la RM.
+            const excel = delExcel.find((b) => b.accion === accion) || null;
+            const usarExcel = excel && (accion !== accionRm || !q);
+            return {
+                ...r,
+                accion_rm: accion,
+                fuente_accion: usarExcel ? 'excel' : (q || r.estado_rm ? 'rm' : null),
+                estado_rm_excel: excel?.estado_rm ?? null,
+                req_numero: usarExcel ? excel.requerimiento : (q?.numero ?? null),
+                req_fecha_envio: usarExcel ? (excel.fecha_envio || excel.fecha_envio_texto) : (q?.fecha_envio || q?.fecha_envio_texto || null),
+                req_observacion: usarExcel ? excel.observacion : (q?.observacion ?? null),
+                req_estado: usarExcel ? excel.estado_rq : (q?.estado_requerimiento ?? null)
+            };
+        });
     }
 
     /** Retirados de Claro (el retiro es de su contrato más reciente) con su fecha de retiro en la RM. */
-    static async retiros({ desde, hasta }) {
+    static async retiros({ desde, hasta, conAccion = true } = {}) {
         // Misma regla que Equipo → Retiros de los jefes (retiroEquipoRepository): un retiro de Claro en el contrato
         // más reciente, sin exigir que el contrato esté en 'retirado'. Si no, una fecha que puso el jefe podía no
         // salir aquí (§64).
@@ -259,14 +362,19 @@ class RedMaestra {
              ORDER BY rt.created_at DESC, rt.fecha_retiro DESC, uc.primer_apellido`,
             params
         );
-        return rows.map((r) => ({
+        // Desde §74 la fecha de retiro en la RM solo queda pendiente para los retiros del mes en curso: los de meses
+        // anteriores se cruzan con el Excel de bajas y ningún jefe les pone fecha.
+        const inicioMes = inicioDeMes(fechaLaboral(new Date()));
+        const filas = rows.map((r) => ({
             ...r,
             tipo_personal: tipoPersonal(r.cargo),
+            mes_en_curso: r.fecha_retiro >= inicioMes,
             // Solo T&T registra la fecha de retiro en la RM (§122): los de otras campañas no quedan pendientes.
             aplica_fecha_rm: aplicaFechaRetiroRm(r.campania),
-            pendiente: aplicaFechaRetiroRm(r.campania) && !r.fecha_retiro_rm,
+            pendiente: aplicaFechaRetiroRm(r.campania) && !r.fecha_retiro_rm && r.fecha_retiro >= inicioMes,
             registrado_por_jefe: !!r.registrado_por_jefe
         }));
+        return conAccion ? this._conAccionRetiro(filas) : filas;
     }
 
     /** Retiro de Claro de su contrato más reciente, o null (para que el admin registre la fecha RM). */
@@ -293,6 +401,122 @@ class RedMaestra {
                 retiro_rm_registrado_en = VALUES(retiro_rm_registrado_en)`,
             [usersCompanyId, fecha, fecha ? userId : null, fecha]
         );
+    }
+
+    // ── Bajas: el histórico del Excel de bajas (§74, migración 119) ────────────────────────────
+
+    /** Último cargue del Excel de bajas (archivo, filas, quién y cuándo), o null. */
+    static async ultimoCargueBajas() {
+        const [rows] = await db.query(
+            `SELECT k.id, k.archivo, k.filas, k.enlazadas, k.cargado_en, u.full_name AS cargado_por
+             FROM red_maestra_baja_cargue k
+             LEFT JOIN users u ON u.id = k.cargado_por
+             ORDER BY k.id DESC LIMIT 1`
+        );
+        return rows[0] || null;
+    }
+
+    /**
+     * Pestaña Bajas: las filas del último Excel de bajas tal cual, con su acción en la RM según el Excel, y los
+     * retiros de Claro de meses anteriores que no vienen en el Excel (origen 'gestor', con la acción según la RM del
+     * Gestor). Los del mes en curso van en la pestaña Retiros.
+     */
+    static async bajas() {
+        const [cargue, [filasExcel], retiros] = await Promise.all([
+            this.ultimoCargueBajas(),
+            db.query(
+                `SELECT b.id, b.fila, b.cedula, b.users_company_id, b.nombre, b.cargo, b.campania, b.novedades, b.estado,
+                        b.estado_real_rm, b.estado_rm, b.requerimiento, DATE_FORMAT(b.fecha_envio, '%Y-%m-%d') AS fecha_envio,
+                        b.fecha_envio_texto, b.observacion, b.estado_rq
+                 FROM red_maestra_baja b
+                 ORDER BY b.fecha_envio IS NULL, b.fecha_envio DESC, b.fila DESC`
+            ),
+            this.retiros({})
+        ]);
+        const retiroDe = new Map(retiros.map((r) => [r.id, r]));
+        const excel = filasExcel.map((b) => {
+            const rt = b.users_company_id ? retiroDe.get(b.users_company_id) : null;
+            return {
+                ...b,
+                origen: 'excel',
+                accion_rm: accionRM({ tipo: 'retiro', ...b }),
+                fecha_retiro: rt?.fecha_retiro ?? null,
+                campania_gestor: rt?.campania ?? null
+            };
+        });
+        const enExcel = new Set(excel.map((b) => b.users_company_id).filter(Boolean));
+        const cedulasExcel = new Set(excel.map((b) => b.cedula));
+        const sinPrefijo = (c) => String(c || '').replace(/^600(?=\d{7}$)/, '');
+        const delGestor = retiros
+            // Meses anteriores y, desde §74.2, los del mes en curso que ya quedaron hechos en la RM.
+            .filter((r) => (!r.mes_en_curso || r.accion_rm === 'hecha') && r.tipo_personal === 'agente' && !enExcel.has(r.id)
+                && !cedulasExcel.has(String(r.cedula)) && !cedulasExcel.has(sinPrefijo(r.cedula)))
+            .map((r) => ({
+                id: `g${r.id}`,
+                origen: 'gestor',
+                users_company_id: r.id,
+                cedula: r.cedula,
+                nombre: r.nombre,
+                cargo: r.cargo,
+                campania: r.campania,
+                estado: 'RETIRADO',
+                estado_rm: r.estado_rm_excel || r.estado_rm,
+                requerimiento: r.req_numero,
+                fecha_envio: /^\d{4}-\d{2}-\d{2}$/.test(r.req_fecha_envio || '') ? r.req_fecha_envio : null,
+                fecha_envio_texto: /^\d{4}-\d{2}-\d{2}$/.test(r.req_fecha_envio || '') ? null : r.req_fecha_envio,
+                observacion: r.req_observacion,
+                estado_rq: r.req_estado,
+                accion_rm: r.accion_rm,
+                fecha_retiro: r.fecha_retiro,
+                campania_gestor: r.campania
+            }));
+        return { cargue, filas: [...delGestor, ...excel] };
+    }
+
+    /**
+     * Cargue del Excel de bajas: reemplaza todas las filas por las del archivo (la pestaña queda al día según el
+     * Excel). `filas` ya trae users_company_id (o null) resuelto por el controller. Devuelve el resumen.
+     */
+    static async aplicarCargueBajas(filas, { archivo, userId, fechasRetiroRm = [] }) {
+        const conn = await db.getConnection();
+        try {
+            await conn.beginTransaction();
+            const enlazadas = filas.filter((f) => f.users_company_id).length;
+            const [k] = await conn.query(
+                'INSERT INTO red_maestra_baja_cargue (archivo, filas, enlazadas, cargado_por) VALUES (?, ?, ?, ?)',
+                [archivo || null, filas.length, enlazadas, userId || null]
+            );
+            await conn.query('DELETE FROM red_maestra_baja WHERE cargue_id <> ?', [k.insertId]);
+            const COLS = ['fila', 'cedula', 'users_company_id', 'nombre', 'cargo', 'campania', 'novedades', 'estado',
+                'estado_real_rm', 'estado_rm', 'requerimiento', 'fecha_envio', 'fecha_envio_texto', 'observacion', 'estado_rq'];
+            for (let i = 0; i < filas.length; i += 500) {
+                const lote = filas.slice(i, i + 500).map((f) => [k.insertId, ...COLS.map((c) => f[c] ?? null)]);
+                await conn.query(`INSERT INTO red_maestra_baja (cargue_id, ${COLS.join(', ')}) VALUES ?`, [lote]);
+            }
+            // FECHA DE ENVIO del Excel = fecha de retiro en la RM (§74.1): se registra a quien no la tiene, a nombre de
+            // quien cargó el Excel. COALESCE va de último para no pisar la que ya puso el jefe o el admin.
+            let fechasRegistradas = 0;
+            for (const { users_company_id: id, fecha } of fechasRetiroRm) {
+                const [res] = await conn.query(
+                    `INSERT INTO red_maestra (users_company_id, fecha_retiro_rm, retiro_rm_por_user_id, retiro_rm_registrado_en)
+                     VALUES (?, ?, ?, NOW())
+                     ON DUPLICATE KEY UPDATE
+                        retiro_rm_por_user_id = IF(fecha_retiro_rm IS NULL, VALUES(retiro_rm_por_user_id), retiro_rm_por_user_id),
+                        retiro_rm_por_users_company_id = IF(fecha_retiro_rm IS NULL, NULL, retiro_rm_por_users_company_id),
+                        retiro_rm_registrado_en = IF(fecha_retiro_rm IS NULL, VALUES(retiro_rm_registrado_en), retiro_rm_registrado_en),
+                        fecha_retiro_rm = COALESCE(fecha_retiro_rm, VALUES(fecha_retiro_rm))`,
+                    [id, fecha, userId || null]
+                );
+                if (res.affectedRows) fechasRegistradas++;
+            }
+            await conn.commit();
+            return { cargue_id: k.insertId, filas: filas.length, enlazadas, fechas_retiro_rm: fechasRegistradas };
+        } catch (error) {
+            await conn.rollback();
+            throw error;
+        } finally {
+            conn.release();
+        }
     }
 
     // ── Listas ────────────────────────────────────────────────────────────────────────────────

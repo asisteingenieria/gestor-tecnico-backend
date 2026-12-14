@@ -180,7 +180,8 @@ function tieneRequerimiento(f) {
  * @returns { filas: [{ ...fila, users_company_id, nombre_gestor, errores, advertencias, ids }], opciones_nuevas }
  *   `ids` trae el id de cada lista o, si el valor no existe, `{ nuevo: 'VALOR' }`.
  */
-function resolverFilas(filas, empleados, opciones) {
+/** Índices de los empleados por cédula y por identificación secundaria, para buscarEmpleado. */
+function indiceEmpleados(empleados) {
     const porCedula = new Map();
     const porSecundaria = new Map(); // identificación secundaria (p. ej. principal PA + cédula venezolana, §73.5)
     const indexar = (mapa, valor, e) => {
@@ -193,6 +194,33 @@ function resolverFilas(filas, empleados, opciones) {
         indexar(porCedula, e.cedula, e);
         indexar(porSecundaria, e.cedula_secundaria, e);
     }
+    return { porCedula, porSecundaria };
+}
+
+/**
+ * Ficha de una cédula de la RM: la identificación principal, luego el PPT de 7 dígitos con el prefijo 600
+ * (asistencia.md §69) y, como último recurso, la identificación secundaria (§73.5).
+ * Devuelve { empleado, error, advertencia }.
+ */
+function buscarEmpleado(indice, cedula) {
+    let encontrados = indice.porCedula.get(cedula) || [];
+    const ppt = encontrados.length === 0 ? cedulaPptConPrefijo(cedula) : null;
+    if (ppt) encontrados = (indice.porCedula.get(ppt) || []).filter((e) => e.tipo_documento === 'PPT');
+    let advertencia = null;
+    if (encontrados.length === 0) {
+        encontrados = indice.porSecundaria.get(cedula) || [];
+        if (encontrados.length === 1) {
+            const e = encontrados[0];
+            advertencia = `Encontrada por la identificación secundaria: en RRHH es ${[e.tipo_documento, e.cedula].filter(Boolean).join(' ')}`;
+        }
+    }
+    if (encontrados.length === 0) return { empleado: null, error: `La cédula ${cedula} no está registrada en el personal`, advertencia };
+    if (encontrados.length > 1) return { empleado: null, error: `La cédula ${cedula} está en ${encontrados.length} fichas`, advertencia };
+    return { empleado: encontrados[0], error: null, advertencia };
+}
+
+function resolverFilas(filas, empleados, opciones) {
+    const indice = indiceEmpleados(empleados);
     const porClave = new Map(opciones.map((o) => [`${o.campo}|${claveOpcion(o.valor)}`, o]));
     const nuevas = new Map(); // campo|clave → { campo, valor }
 
@@ -212,21 +240,10 @@ function resolverFilas(filas, empleados, opciones) {
         if (!f.cedula) {
             errores.push('Sin cédula');
         } else {
-            let encontrados = porCedula.get(f.cedula) || [];
-            // PPT: la RM trae los 7 dígitos y RRHH lo guarda con el prefijo 600 (asistencia.md §69).
-            const ppt = encontrados.length === 0 ? cedulaPptConPrefijo(f.cedula) : null;
-            if (ppt) encontrados = (porCedula.get(ppt) || []).filter((e) => e.tipo_documento === 'PPT');
-            // Último recurso: la RM trae el número que RRHH tiene como identificación secundaria (§73.5).
-            if (encontrados.length === 0) {
-                encontrados = porSecundaria.get(f.cedula) || [];
-                if (encontrados.length === 1) {
-                    const e = encontrados[0];
-                    advertencias.push(`Encontrada por la identificación secundaria: en RRHH es ${[e.tipo_documento, e.cedula].filter(Boolean).join(' ')}`);
-                }
-            }
-            if (encontrados.length === 0) errores.push(`La cédula ${f.cedula} no está registrada en el personal`);
-            else if (encontrados.length > 1) errores.push(`La cédula ${f.cedula} está en ${encontrados.length} fichas`);
-            else empleado = encontrados[0];
+            const r = buscarEmpleado(indice, f.cedula);
+            if (r.advertencia) advertencias.push(r.advertencia);
+            if (r.error) errores.push(r.error);
+            empleado = r.empleado;
         }
         if (empleado && !empleado.es_claro_vigente) {
             advertencias.push('No es un empleado vigente de Claro: aparecerá en la Red Maestra por tener datos de RM');
@@ -389,6 +406,10 @@ function generarLibro(registros, requerimientos, XLSX = require('xlsx')) {
 
 module.exports = {
     CAMPOS_OPCION,
+    indiceEmpleados,
+    buscarEmpleado,
+    texto,
+    normalizarEncabezado,
     instanteOrden,
     ordenarRecientes,
     tieneRequerimiento,

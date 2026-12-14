@@ -78,4 +78,14 @@ function errorFechaRetiroRm(fecha, { hoy, fechaIngreso }) {
     return null;
 }
 
-module.exports = { presentarRetiro, destinatariosAvisoRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, CAMPANIAS_FECHA_RETIRO_RM, aplicaFechaRetiroRm, cedulasDe, registraFechaRetiroRm };
+// Desde §74 (recursoshumanos) el jefe solo ve, cuenta y registra los retiros del mes en curso: los de meses anteriores
+// se cruzan con el Excel de bajas de la Red Maestra. `hoy` es 'YYYY-MM-DD' de Bogotá.
+const inicioMesRetiros = (hoy) => `${String(hoy).slice(0, 7)}-01`;
+
+/** El retiro es del mes en curso (fecha 'YYYY-MM-DD' o Date). */
+function esRetiroDelMes(fechaRetiro, hoy) {
+    const f = textoFecha(fechaRetiro);
+    return Boolean(f) && f >= inicioMesRetiros(hoy);
+}
+
+module.exports = { inicioMesRetiros, esRetiroDelMes, presentarRetiro, destinatariosAvisoRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, CAMPANIAS_FECHA_RETIRO_RM, aplicaFechaRetiroRm, cedulasDe, registraFechaRetiroRm };

@@ -3,7 +3,7 @@ const equipoRepo = require('../../repositories/asistencia/equipoRepository');
 const notificacionRepo = require('../../repositories/asistencia/notificacionAsistenciaRepository');
 const notificacionService = require('./notificacionAsistenciaService');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
-const { presentarRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, cedulasDe, registraFechaRetiroRm } = require('../../domain/asistencia/retirosEquipo');
+const { presentarRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, cedulasDe, registraFechaRetiroRm, inicioMesRetiros, esRetiroDelMes } = require('../../domain/asistencia/retirosEquipo');
 const { fechaLaboral } = require('../../utils/fechaBogota');
 const { NoEncontradoError, NoAutorizadoError, ReglaAsistenciaError } = require('../../errors/AppError');
 
@@ -19,21 +19,22 @@ async function autorizado(usersCompanyId) {
 
 async function listar({ usersCompanyId, soloPendientes }) {
     if (!(await autorizado(usersCompanyId))) return [];
-    return (await retiroRepo.listar({ soloPendientes })).map(presentarRetiro);
+    return (await retiroRepo.listar({ soloPendientes, desde: inicioMesRetiros(fechaLaboral(new Date())) })).map(presentarRetiro);
 }
 
 // `aplica`: puede registrar la fecha; si no, el portal no le muestra Retiros (§122.1).
 async function pendientes({ usersCompanyId }) {
     if (!(await autorizado(usersCompanyId))) return { pendientes: 0, aplica: false };
-    return { pendientes: await retiroRepo.contarPendientes(), aplica: true };
+    return { pendientes: await retiroRepo.contarPendientes({ desde: inicioMesRetiros(fechaLaboral(new Date())) }), aplica: true };
 }
 
 // `fecha` null borra la fecha (el retiro vuelve a quedar pendiente). Se guarda por la ficha de quien la registra
 // (regla 16 de la arquitectura): la misma persona la ve igual entre con su usuario o con su cédula.
 async function registrarRetiroRm({ usersCompanyId, empleadoId, fecha }) {
     if (!(await autorizado(usersCompanyId))) throw new NoAutorizadoError('No tienes permiso para registrar la fecha de retiro en la Red Maestra');
-    const retiro = await retiroRepo.retiroDe(empleadoId);
-    if (!retiro) throw new NoEncontradoError('Retiro de T&T no encontrado');
+    // Solo los del mes en curso (§74): los de meses anteriores se cruzan con el Excel de bajas de la RM.
+    const retiro = await retiroRepo.retiroDe(empleadoId, { desde: inicioMesRetiros(fechaLaboral(new Date())) });
+    if (!retiro) throw new NoEncontradoError('Retiro de T&T del mes en curso no encontrado');
     const error = errorFechaRetiroRm(fecha || null, { hoy: fechaLaboral(new Date()), fechaIngreso: retiro.fecha_ingreso });
     if (error) throw new ReglaAsistenciaError(error);
     await retiroRepo.guardarFechaRetiroRm({ empleadoId, fecha: fecha || null, porUsersCompanyId: usersCompanyId });
@@ -45,7 +46,8 @@ async function registrarRetiroRm({ usersCompanyId, empleadoId, fecha }) {
 // fecha (`retiro_rm_cedulas`, §122.1). Lo llama el controller de RRHH después de guardar el retiro.
 async function avisarRetiro(empleadoId) {
     const contrato = await retiroRepo.contratoRetiradoParaAviso(empleadoId);
-    if (!contrato) return { avisados: 0 };
+    // Un retiro con fecha de un mes anterior no se avisa: esa fecha ya no la registra el jefe (§74).
+    if (!contrato || !esRetiroDelMes(contrato.fecha_retiro, fechaLaboral(new Date()))) return { avisados: 0 };
     const params = await parametroRepo.obtener();
     const destinatarios = (await retiroRepo.fichasPorCedulas(cedulasDe(params.retiro_rm_cedulas)))
         .filter((id) => id !== empleadoId);
