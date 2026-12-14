@@ -23,37 +23,56 @@ const CAMPOS = [
     ...CAMPOS_LABORALES.filter(([clave]) => !CAMPOS_DE_RETIRO.includes(clave))
 ];
 const ENCABEZADOS = CAMPOS.map(([, h]) => h);
+// Retirados que tenía a cargo (§133): los mismos campos más la fecha, el tipo y el día de registro del retiro, sin el
+// motivo (texto libre que puede traer detalles personales).
+const CAMPOS_RETIRADOS = [
+    ...CAMPOS.slice(0, 4),
+    ...CAMPOS_LABORALES.filter(([clave]) => ['fecha_retiro', 'tipo_retiro', 'retiro_registrado_en'].includes(clave)),
+    ...CAMPOS.slice(4)
+];
+const ENCABEZADOS_RETIRADOS = CAMPOS_RETIRADOS.map(([, h]) => h);
 
 /** Fila del repositorio → objeto con claves JSON, solo los campos de la lista blanca. */
-function empleadoPersonal(f) {
+function empleadoPersonal(f, campos = CAMPOS) {
     return {
         id: f.id,
         directo: Boolean(f.directo),
-        ...Object.fromEntries(CAMPOS.map(([clave, , valor]) => [clave, valor(f)]))
+        ...Object.fromEntries(campos.map(([clave, , valor]) => [clave, valor(f)]))
     };
 }
 
+const empleadoRetirado = (f) => ({ ...empleadoPersonal(f, CAMPOS_RETIRADOS), retirado: true });
+
 /** Empleados ya presentados → objetos con los encabezados del Excel; fechas dd/mm/aaaa. */
-function filasExcel(empleados) {
+function filasExcel(empleados, campos = CAMPOS) {
     return empleados.map((e) => Object.fromEntries(
-        CAMPOS.map(([clave, h, , tipo]) => [h, tipo === 'fecha' ? fechaDMY(e[clave]) : e[clave]])
+        campos.map(([clave, h, , tipo]) => [h, tipo === 'fecha' ? fechaDMY(e[clave]) : e[clave]])
     ));
 }
 
 const ANCHOS = { 'Nombre Completo': 36, 'Director de Área': 32, 'Jefe de Área': 32, 'Jefe Inmediato': 32, 'Analista Encargado': 32, 'Gestor De Asistencia': 32 };
 
-/** Libro "Personal" (y hoja "Resumen") con el personal del equipo. Devuelve el Buffer. */
-function libroPersonalEquipo(empleados, generadoEn, XLSX = require('xlsx')) {
+/**
+ * Libro con la hoja "Activos" (personal vigente), "Retiros" (los retirados que tenía a cargo, §133) y "Resumen".
+ * Devuelve el Buffer.
+ */
+function libroPersonalEquipo(empleados, generadoEn, XLSX = require('xlsx'), retirados = []) {
     const libro = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(filasExcel(empleados), { header: ENCABEZADOS });
-    ws['!cols'] = ENCABEZADOS.map((h) => ({ wch: ANCHOS[h] || Math.max(12, h.length + 2) }));
-    if (ws['!ref']) ws['!autofilter'] = { ref: ws['!ref'] };
-    fechasReales(ws, XLSX);
-    XLSX.utils.book_append_sheet(libro, ws, 'Personal');
+    const hoja = (filas, encabezados, campos, nombre) => {
+        const ws = XLSX.utils.json_to_sheet(filasExcel(filas, campos), { header: encabezados });
+        ws['!cols'] = encabezados.map((h) => ({ wch: ANCHOS[h] || Math.max(12, h.length + 2) }));
+        if (ws['!ref']) ws['!autofilter'] = { ref: ws['!ref'] };
+        fechasReales(ws, XLSX);
+        XLSX.utils.book_append_sheet(libro, ws, nombre);
+    };
+    hoja(empleados, ENCABEZADOS, CAMPOS, 'Activos');
+    hoja(retirados, ENCABEZADOS_RETIRADOS, CAMPOS_RETIRADOS, 'Retiros');
     const resumen = XLSX.utils.aoa_to_sheet([
-        ['Empleados', empleados.length],
+        ['Activos', empleados.length],
+        ['Retirados', retirados.length],
         ['Generado', generadoEn || ''],
-        ['Contenido', 'Solo información laboral del personal vigente de tu equipo: sin datos personales, salario ni documentos']
+        ['Contenido', 'Solo información laboral de tu equipo: sin datos personales, salario ni documentos'],
+        ['Retiros', 'Quienes tenías a cargo (tú o alguien de tu equipo) cuando se retiraron, del retiro más reciente al más antiguo']
     ]);
     resumen['!cols'] = [{ wch: 12 }, { wch: 90 }];
     XLSX.utils.book_append_sheet(libro, resumen, 'Resumen');
@@ -63,4 +82,4 @@ function libroPersonalEquipo(empleados, generadoEn, XLSX = require('xlsx')) {
 /** personal_equipo_<AAAA-MM-DD>.xlsx */
 const nombreArchivo = (hoy) => `personal_equipo_${hoy}.xlsx`;
 
-module.exports = { CAMPOS, ENCABEZADOS, empleadoPersonal, filasExcel, libroPersonalEquipo, nombreArchivo };
+module.exports = { CAMPOS, ENCABEZADOS, CAMPOS_RETIRADOS, ENCABEZADOS_RETIRADOS, empleadoPersonal, empleadoRetirado, filasExcel, libroPersonalEquipo, nombreArchivo };

@@ -5924,3 +5924,27 @@ Pedido del usuario: el Excel de "¿Quién no tiene horario?" dice quién debe ca
 - En local, semana del 14 al 20 de diciembre: 16 responsables. Mayra Barbosa tiene 151 personas, Kevin Buitrago 126 y
   Hellen Martínez (backoffice) 23; 4 personas no tienen jefe asignado.
 - 618 tests. Sin migración.
+
+## 133. Personal del equipo: retirados a cargo y Excel con Activos y Retiros (2026-12-14)
+
+Pedido del usuario: en la pestaña Personal de Equipo (§115), que es solo para jefes de área y directores, se puede
+filtrar por retirados para ver a los empleados retirados que tenían a cargo. El Excel trae una hoja de activos y otra
+de retiros.
+
+- **Retirados a cargo** (`personalEquipoRepository.retiradosDe`): fichas cuyo contrato más reciente tiene retiro y
+  que, en ese contrato, dependían de quien consulta o de alguien de su equipo vigente.
+  - Cuentan como jefes: jefe inmediato, jefe de área y gestor de asistencia (`DEL_ARBOL_SQL`, que aplica la regla de
+    backoffice), y además el director de área.
+  - Se listan del retiro más reciente al más antiguo.
+  - Trae los mismos campos laborales que los activos, más la fecha, el tipo y el día de registro del retiro.
+  - **No trae el motivo ni la justificación**, que son texto libre y pueden tener detalles personales.
+- **API:** `GET /api/asistencia/personal-equipo` ahora devuelve también `retirados`.
+- **Excel** (`/personal-equipo/excel`): hojas **Activos**, **Retiros** y Resumen, que cuenta activos y retirados.
+  La hoja que antes se llamaba "Personal" ahora se llama "Activos".
+- **Pantalla** (`PersonalEquipo.jsx`):
+  - mosaicos "Activos" y "Retirados a cargo" que cambian la lista;
+  - selector Activos/Retirados, y campaña, centro, gestión y búsqueda funcionan sobre la lista elegida;
+  - con retirados, la primera columna es la fecha y el tipo de retiro, el estado sale en rojo y la ficha (el ojo)
+    suma la sección Retiro.
+- En local: Kevin Buitrago tiene 143 activos y 41 retirados, Mayra Barbosa 161 y 43, y el jefe de prueba 9 y 0.
+- Sin migración. 619 tests.
