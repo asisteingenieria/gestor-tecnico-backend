@@ -956,14 +956,31 @@ class UserCompany {
         // empleado que se está registrando. Los 3 roles varían por cargo dentro de la campaña,
         // no solo jefe inmediato (ej. T&T: Agente call center → jefe de área Kevin Buitrago,
         // Coordinador call → Nelson Acero). Ver claude/modulo recursoshumanos.md §29.2 y §32.
-        const empleadosPorRol = async (columna) => {
+        // Desde 2026-12-14 (§77): solo jefes VIGENTES (su último contrato no está retirado ni inactivo) y solo de
+        // contratos vigentes; antes ofrecía jefes ya retirados. Además entran los líderes vigentes por cargo aunque
+        // todavía no tengan a nadie a cargo (un coordinador nuevo no aparecía nunca): llegan con su campaña y
+        // cargo_id NULL = sirven para cualquier cargo de esa campaña (jefesCandidatos en el frontend).
+        const VIGENTE = "NOT IN ('retirado', 'inactivo')";
+        const empleadosPorRol = async (columna, cargosLider) => {
             const [rows] = await db.query(`
-                SELECT DISTINCT u.id, CONCAT_WS(' ', u.primer_nombre, u.segundo_nombre, u.primer_apellido, u.segundo_apellido) AS nombre_completo,
+                SELECT u.id, CONCAT_WS(' ', u.primer_nombre, u.segundo_nombre, u.primer_apellido, u.segundo_apellido) AS nombre_completo,
                        c.campania_idcampania AS campania_id, c.cargo_idcargo AS cargo_id
-                FROM contrato c JOIN users_company u ON u.id = c.${columna}
-                WHERE c.${columna} IS NOT NULL
+                FROM contrato c
+                JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+                JOIN users_company u ON u.id = c.${columna}
+                JOIN contrato cu ON cu.idcontrato = (SELECT MAX(c3.idcontrato) FROM contrato c3 WHERE c3.users_company_id = u.id)
+                JOIN estado_contrato ecu ON ecu.idestado_contrato = cu.estado_contrato_idestado_contrato
+                WHERE c.${columna} IS NOT NULL AND ec.nombre ${VIGENTE} AND ecu.nombre ${VIGENTE}
+                UNION
+                SELECT u.id, CONCAT_WS(' ', u.primer_nombre, u.segundo_nombre, u.primer_apellido, u.segundo_apellido),
+                       cu.campania_idcampania, NULL
+                FROM users_company u
+                JOIN contrato cu ON cu.idcontrato = (SELECT MAX(c3.idcontrato) FROM contrato c3 WHERE c3.users_company_id = u.id)
+                JOIN estado_contrato ecu ON ecu.idestado_contrato = cu.estado_contrato_idestado_contrato
+                JOIN cargo car ON car.idcargo = cu.cargo_idcargo
+                WHERE ecu.nombre ${VIGENTE} AND UPPER(car.nombre) REGEXP ?
                 ORDER BY nombre_completo
-            `);
+            `, [cargosLider]);
             return rows;
         };
         // Cadenas de mando reales (Campaña + Cargo → jefe inmediato → jefe de área → director)
@@ -982,9 +999,9 @@ class UserCompany {
             GROUP BY c.campania_idcampania, c.cargo_idcargo, c.jefe_inmediato_id, c.jefe_area_id, c.director_area_id
         `);
         const [jefesInmediatos, jefesArea, directoresArea] = await Promise.all([
-            empleadosPorRol('jefe_inmediato_id'),
-            empleadosPorRol('jefe_area_id'),
-            empleadosPorRol('director_area_id')
+            empleadosPorRol('jefe_inmediato_id', 'COORDINADOR|SUPERVISOR|LIDER|JEFE|DIRECTOR|GERENTE'),
+            empleadosPorRol('jefe_area_id', 'JEFE|DIRECTOR|GERENTE'),
+            empleadosPorRol('director_area_id', 'DIRECTOR|GERENTE')
         ]);
 
         return {

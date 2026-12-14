@@ -5969,3 +5969,15 @@ coordinador (área STAFF en ZKBio) y Yerson Vidales (que sí tuvo AsisLock hasta
 - Los lectores de Pymes parecen invertidos: llegan por `…250-2-Salida` y se van por `…249-1-Entrada`. Con la regla
   actual no afecta, porque la entrada es la primera marcación y la salida es la última del día en el cierre. Pero
   una salida dentro de la ventana del horario por el lector "Entrada" no se registra en vivo, solo en el cierre.
+
+### 134.1 Evento 101 de ZKBio: huella de coacción (2026-12-14)
+
+Yefersson Cala (staff, área STAFF) salía Ausente desde el 24-nov. Desde ese día todas sus marcaciones llegaban con
+`event_no = 101`, nivel de alarma, y el Gestor y el intermediario solo leen `event_no = 0`. Su huella había quedado
+como "huella de coacción" al volver a enrolarla. Era el único caso con 101 desde noviembre.
+
+- Se corrige en ZKBio: borrar la huella, enrolarla de nuevo sin coacción y sincronizar los lectores. No se cambió
+  el código.
+- Sus días (24-nov → 11-dic) se recuperaron con `recuperarMarcacionesMolinete.js --retroactivo`, exportando
+  `event_no IN (0, 101)`: 86 marcaciones, 12 días cerrados.
+- Para detectar otro caso: `SELECT last_name, COUNT(*) FROM acc_transaction WHERE event_no = 101 GROUP BY 1`.
