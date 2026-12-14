@@ -22,8 +22,12 @@ async function validarRetiro(conn, contratoId, data) {
     const [[contrato]] = await conn.query('SELECT fecha_ingreso FROM contrato WHERE idcontrato = ?', [contratoId]);
     const ingreso = contrato?.fecha_ingreso ? new Date(contrato.fecha_ingreso).toISOString().slice(0, 10) : null;
     let mensaje = null;
+    const ssff = val(data.fecha_retiro_ssff);
     if (ingreso && String(data.fecha_retiro).slice(0, 10) < ingreso) {
         mensaje = 'La fecha de retiro no puede ser anterior a la fecha de ingreso';
+    } else if (ssff && !/^\d{4}-\d{2}-\d{2}$/.test(String(ssff).slice(0, 10))) {
+        // Fecha de retiro en SSFF (§75): opcional, pero si viene debe ser una fecha.
+        mensaje = 'La fecha de retiro SSFF no es válida';
     } else {
         const [[tipo]] = await conn.query('SELECT requiere_justificacion FROM tipo_retiro WHERE idtipo_retiro = ?', [data.tipo_retiro_id]);
         if (!tipo) mensaje = 'Tipo de retiro inválido';
@@ -70,11 +74,11 @@ class Retiro {
 
             await conn.query(
                 `INSERT INTO retiro (
-                    fecha_retiro, fecha_ultima_conexion, fecha_entrega_certificacion, equipo_entregado,
+                    fecha_retiro, fecha_retiro_ssff, fecha_ultima_conexion, fecha_entrega_certificacion, equipo_entregado,
                     tipo_retiro_idtipo_retiro, motivo_retiro, justificacion, contrato_idcontrato
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
-                    data.fecha_retiro, val(data.fecha_ultima_conexion), val(data.fecha_entrega_certificacion),
+                    data.fecha_retiro, val(data.fecha_retiro_ssff), val(data.fecha_ultima_conexion), val(data.fecha_entrega_certificacion),
                     data.equipo_entregado ? 1 : 0, data.tipo_retiro_id, val(data.motivo_retiro), val(data.justificacion),
                     contratoId
                 ]
@@ -121,12 +125,12 @@ class Retiro {
 
             await conn.query(
                 `UPDATE retiro SET
-                    fecha_retiro = ?, fecha_ultima_conexion = ?, fecha_entrega_certificacion = ?,
+                    fecha_retiro = ?, fecha_retiro_ssff = ?, fecha_ultima_conexion = ?, fecha_entrega_certificacion = ?,
                     equipo_entregado = ?, tipo_retiro_idtipo_retiro = ?, motivo_retiro = ?, justificacion = ?,
                     updated_at = CURRENT_TIMESTAMP
                  WHERE idretiro = ?`,
                 [
-                    data.fecha_retiro, val(data.fecha_ultima_conexion), val(data.fecha_entrega_certificacion),
+                    data.fecha_retiro, val(data.fecha_retiro_ssff), val(data.fecha_ultima_conexion), val(data.fecha_entrega_certificacion),
                     data.equipo_entregado ? 1 : 0, data.tipo_retiro_id, val(data.motivo_retiro), val(data.justificacion),
                     rows[0].idretiro
                 ]

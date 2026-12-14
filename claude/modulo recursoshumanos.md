@@ -4253,3 +4253,20 @@ gris "Histórico", sin fondo rojo y con su propio indicador "Histórico sin fich
 también lo cuenta aparte. La acción (falta / en trámite / hecha) solo se calcula para las bajas con ficha.
 En local: 1.535 históricas; de las 162 con ficha, 79 hechas, 75 en trámite y 4 con falta de acción, más 4 retiros del
 Gestor que no están en el Excel. Sin migración.
+
+## 75. Fecha de retiro en SSFF, opcional (migración 120, 2026-12-14)
+
+Pedido del usuario: cuando contratación (`recursosHumanos`) o financiera registran un retiro, pueden poner la **fecha
+de retiro en SSFF** (SuccessFactors de Claro). No es obligatoria.
+
+- **Migración 120** (`120_retiro_fecha_ssff.sql`): `retiro.fecha_retiro_ssff DATE NULL`, después de `fecha_retiro`.
+  Va **antes del código**, porque el INSERT y el UPDATE del retiro nombran la columna. Es idempotente.
+- **Backend** (`models/Retiro.js`): se guarda al registrar y al editar el retiro. Vacía = NULL. Si viene en otro
+  formato que no sea AAAA-MM-DD, responde 400 "La fecha de retiro SSFF no es válida". Las rutas no cambian
+  (`POST`/`PUT /api/users-company/:id/retiro`, `verificarGestionRRHH`).
+- **Excel de empleados** (`utils/reporteEmpleados.js`): columna "Fecha De Retiro SSFF" después de "Fecha De Retiro".
+- **Frontend:**
+  - en `RetiroModal.jsx`, el campo "Fecha de retiro SSFF" va al lado de la fecha de retiro, sin asterisco;
+  - en la ficha (`EmpleadoDrawer.jsx`), la sección Retiro muestra "Retiro en SSFF".
+- Probado en local sobre un retiro existente: guarda 2026-12-10, rechaza "10/12/2026" con 400 y la vacía vuelve a
+  NULL.
