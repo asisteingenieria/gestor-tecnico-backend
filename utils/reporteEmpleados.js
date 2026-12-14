@@ -154,6 +154,7 @@ const COLUMNAS = [
     ['Nombre Completo', (f) => nombreCompleto(f.primer_nombre, f.segundo_nombre, f.primer_apellido, f.segundo_apellido)],
     ['Fecha De Registro', (f) => fechaHoraBogota(f.registrado_en)],
     ['Fecha De Retiro', (f) => fechaDMY(f.fecha_retiro)],
+    ['Fecha De Retiro SSFF', (f) => fechaDMY(f.fecha_retiro_ssff)],
     ['Tipo De Retiro', (f) => texto(f.tipo_retiro)],
     ['Motivo De Retiro', (f) => texto(f.motivo_retiro)],
     ['Justificación Retiro', (f) => texto(f.justificacion_retiro)],
