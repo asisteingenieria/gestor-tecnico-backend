@@ -9,6 +9,7 @@
  * Regla, en orden:
  *   1. Si hoy tiene registros de AsisLock, usa AsisLock (nunca se esconde un dato real).
  *   2. Centro de costo de staff (ADMINISTRATIVO, DIRECCION …, y los nombres anteriores a la 093) → no.
+ *   2b. Centro de costo de una campaña que marca solo por biométrico (Pymes de Claro, CBAP …, §134) → no.
  *   3. Cargo de agente, asesor, coordinador o backoffice → sí. Jefe, director o gerente → no.
  *   4. Cualquier otro cargo → no.
  */
@@ -22,6 +23,15 @@ function esCentroStaff(centroCosto) {
     return CENTROS_STAFF.has(c) || c.startsWith('DIRECCION');
 }
 
+// Campañas de la operación que no usan AsisLock: marcan solo en el biométrico (molinete). Prefijo del centro
+// de costo: Pymes de Claro = CBAP INBOUND, CBAP WEB CALL BACK, CBAP WHATSAPP… (asistencia.md §134).
+const PREFIJOS_CENTRO_BIOMETRICO = ['CBAP'];
+
+function esCentroBiometrico(centroCosto) {
+    const c = sinTildes(centroCosto);
+    return PREFIJOS_CENTRO_BIOMETRICO.some((p) => c === p || c.startsWith(`${p} `));
+}
+
 function esCargoOperativo(cargo) {
     const c = sinTildes(cargo);
     if (/\b(JEFE|DIRECTOR|GERENTE)\b/.test(c)) return false;
@@ -31,7 +41,8 @@ function esCargoOperativo(cargo) {
 function usaAsislock({ cargo, centroCosto, tieneAsislockHoy = false }) {
     if (tieneAsislockHoy) return true;
     if (esCentroStaff(centroCosto)) return false;
+    if (esCentroBiometrico(centroCosto)) return false;
     return esCargoOperativo(cargo);
 }
 
-module.exports = { usaAsislock, esCentroStaff, esCargoOperativo };
+module.exports = { usaAsislock, esCentroStaff, esCentroBiometrico, esCargoOperativo };

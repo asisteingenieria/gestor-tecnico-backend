@@ -20,6 +20,12 @@
  *   node scripts/recuperarMarcacionesMolinete.js --archivo=marcaciones.csv --aplicar  guarda
  *
  * Se corre el mismo día, antes del cierre nocturno: con la jornada cerrada las marcaciones se ignoran.
+ *
+ * Días pasados (§134, Pymes): con --retroactivo cada marcación se evalúa a su propia hora (sin el límite de
+ * atraso), la copia que quedó ignorada como agente (no_staff) se vuelve a procesar, las ausencias del cierre
+ * toman la entrada y al final cada día pasado se cierra con la salida en la última marcación. Solo para quien
+ * ya marca por molinete según su ficha (staff o centro de costo de Pymes):
+ *   node scripts/recuperarMarcacionesMolinete.js --archivo=pymes.csv --retroactivo [--aplicar]
  */
 require('dotenv').config({ quiet: true });
 const fs = require('fs');
@@ -55,11 +61,12 @@ async function main() {
     const ruta = leerArgumento('archivo');
     if (!ruta) throw new Error('Falta --archivo=ruta.csv');
     const aplicar = process.argv.includes('--aplicar');
+    const retroactivo = process.argv.includes('--retroactivo');
     const marcaciones = leerArchivo(ruta);
     const malas = marcaciones.filter((m) => !m.unique_key || !FORMATO.test(m.event_time || '') || !FORMATO.test(m.create_time || ''));
     if (malas.length) throw new Error(`${malas.length} fila(s) sin unique_key o con fechas que no son AAAA-MM-DD HH:MM:SS (la primera: ${JSON.stringify(malas[0])})`);
 
-    const salida = await molineteService.recuperarMarcaciones({ marcaciones, aplicar });
+    const salida = await molineteService.recuperarMarcaciones({ marcaciones, aplicar, retroactivo });
     console.log(`${aplicar ? 'APLICANDO' : 'SIMULACIÓN (agrega --aplicar para guardar)'} · ${salida.length} marcación(es)`);
     const conteo = {};
     for (const r of salida) {
@@ -82,6 +89,7 @@ async function main() {
         console.log(`${base} → ${estado}`);
     }
     console.log('Resumen:', conteo);
+    for (const d of salida.diasCerrados || []) console.log(`  día cerrado: ficha ${d.users_company_id} · ${d.fecha} → ${d.estado}`);
 }
 
 // Sale con process.exit, como recuperarRechazadosAsislock.js: cada evento lanza el aviso en vivo sin
