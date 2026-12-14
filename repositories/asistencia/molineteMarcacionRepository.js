@@ -105,6 +105,22 @@ async function findIdPorUniqueKey(uniqueKey, conn = db) {
     return filas[0]?.idmolinete_marcacion ?? null;
 }
 
+/** Copia de la marcación (resultado y motivo), o null si no se ha copiado. */
+async function findCopiaPorUniqueKey(uniqueKey, conn = db) {
+    const [filas] = await conn.query('SELECT resultado, motivo FROM molinete_marcacion WHERE unique_key = ?', [uniqueKey]);
+    return filas[0] ?? null;
+}
+
+// Recuperación retroactiva (§134): la copia que se guardó como agente (ignorada, no_staff) se quita para procesarla
+// de nuevo. Las registradas o ignoradas por otro motivo no se tocan.
+async function borrarIgnoradaNoStaff(uniqueKey, conn = db) {
+    const [r] = await conn.query(
+        "DELETE FROM molinete_marcacion WHERE unique_key = ? AND resultado = 'ignorado' AND motivo = 'no_staff'",
+        [uniqueKey]
+    );
+    return r.affectedRows;
+}
+
 /** La fila toma la hora, el create_time y la unique_key corregidos en ZKBio (§99). */
 async function actualizarDesdeOrigen(idmolineteMarcacion, { uniqueKey, ocurridoEn, registradoEnOrigen, lector }, conn) {
     await conn.query(
@@ -118,5 +134,6 @@ async function actualizarDesdeOrigen(idmolineteMarcacion, { uniqueKey, ocurridoE
 module.exports = {
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
-    findRegistradasDelDia, findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen
+    findRegistradasDelDia, findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen,
+    findCopiaPorUniqueKey, borrarIgnoradaNoStaff
 };

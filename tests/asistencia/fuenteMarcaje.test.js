@@ -26,3 +26,12 @@ test('cargos de staff dentro de una campaña no usan AsisLock', () => {
 test('si hoy tiene registros de AsisLock se muestran, sea quien sea', () => {
     assert.equal(usaAsislock({ cargo: 'DESARROLLADOR FULLSTACK', centroCosto: 'ADMINISTRATIVO', tieneAsislockHoy: true }), true);
 });
+
+test('Pymes (centro de costo CBAP) marca solo por biométrico: no usa AsisLock (§134)', () => {
+    assert.equal(usaAsislock({ cargo: 'AGENTE CALL CENTER', centroCosto: 'CBAP INBOUND' }), false);
+    assert.equal(usaAsislock({ cargo: 'BACKOFFICE', centroCosto: 'CBAP WEB CALL BACK' }), false);
+    assert.equal(usaAsislock({ cargo: 'COORDINADOR CALL', centroCosto: 'cbap whatsapp' }), false);
+    // Otros centros que empiezan parecido siguen con AsisLock; y si AsisLock sí manda algo hoy, se muestra.
+    assert.equal(usaAsislock({ cargo: 'AGENTE CALL CENTER', centroCosto: 'CBAPX' }), true);
+    assert.equal(usaAsislock({ cargo: 'AGENTE CALL CENTER', centroCosto: 'CBAP INBOUND', tieneAsislockHoy: true }), true);
+});

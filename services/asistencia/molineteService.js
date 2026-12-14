@@ -12,6 +12,7 @@ const empleadoRepo = require('../../repositories/asistencia/empleadoRepository')
 const { asislock, molinete } = require('../../domain/asistencia');
 const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
 const notificacionService = require('./notificacionService');
+const cierreService = require('./cierreService');
 const { fechaLaboral, combinarFechaHora, textoBogotaAInstante, instanteATextoBogota } = require('../../utils/fechaBogota');
 const integracion = require('../../config/integracionMolinete');
 const { crearVigilancia } = require('./molineteVigilancia');
@@ -323,25 +324,53 @@ async function recibirLote(marcaciones, ahora = new Date()) {
  * Sin `aplicar` no escribe: dice por cada fila si ya está copiada y a qué ficha iría.
  * @returns {Array<{ fila, ya_copiada?, fichas?, resultado?, accion?, motivo? }>}
  */
-async function recuperarMarcaciones({ marcaciones, aplicar = false, ahora = new Date() }) {
+// retroactivo (§134): días pasados de quien pasó a marcar por molinete (Pymes). La copia guardada como agente
+// (ignorada, no_staff) se vuelve a procesar; cada marcación se evalúa a su propia hora —sin el límite de atraso—
+// y al final los días pasados se cierran como en el cierre nocturno (salida en la última marcación). Las
+// ausencias que dejó el cierre toman la entrada y se recalculan.
+async function recuperarMarcaciones({ marcaciones, aplicar = false, retroactivo = false, ahora = new Date() }) {
     const filas = marcaciones.map(filaDeMarcacion).sort(porHoraDeMarcacion);
     const salida = [];
+    const diasTocados = new Map();
+    const yaCopiada = async (uniqueKey) => {
+        const copia = await marcacionRepo.findCopiaPorUniqueKey(uniqueKey);
+        if (!copia) return false;
+        return !(retroactivo && copia.resultado === 'ignorado' && copia.motivo === 'no_staff');
+    };
     for (const fila of filas) {
+        const cedula = asislock.normalizarCedula(fila.cedula);
+        const fichas = cedula ? await empleadoRepo.findPorNumeroIdentificacion(cedula) : [];
         if (!aplicar) {
-            const cedula = asislock.normalizarCedula(fila.cedula);
-            salida.push({
-                fila,
-                ya_copiada: (await marcacionRepo.findIdPorUniqueKey(fila.unique_key)) !== null,
-                fichas: cedula ? await empleadoRepo.findPorNumeroIdentificacion(cedula) : []
-            });
+            salida.push({ fila, ya_copiada: await yaCopiada(fila.unique_key), fichas });
             continue;
         }
         try {
-            salida.push({ fila, ...(await procesar(fila, ahora)) });
+            let ahoraFila = ahora;
+            if (retroactivo) {
+                await marcacionRepo.borrarIgnoradaNoStaff(fila.unique_key);
+                const instante = textoBogotaAInstante(fila.event_time);
+                if (instante) ahoraFila = new Date(Math.min(instante.getTime() + 60000, ahora.getTime()));
+            }
+            const r = await procesar(fila, ahoraFila);
+            salida.push({ fila, ...r });
+            if (retroactivo && r.resultado === 'registrado' && fichas.length === 1) {
+                if (!diasTocados.has(fichas[0])) diasTocados.set(fichas[0], new Set());
+                diasTocados.get(fichas[0]).add(fechaLaboral(textoBogotaAInstante(fila.event_time)));
+            }
         } catch (error) {
             salida.push({ fila, resultado: 'error', motivo: error.message });
         }
     }
+    // Días pasados: se cierran como lo haría el cierre nocturno. El de hoy lo cierra el cierre de esta noche.
+    const diasCerrados = [];
+    const hoy = fechaLaboral(ahora);
+    for (const [usersCompanyId, fechas] of diasTocados) {
+        for (const fecha of [...fechas].filter((f) => f < hoy).sort()) {
+            const cierre = await cierreService.normalizarSiEsPasada(usersCompanyId, fecha, ahora);
+            diasCerrados.push({ users_company_id: usersCompanyId, fecha, estado: cierre?.estado ?? 'sin cambios' });
+        }
+    }
+    salida.diasCerrados = diasCerrados;
     return salida;
 }
 

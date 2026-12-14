@@ -5948,3 +5948,24 @@ de retiros.
     suma la sección Retiro.
 - En local: Kevin Buitrago tiene 143 activos y 41 retirados, Mayra Barbosa 161 y 43, y el jefe de prueba 9 y 0.
 - Sin migración. 619 tests.
+
+## 134. Pymes marca solo por biométrico: su asistencia sale del molinete (2026-12-14)
+
+Pymes (centros de costo `CBAP …`) no usa AsisLock: marca solo en el molinete. Sus agentes están en ZKBio en el área
+AGENTES CLARO, que se lee "por persona" (§112). Como su ficha dice agente, `usaAsislock` los mandaba a AsisLock y el
+molinete los descartaba (`ignorado / no_staff`). Resultado: casi todos salían Ausente desde el 30-nov. Solo el
+coordinador (área STAFF en ZKBio) y Yerson Vidales (que sí tuvo AsisLock hasta el 9-dic) tenían datos.
+
+- `domain/asistencia/fuenteMarcaje.js`: `esCentroBiometrico` con el prefijo `CBAP`. Ese centro de costo no usa
+  AsisLock (paso 2b), así que el molinete lo acepta como al staff, Mi jornada no le muestra pausas y el monitor
+  tampoco. Si un día AsisLock sí manda algo, se muestra (regla 1). Test en `fuenteMarcaje.test.js`.
+- Recuperación de los días pasados: `scripts/recuperarMarcacionesMolinete.js --retroactivo`. Cada marcación se
+  evalúa a su propia hora (sin el límite de 72 h). La copia guardada como agente (`ignorado/no_staff`) se borra y
+  se vuelve a procesar. Las ausencias del cierre toman la entrada, y al final cada día pasado se cierra como en el
+  cierre nocturno (salida en la última marcación). Es idempotente: la segunda pasada da `duplicado`.
+- El archivo sale de ZKBio (la consulta del encabezado del script con las cédulas de Pymes desde el 30-nov). El
+  Gestor solo tiene copia de AGENTES CLARO desde el 4-dic (§112).
+- En local: 301 marcaciones (74 entradas, 227 cruces), días cerrados en `finalizada`.
+- Los lectores de Pymes parecen invertidos: llegan por `…250-2-Salida` y se van por `…249-1-Entrada`. Con la regla
+  actual no afecta, porque la entrada es la primera marcación y la salida es la última del día en el cierre. Pero
+  una salida dentro de la ventana del horario por el lector "Entrada" no se registra en vivo, solo en el cierre.
