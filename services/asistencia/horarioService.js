@@ -688,10 +688,15 @@ async function horariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
 async function sinHorarioWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
     assertRegla(reglasWorkforce.errorRangoConsulta(desde, hasta), ValidacionError);
     const empleados = await equipoRepo.listaEmpleadosVigentes({ campaniaId: idOpcional(campaniaId), centroCostoId: idOpcional(centroCostoId) });
-    const conteos = await horarioAsignadoRepo.contarDiasPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
-    let totalDias = 0;
-    for (let f = desde; f <= hasta; f = sumarDias(f, 1)) totalDias += 1;
-    return { desde, hasta, ...reglasWorkforce.coberturaHorarios(empleados, conteos, totalDias) };
+    const conHorario = await horarioAsignadoRepo.fechasPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
+    const fechas = [];
+    for (let f = desde; f <= hasta; f = sumarDias(f, 1)) fechas.push(f);
+    const conteo = new Map();
+    for (const f of conHorario) conteo.set(Number(f.users_company_id), (conteo.get(Number(f.users_company_id)) || 0) + 1);
+    const conteos = [...conteo].map(([id, dias]) => ({ users_company_id: id, dias }));
+    const cobertura = reglasWorkforce.coberturaHorarios(empleados, conteos, fechas.length);
+    // Cada persona trae sus fechas sin horario, para el Excel del modal (§132).
+    return { desde, hasta, ...cobertura, personas: reglasWorkforce.conFechasSinHorario(cobertura.personas, fechas, conHorario) };
 }
 
 /**

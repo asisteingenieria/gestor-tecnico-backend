@@ -107,8 +107,27 @@ function coberturaHorarios(empleados, conteos, totalDias) {
     };
 }
 
+/**
+ * Fechas del rango sin horario de cada persona (asistencia.md §132), para el Excel de "¿Quién no tiene horario?".
+ * `conHorario`: filas { users_company_id, fecha 'AAAA-MM-DD' } de los días que sí tienen horario.
+ * Devuelve las personas con `fechas_sin_horario` (en orden).
+ */
+function conFechasSinHorario(personas, fechas, conHorario) {
+    const dias = new Map();
+    for (const f of conHorario) {
+        const id = Number(f.users_company_id);
+        if (!dias.has(id)) dias.set(id, new Set());
+        dias.get(id).add(String(f.fecha).slice(0, 10));
+    }
+    return personas.map((p) => {
+        const tiene = dias.get(Number(p.users_company_id)) || new Set();
+        return { ...p, fechas_sin_horario: fechas.filter((f) => !tiene.has(f)) };
+    });
+}
+
 module.exports = {
     coberturaHorarios,
+    conFechasSinHorario,
     MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION,
     errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno
 };

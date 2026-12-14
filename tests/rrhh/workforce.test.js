@@ -195,3 +195,15 @@ test('Workforce: día de Bogotá en que se registró el retiro (§71)', () => {
     assert.equal(empleadoLaboral({ retiro_registrado_en: new Date('2026-12-02T03:00:00Z') }).retiro_registrado_en, '2026-12-01');
     assert.equal(empleadoLaboral({ retiro_registrado_en: null }).retiro_registrado_en, null);
 });
+
+test('Sin horario: fechas del rango sin horario de cada persona, para el Excel (§132)', () => {
+    const { conFechasSinHorario } = require('../../domain/asistencia/horarioWorkforce');
+    const fechas = ['2026-12-14', '2026-12-15', '2026-12-16'];
+    const r = conFechasSinHorario(
+        [{ users_company_id: 1, nombre_propio: 'Ana' }, { users_company_id: 2, nombre_propio: 'Beto' }],
+        fechas,
+        [{ users_company_id: 1, fecha: '2026-12-15' }, { users_company_id: '1', fecha: '2026-12-15' }]
+    );
+    assert.deepEqual(r.map((p) => p.fechas_sin_horario), [['2026-12-14', '2026-12-16'], fechas]);
+    assert.equal(r[0].nombre_propio, 'Ana');
+});
