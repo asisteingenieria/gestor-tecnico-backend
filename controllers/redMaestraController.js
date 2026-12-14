@@ -336,7 +336,9 @@ const redMaestraController = {
         const indice = redMaestra.indiceEmpleados(await RedMaestra.getEmpleadosParaCargue());
         const filas = leido.filas.map((f) => {
             const r = redMaestra.buscarEmpleado(indice, f.cedula);
-            return { ...f, users_company_id: r.empleado ? r.empleado.id : null, accion_rm: redMaestraBajas.accionRM({ tipo: 'retiro', ...f }) };
+            // Sin ficha en RRHH: solo histórico, sin acción en la RM (§74.5).
+            return { ...f, users_company_id: r.empleado ? r.empleado.id : null,
+                accion_rm: r.empleado ? redMaestraBajas.accionRM({ tipo: 'retiro', ...f }) : 'historico' };
         });
         // FECHA DE ENVIO del Excel = fecha de retiro en la RM (§74.1) de los retirados sin esa fecha.
         const fechasRetiroRm = redMaestraBajas.fechasRetiroRmDelExcel(filas, await RedMaestra.retiros({ conAccion: false }), fechaLaboral(new Date()));
@@ -359,6 +361,7 @@ const redMaestraController = {
                     hechas: cuenta('hecha'),
                     en_tramite: cuenta('en_tramite'),
                     falta: cuenta('falta'),
+                    historico: cuenta('historico'),
                     fechas_retiro_rm: r.fechasRetiroRm.length,
                     columnas_no_encontradas: Object.keys(redMaestraBajas.COLUMNAS_BAJAS).filter((c) => r.leido.columnas[c] === undefined),
                     actual: await RedMaestra.ultimoCargueBajas()

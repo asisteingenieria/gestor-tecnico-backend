@@ -439,7 +439,8 @@ class RedMaestra {
             return {
                 ...b,
                 origen: 'excel',
-                accion_rm: accionRM({ tipo: 'retiro', ...b }),
+                // Sin ficha en RRHH es solo histórico: no se le agrega nada más en la RM (§74.5).
+                accion_rm: b.users_company_id ? accionRM({ tipo: 'retiro', ...b }) : 'historico',
                 fecha_retiro: rt?.fecha_retiro ?? null,
                 campania_gestor: rt?.campania ?? null
             };

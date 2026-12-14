@@ -4244,3 +4244,12 @@ Cambios:
   - 413: archivo demasiado grande;
   - cualquier otro código, con su número.
 - Solo frontend, sin migración.
+
+### 74.5 Bajas sin ficha en RRHH = "Histórico" (2026-12-14)
+
+Pedido del usuario: Bajas es un histórico. A las filas del Excel cuya cédula no tiene ficha en RRHH no se les agrega
+nada más en la RM, así que ya no salen como Falta acción, En trámite ni Hechas. Su acción es `historico`: distintivo
+gris "Histórico", sin fondo rojo y con su propio indicador "Histórico sin ficha en RRHH". La vista previa del cargue
+también lo cuenta aparte. La acción (falta / en trámite / hecha) solo se calcula para las bajas con ficha.
+En local: 1.535 históricas; de las 162 con ficha, 79 hechas, 75 en trámite y 4 con falta de acción, más 4 retiros del
+Gestor que no están en el Excel. Sin migración.
