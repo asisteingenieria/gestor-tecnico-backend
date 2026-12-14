@@ -471,14 +471,7 @@ class UserCompany {
                          JOIN tipo_recurso tr ON tr.idtipo_recurso = ar.tipo_recurso_idtipo_recurso
                         WHERE ar.users_company_id = uc.id AND ar.activa = 1 AND tr.nombre = 'carnet') AS carnet_entregado,
                 r.fecha_retiro, r.fecha_retiro_ssff, r.fecha_ultima_conexion, r.equipo_entregado, r.motivo_retiro,
-                r.justificacion AS justificacion_retiro, r.created_at AS retiro_registrado_en, tret.nombre AS tipo_retiro,
-                -- Última conexión según las jornadas (asistencia §100): último día con una entrada real. Solo de los
-                -- retirados; respaldo de Workforce cuando RRHH no llenó la del retiro (§76).
-                CASE WHEN r.idretiro IS NULL THEN NULL ELSE (
-                    SELECT MAX(j.fecha) FROM jornada j
-                     WHERE j.users_company_id = uc.id
-                       AND EXISTS (SELECT 1 FROM jornada_evento je WHERE je.jornada_id = j.idjornada AND je.tipo = 'entrada')
-                ) END AS ultima_conexion_jornadas
+                r.justificacion AS justificacion_retiro, r.created_at AS retiro_registrado_en, tret.nombre AS tipo_retiro
              FROM users_company uc
              JOIN tipo_identificacion ti ON ti.idtipo_identificacion = uc.tipo_identificacion_idtipo_identificacion
              LEFT JOIN tipo_identificacion ti2 ON ti2.idtipo_identificacion = uc.tipo_identificacion_secundaria_id
