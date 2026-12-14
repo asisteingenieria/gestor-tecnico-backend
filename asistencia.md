@@ -5845,3 +5845,35 @@ como el domingo de la malla (§107, §125).
   la tabla dice "Día". **Excel:** hoja "Domingos y festivos" con columna "Día" y "Dominical o festivo 90% (h)".
 - En local: Deinise Quintero, festivo 8-dic, llegó 07:57, último registro 20:02, 7 h pagadas al 90 %.
 - 608 tests. Sin migración.
+
+### 130.1 Despliegue de §125-§130 y carga de la malla de diciembre (2026-12-14)
+
+- **Desplegado en producción** el 2026-12-14 por el usuario, backend y frontend juntos. Sin migraciones.
+  - Backend en `sebas-branch`: `8067561` (§125), `cbfc771` (§126), `fe6d83a` (§127), `59fae52` (§128) y `cb3d5cd` (§129-§130).
+  - Frontend: `863a65b`, `98cf634`, `7b95acf` y `c6428cc`.
+- **Malla `plantilla_malla_2026-12-12_a_2026-12-31` cargada en producción** con el backend nuevo: la semana de Bryan
+  Galeano (21-27 dic, festivo del 25 trabajado) ya no es desajuste. Los avisos esperados eran la fila 110 vacía y las
+  semanas de borde sin validar.
+- **Qué se verá en el reporte de horas extra de diciembre:**
+  - Quienes tienen turno el 8-dic o el 25-dic aparecen con "Festivo dd/mm". Se pagan al 90 % solo cuando cumplen o
+    cumplen en parte, sobre lo trabajado hasta lo programado (valor hora = salario / 240 × 0,90).
+  - Mientras el turno no termina salen como programados; si la jornada queda abierta, como "Sin cerrar"; si no
+    vienen, como "No cumplió", con la novedad de RRHH si la hay.
+- **Para revisar después del 25-dic:**
+  - Que los festivos cumplidos salgan en "Domingos y festivos cumplidos" con su valor.
+  - Que el cierre nocturno (§119.1) haya cerrado esas jornadas: sin cierre quedan "Sin cerrar" y no se pagan.
+
+## 131. El cierre nocturno también cierra la jornada abierta de quien ya no está activo (2026-12-14)
+
+Síntoma: el 2026-12-14 quedaban 2 jornadas abiertas de días pasados con el crontab ya instalado (§119.1): Diego Rojas
+(11-dic) y David Barrera (12-dic), las dos `en_pausa` y de personas **retiradas**. `cerrarJornadasDelDia.js` solo
+recorría los contratos `activo`/`periodo_prueba`, así que quien se retiraba después de marcar entrada quedaba "en turno"
+para siempre. Se cerraron a mano con §119.
+
+Cambio: el script recorre los activos **y además** a quien tenga la jornada de ese día en `en_curso`/`en_pausa` sin
+estar activo (`jornadaRepository.findAbiertasDelDia`). A esos solo se les cierra la jornada con las reglas de siempre:
+`normalizarJornada` crea una ausencia únicamente cuando no hay jornada, así que a un retirado nunca se le crea una.
+El log dice cuántos activos y cuántos no activos con la jornada abierta recorrió. Vale también con `--fecha=`.
+Sin migración; 608 tests.
+
+**Producción:** pull del backend. No hace falta `pm2 restart`, porque el cron corre el script como proceso aparte.
