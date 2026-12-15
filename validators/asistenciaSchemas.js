@@ -337,7 +337,22 @@ const miAjustePrimeraMarcacionSchema = {
     }
 };
 
+// Cambio de coordinador por el jefe (§135): personas, coordinador de destino y fecha efectiva (hoy o futura).
+const cambioCoordinadorSchema = {
+    body: {
+        empleados: { requerido: true, tipo: 'array', minimo: 1 },
+        destino_id: { requerido: true, tipo: 'entero' },
+        fecha: { requerido: true, tipo: 'fecha' }
+    }
+};
+
+const cancelarCambioCoordinadorSchema = {
+    body: { ids: { requerido: true, tipo: 'array', minimo: 1 } }
+};
+
 module.exports = {
+    cambioCoordinadorSchema,
+    cancelarCambioCoordinadorSchema,
     miAjustePrimeraMarcacionSchema,
     plantillaMallaQuerySchema,
     solicitarCambioTurnoSchema,

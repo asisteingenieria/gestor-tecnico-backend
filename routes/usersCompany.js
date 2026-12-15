@@ -183,6 +183,8 @@ router.delete('/vacaciones/:vacacionesId', verificarGestionRRHH, userCompanyCont
 router.get('/:id',                       verificarRecursosHumanos, userCompanyController.getById);
 router.get('/:id/activos',               verificarRecursosHumanos, userCompanyController.getActivos);
 router.get('/:id/retiro',                verificarRecursosHumanos, userCompanyController.getRetiro);
+// Historial de jefe inmediato: cambios de coordinador hechos por el jefe desde Equipo (asistencia.md §135).
+router.get('/:id/cambios-coordinador',   verificarRecursosHumanos, userCompanyController.getCambiosCoordinador);
 // Documentación del empleado y contrato y anexos (migración 088): PDF de hasta 50 MB.
 // Listar y descargar: lectura (admin incluido). Subir y eliminar: solo gestión (no admin).
 router.get('/:id/documentos',                    verificarRecursosHumanos, userCompanyController.getDocumentosEmpleado);

@@ -450,6 +450,7 @@ async function listaEmpleadosVigentes({ campaniaId = null, centroCostoId = null 
 module.exports = {
     listaEmpleadosVigentes,
     gestorDe,
+    CONTRATO_VIGENTE, ESTADOS_CONTRATO_ACTIVOS,
     DEL_ARBOL_SQL,
     cargoDe, cedulaDe,
     solicitablesDe,
