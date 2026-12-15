@@ -16,6 +16,7 @@ const cierreService = require('./cierreService');
 const { fechaLaboral, combinarFechaHora, textoBogotaAInstante, instanteATextoBogota } = require('../../utils/fechaBogota');
 const integracion = require('../../config/integracionMolinete');
 const { crearVigilancia } = require('./molineteVigilancia');
+const { fichasPorCedula } = require('./fichaPorCedulaService');
 
 const vigilancia = crearVigilancia({ alertaMin: integracion.alertaSinContactoMin });
 
@@ -234,17 +235,20 @@ const filaDeMarcacion = (m) => ({
  * marca de agua avance; las de cualquier otra área no entran. Una consulta de ficha por cédula por lote.
  */
 async function filtrarPorArea(filas, params, contar) {
+    // cédula → { aceptada, usersCompanyId }: la ficha se guarda también en la copia del agente (§137), para
+    // mostrar su paso por el molinete junto a la entrada de AsisLock. Cédula exacta o PPT con el 600 (§69).
     const porCedula = new Map();
-    const aceptada = async (cedulaCruda) => {
+    const fichaDe = async (cedulaCruda) => {
         const cedula = asislock.normalizarCedula(cedulaCruda);
-        if (!cedula) return false;
+        if (!cedula) return { aceptada: false, usersCompanyId: null };
         if (!porCedula.has(cedula)) {
-            const ids = await empleadoRepo.findPorNumeroIdentificacion(cedula);
+            const ids = await fichasPorCedula(cedula);
             const ficha = ids.length === 1 ? await empleadoRepo.findActivo(ids[0]) : null;
-            porCedula.set(cedula, molinete.aceptarPorFicha(ficha));
+            porCedula.set(cedula, { aceptada: molinete.aceptarPorFicha(ficha), usersCompanyId: ficha ? ids[0] : null });
         }
         return porCedula.get(cedula);
     };
+    const aceptada = async (cedulaCruda) => (await fichaDe(cedulaCruda)).aceptada;
     const quedan = [];
     const noStaff = [];
     for (const fila of filas) {
@@ -257,9 +261,13 @@ async function filtrarPorArea(filas, params, contar) {
             noStaff.push(fila);
         }
     }
-    // Las de agentes se guardan como ignoradas (sin ficha): si no, la marca de agua no pasa de ellas y el
+    // Las de agentes se guardan como ignoradas, con su ficha pero sin jornada: si no, la marca de agua no pasa de ellas y el
     // intermediario las volvería a mandar en cada pasada hasta que llegue una del staff.
-    const copias = noStaff.map(copiaIgnorada).filter(Boolean);
+    const copias = [];
+    for (const fila of noStaff) {
+        const copia = copiaIgnorada(fila);
+        if (copia) copias.push({ ...copia, usersCompanyId: (await fichaDe(fila.cedula)).usersCompanyId });
+    }
     const nuevas = await marcacionRepo.guardarIgnoradas(copias);
     for (let i = 0; i < noStaff.length; i++) contar(i < nuevas ? 'no_staff' : 'duplicado');
     return quedan;

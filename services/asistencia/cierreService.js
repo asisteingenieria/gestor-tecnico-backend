@@ -30,7 +30,10 @@ async function ultimaMarcacionMolinete(usersCompanyId, fecha, eventos, conn) {
     if (!entrada) return null;
     const desde = combinarFechaHora(fecha, '00:00:00');
     const hasta = new Date(desde.getTime() + 24 * 60 * 60 * 1000);
-    const marcaciones = await marcacionMolineteRepo.findDelDia([usersCompanyId], desde, hasta, conn);
+    // Las del agente (ignoradas por no_staff, guardadas con su ficha desde §137) son solo informativas: su
+    // salida no sale del molinete.
+    const marcaciones = (await marcacionMolineteRepo.findDelDia([usersCompanyId], desde, hasta, conn))
+        .filter((m) => m.motivo !== 'no_staff');
     return molinete.salidaDeCierre(marcaciones, entrada.ocurrido_en);
 }
 

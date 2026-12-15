@@ -6,6 +6,9 @@ const db = require('../../config/db');
 
 const NOMBRE = "TRIM(CONCAT_WS(' ', uc.primer_nombre, uc.segundo_nombre, uc.primer_apellido, uc.segundo_apellido))";
 const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// 00:00 de Bogotá del día de la jornada en UTC (Colombia es UTC-5 todo el año): ventana del día para buscar la
+// primera marcación del molinete por el índice (users_company_id, ocurrido_en), §137.
+const INICIO_DIA = "TIMESTAMP(j.fecha, '05:00:00')";
 const TRABAJADO = "j.estado IN ('en_curso', 'en_pausa', 'finalizada')";
 
 // Contrato activo más reciente del dueño de la jornada (de ahí campaña y cargo). Estado por nombre,
@@ -79,7 +82,10 @@ async function jornadasDiaPorCampania({ campaniaId, desde, hasta }, conn = db) {
     const [filas] = await conn.query(
         `SELECT j.users_company_id,
                 DATE_FORMAT(j.fecha, '%Y-%m-%d') AS fecha,
-                j.estado, j.minutos_tarde, j.segundos_tarde, j.minutos_trabajados, j.minutos_extra, j.hora_entrada_real
+                j.estado, j.minutos_tarde, j.segundos_tarde, j.minutos_trabajados, j.minutos_extra, j.hora_entrada_real,
+                (SELECT MIN(mm.ocurrido_en) FROM molinete_marcacion mm
+                  WHERE mm.users_company_id = j.users_company_id AND mm.resultado <> 'rechazado'
+                    AND mm.ocurrido_en >= ${INICIO_DIA} AND mm.ocurrido_en < ${INICIO_DIA} + INTERVAL 1 DAY) AS primer_molinete
          FROM jornada j
          JOIN contrato c ON ${CONTRATO_ACTIVO}
          WHERE j.fecha BETWEEN ? AND ? AND c.campania_idcampania = ?
@@ -94,7 +100,8 @@ async function jornadasDiaPorCampania({ campaniaId, desde, hasta }, conn = db) {
         segundos_tarde: Number(f.segundos_tarde) || 0,
         minutos_trabajados: Number(f.minutos_trabajados) || 0,
         minutos_extra: Number(f.minutos_extra) || 0,
-        hora_entrada_real: f.hora_entrada_real
+        hora_entrada_real: f.hora_entrada_real,
+        primer_molinete: f.primer_molinete
     }));
 }
 
@@ -164,7 +171,10 @@ async function jornadasDelRango({ campaniaId = null, desde, hasta }, conn = db) 
                 ha.hora_entrada, ha.hora_salida, ha.es_descanso,
                 j.minutos_tarde, j.segundos_tarde, j.minutos_trabajados, j.minutos_extra,
                 j.minutos_pausa_bano, j.minutos_break, j.minutos_pausa_almuerzo, j.minutos_capacitacion,
-                j.minutos_salida_anticipada, j.cerrada_automaticamente
+                j.minutos_salida_anticipada, j.cerrada_automaticamente,
+                (SELECT MIN(mm.ocurrido_en) FROM molinete_marcacion mm
+                  WHERE mm.users_company_id = j.users_company_id AND mm.resultado <> 'rechazado'
+                    AND mm.ocurrido_en >= ${INICIO_DIA} AND mm.ocurrido_en < ${INICIO_DIA} + INTERVAL 1 DAY) AS primer_molinete
          FROM jornada j
          JOIN users_company uc ON uc.id = j.users_company_id
          JOIN contrato c ON ${CONTRATO_ACTIVO}

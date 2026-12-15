@@ -82,6 +82,8 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
             minutos_trabajados: num(j.minutos_trabajados),
             minutos_extra: num(j.minutos_extra),
             hora_entrada: horaEntrada(j.hora_entrada_real),
+            // Primera marcación del molinete (§137), solo si viene: el histórico de financiera y Workforce la trae.
+            ...(j.primer_molinete ? { hora_molinete: horaEntrada(j.primer_molinete) } : {}),
             novedad,
             ...(esDescanso(fecha) && libres.has(fecha) ? { libre: true } : {})
         };
