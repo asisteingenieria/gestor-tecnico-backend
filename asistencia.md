@@ -6152,3 +6152,15 @@ OBAMA quedaban `ignorado / no_staff` y salían Ausentes. El usuario: el backoffi
   1 y 2-dic, sin copia en el Gestor.
 - Los días pasados que ya tenían eventos de AsisLock los conservan (jornada_evento es append-only).
 - Sin migración. Tests en `fuenteMarcaje.test.js`.
+
+### 139.1 Backoffice: diciembre completo desde ZKBio y la entrada anterior a un día cerrado (2026-12-15)
+
+En producción, tras `--backoffice-guardadas`, el histórico seguía con "Ausente" del 1 al 5-dic y cuadritos en blanco
+("—") con turno: el Gestor tiene copia de AGENTES CLARO solo desde el 4-dic a la 1:37 p. m., y los días en blanco son
+horarios cargados después del día, sin jornada. Se recupera con la exportación de ZKBio de todo diciembre y
+`recuperarMarcacionesMolinete.js --archivo=… --retroactivo` (pasos en `Descargas/139b_backoffice_recuperar_diciembre_zkbio.txt`);
+lo ya registrado sale `duplicado`.
+
+- **El 4-dic** quedó con la entrada a media jornada y cerrado. `molinete.decidirMarcacion` ahora acepta una marcación
+  anterior a la entrada registrada como `entrada` aunque la jornada esté cerrada (el cálculo toma la más temprana; los
+  totales salen iguales con cualquier `ahora`). Test en `molinete.test.js`. Va desplegado ANTES de la recuperación.

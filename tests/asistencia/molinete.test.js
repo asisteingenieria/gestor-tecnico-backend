@@ -183,3 +183,9 @@ test('en un área por persona entra el staff y no el agente', () => {
     assert.equal(aceptarPorFicha({ cargo: 'COORDINADOR', centro_costo: 'CLARO HOGAR' }), false);
     assert.equal(aceptarPorFicha(null), false);
 });
+
+test('jornada cerrada: una marcación anterior a la entrada es la entrada real del día (§139.1)', () => {
+    const cerrada = [ev('entrada', '13:37:00'), ev('salida', '17:05:00')];
+    assert.deepEqual(decidir(cerrada, '07:55:00', 'entrada'), { accion: 'entrada', eventos: ['entrada'], motivo: null });
+    assert.deepEqual(decidir(cerrada, '14:00:00', 'entrada'), { accion: null, eventos: [], motivo: 'jornada_finalizada' });
+});
