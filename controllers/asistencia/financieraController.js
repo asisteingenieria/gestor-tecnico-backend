@@ -44,6 +44,16 @@ async function resumenMensualExcel(req, res) {
     enviarExcel(res, nombre, buffer);
 }
 
+// Entradas y salidas del personal que se mide solo por biométrico (Workforce, §136).
+async function entradasBiometricoExcel(req, res) {
+    const { nombre, buffer } = await financieraService.excelEntradasBiometrico({
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
+        desde: req.query.desde,
+        hasta: req.query.hasta
+    });
+    enviarExcel(res, nombre, buffer);
+}
+
 async function campanias(req, res) {
     res.json(await financieraService.campanias());
 }
@@ -72,4 +82,4 @@ async function home(req, res) {
     res.json(await homeService.resumen({ periodo: req.query.periodo }));
 }
 
-module.exports = { reporte, reporteExcel, resumenMensual, resumenMensualExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };
+module.exports = { reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };

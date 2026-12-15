@@ -179,4 +179,51 @@ async function jornadasDelRango({ campaniaId = null, desde, hasta }, conn = db) 
     return filas;
 }
 
-module.exports = { agregadosPorEmpleado, jornadasDiaPorCampania, novedadesDeActivos, estadosDia, jornadasDelRango };
+/**
+ * Entrada y salida de cada jornada del rango de los empleados con contrato activo, con el origen del evento de
+ * entrada (el más temprano) y del de salida (el último): molinete, cierre automático, ajuste…, y la última
+ * marcación válida del molinete con cuántas hubo (sirve también con la jornada sin cerrar). Para el Excel del
+ * personal que se mide solo por biométrico (Workforce, asistencia.md §136); el filtro de quién es biométrico lo
+ * hace el servicio con la regla de dominio. `campaniaId` opcional (null = todas).
+ */
+async function entradasSalidasDelRango({ campaniaId = null, desde, hasta }, conn = db) {
+    const condiciones = ['j.fecha BETWEEN ? AND ?'];
+    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
+    if (campaniaId != null) {
+        condiciones.push('c.campania_idcampania = ?');
+        parametros.push(campaniaId);
+    }
+    const [filas] = await conn.query(
+        `SELECT DATE_FORMAT(j.fecha, '%Y-%m-%d') AS fecha,
+                uc.numero_identificacion AS documento,
+                ${NOMBRE} AS nombre,
+                cam.nombre AS campania,
+                cc.nombre AS centro_costo,
+                car.nombre AS cargo,
+                j.estado, j.hora_entrada_real, j.hora_salida_real,
+                ha.hora_entrada, ha.hora_salida, ha.es_descanso,
+                (SELECT je.origen FROM jornada_evento je
+                  WHERE je.jornada_id = j.idjornada AND je.tipo = 'entrada'
+                  ORDER BY je.ocurrido_en ASC LIMIT 1) AS origen_entrada,
+                (SELECT je.origen FROM jornada_evento je
+                  WHERE je.jornada_id = j.idjornada AND je.tipo = 'salida'
+                  ORDER BY je.ocurrido_en DESC LIMIT 1) AS origen_salida,
+                (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
+                  WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion,
+                (SELECT COUNT(*) FROM molinete_marcacion mm
+                  WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS marcaciones
+         FROM jornada j
+         JOIN users_company uc ON uc.id = j.users_company_id
+         JOIN contrato c ON ${CONTRATO_ACTIVO}
+         LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
+         LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
+         LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
+         LEFT JOIN horario_asignado ha ON ha.idhorario_asignado = j.horario_asignado_id
+         WHERE ${condiciones.join(' AND ')}
+         ORDER BY cam.nombre, nombre, j.fecha`,
+        parametros
+    );
+    return filas;
+}
+
+module.exports = { agregadosPorEmpleado, jornadasDiaPorCampania, novedadesDeActivos, estadosDia, jornadasDelRango, entradasSalidasDelRango };

@@ -6057,3 +6057,28 @@ avisos. Por HTTP contra una instancia local en otro puerto. **No probado en el n
 1. migración 121; 2. `Descargas/121b_cambio_coordinador_cedulas.sql`; 3. pull del backend y `pm2 restart gestor-backend`;
 4. crontab de `root`: `5 5 * * * cd /root/gestor-tecnico-backend && node scripts/aplicarCambiosCoordinador.js >> /root/logs/cambios-coordinador.log 2>&1`;
 5. frontend: pull + `npm install && npm run build`.
+
+## 136. Workforce: Excel de entradas y salidas del personal biométrico (2026-12-15)
+
+**Pedido:** Workforce descarga, por campaña o de todo el personal, la hora de entrada y de salida de quienes se miden
+únicamente por el biométrico (molinete), en un rango de fechas.
+
+- **Quiénes:** la misma regla del molinete, `fuenteMarcaje.usaAsislock` con la ficha (sin mirar el día): centro de
+  costo de staff (ADMINISTRATIVO, DIRECCION …, TECNOLOGIA…) o de una campaña biométrica (CBAP = Pymes, §134), o un
+  cargo que no es de la operación (jefes, analistas, formadores…). Los agentes, coordinadores y backoffice de las
+  campañas con AsisLock quedan fuera. Contrato activo hoy.
+- `GET /api/asistencia/workforce/biometrico/excel?desde=&hasta=&campania_id=` (`isWorkforce`), máximo 62 días.
+  Dominio puro en `domain/asistencia/entradasBiometrico.js` (rango, quién, filas; tests en
+  `tests/asistencia/entradasBiometrico.test.js`), consulta `resumenMensualRepository.entradasSalidasDelRango`,
+  servicio `financieraService.excelEntradasBiometrico`.
+- **Hoja "Entradas y salidas":** una fila por persona y día con jornada: fecha, día, documento, nombre, campaña,
+  centro de costo, cargo, turno, estado, hora de entrada y de salida (hora de Colombia), horas entre las dos, origen
+  de la entrada y de la salida (Biométrico, Cierre automático, Ajuste del jefe, Portal) y la última marcación del
+  molinete con cuántas hubo. La jornada de hoy aún no tiene salida: la última marcación la suple. "Cierre automático"
+  en la salida = no hubo marcación después de la entrada y el cierre puso la hora del horario.
+- Hoja "Filtros" con el rango, la campaña, personas y jornadas.
+- Frontend: botón "Entradas biométrico" en Workforce → Asistencia (`AsistenciaMensual.jsx`, solo para Workforce),
+  ventana `workforce/ModalEntradasBiometrico.jsx` con campaña (o todas) y desde/hasta; `workforceHorarioService.descargarEntradasBiometrico`.
+- Local (1-15 dic): 664 jornadas de 76 personas. En local los días pasados siguen "En turno" sin salida porque no
+  corre el cierre nocturno; en producción los cierra el cron de las 23:30.
+- Sin migración.
