@@ -104,6 +104,11 @@ function decidirMarcacion({ eventos, horario, instante, sentido, fecha, horasExt
     const entrada = ordenados.find((e) => e.tipo === 'entrada');
     const ultimo = ordenados[ordenados.length - 1];
 
+    // Marcación anterior a la entrada registrada, aunque la jornada ya esté cerrada: es la entrada real del día. Pasa
+    // al recuperar días pasados cuando el Gestor solo tenía copia desde media jornada (backoffice el 4-dic, §139.1).
+    // El cálculo toma la entrada más temprana, así que basta con agregarla.
+    if (entrada && instante < entrada.ocurrido_en) return { accion: 'entrada', eventos: ['entrada'], motivo: null };
+
     // Jornada cerrada: solo cuenta si es su hora extra aprobada.
     if (ordenados.some((e) => e.tipo === 'salida')) {
         if (extraAbierto(ordenados)) {
