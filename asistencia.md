@@ -6109,3 +6109,25 @@ es solo informativo.
 
 **Producción:** `Descargas/122_molinete_agentes_con_ficha.sql` (solo datos, idempotente, antes o después del código),
 pull del backend y `pm2 restart gestor-backend`, pull y build del frontend.
+
+## 138. Workforce: Excel de conexiones de los agentes (2026-12-15)
+
+**Pedido:** solo para Workforce, un descargable de los agentes con sus conexiones de AsisLock y del molinete, la
+primera y la última.
+
+- **Quiénes:** agentes activos = quienes marcan por AsisLock según su ficha (`usaAsislock`, el complemento de §136):
+  agentes, asesores, coordinadores y backoffice de las campañas con AsisLock.
+- `GET /api/asistencia/workforce/agentes/conexiones/excel?desde=&hasta=&campania_id=` (`isWorkforce`), máximo 62 días.
+  Dominio `domain/asistencia/conexionesAgentes.js` (tests en `tests/asistencia/conexionesAgentes.test.js`); resúmenes por
+  día de Bogotá en `asislockRegistroRepository.resumenPorDia` y `molineteMarcacionRepository.resumenPorDia` (el día resta
+  las 5 h de Colombia a la hora del evento), jornadas de `entradasSalidasDelRango`; servicio
+  `financieraService.excelConexionesAgentes`.
+- **Hoja "Conexiones":** una fila por agente y día que tenga jornada, AsisLock o molinete: fecha, día, documento, nombre,
+  campaña, centro de costo, cargo, turno, estado ("Sin jornada" si no hay), retraso; primer login de AsisLock y su
+  modalidad, último registro de AsisLock y si fue conexión o desconexión, cuántos logins; primera y última marcación
+  del molinete y cuántas; y "Molinete → AsisLock (min)", los minutos entre la llegada al molinete y el primer login.
+- El molinete del agente sale de las marcaciones informativas de §137 (enlazadas a la ficha con la 122).
+- Frontend: botón "Conexiones agentes" en Workforce → Asistencia, junto a "Entradas biométrico"; la misma ventana
+  (`ModalEntradasBiometrico.jsx` con `tipo="agentes"`); `workforceHorarioService.descargarConexionesAgentes`.
+- Local (1-15 dic): 1.672 filas de 254 agentes; sin AsisLock en la base local, esas columnas salen vacías.
+- Sin migración (usa la 122 ya corrida en producción).

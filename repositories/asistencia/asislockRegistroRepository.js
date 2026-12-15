@@ -73,4 +73,28 @@ async function findRechazados({ usuarios, motivo, desde = null, hasta = null }, 
     return filas;
 }
 
-module.exports = { findParaActualizar, guardar, findDelDia, findRechazados };
+/**
+ * Resumen de AsisLock por empleado y día de Bogotá en [desde, hasta) UTC, sin los rechazados (§138, Excel de conexiones
+ * de los agentes): primer login, último registro con su evento, cuántos logins y el conectado_biometrico del primer login.
+ * El día sale de restar las 5 h de Colombia (UTC-5 todo el año) a la hora del evento.
+ */
+async function resumenPorDia(usersCompanyIds, desde, hasta, conn = db) {
+    if (usersCompanyIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT users_company_id,
+                DATE_FORMAT(DATE_SUB(ocurrido_en, INTERVAL 5 HOUR), '%Y-%m-%d') AS fecha,
+                MIN(CASE WHEN evento = 'login' THEN ocurrido_en END) AS primer_login,
+                MAX(ocurrido_en) AS ultimo_registro,
+                SUBSTRING_INDEX(GROUP_CONCAT(evento ORDER BY ocurrido_en DESC, idasislock_registro DESC), ',', 1) AS ultimo_evento,
+                SUM(evento = 'login') AS logins,
+                SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN evento = 'login' THEN conectado_biometrico END ORDER BY ocurrido_en), ',', 1) AS conectado_biometrico
+           FROM asislock_registro
+          WHERE users_company_id IN (?) AND resultado <> ?
+            AND ocurrido_en >= ? AND ocurrido_en < ?
+          GROUP BY users_company_id, fecha`,
+        [usersCompanyIds, 'rechazado', desde, hasta]
+    );
+    return filas;
+}
+
+module.exports = { resumenPorDia, findParaActualizar, guardar, findDelDia, findRechazados };
