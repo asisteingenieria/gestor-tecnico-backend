@@ -137,6 +137,15 @@ const horariosWorkforceQuerySchema = {
     }
 };
 
+// Excel de entradas y salidas del personal biométrico (Workforce, §136). El tope de días lo valida el dominio.
+const entradasBiometricoQuerySchema = {
+    query: {
+        desde: { requerido: true, tipo: 'fecha' },
+        hasta: { requerido: true, tipo: 'fecha' },
+        campania_id: { tipo: 'entero' }
+    }
+};
+
 const centrosWorkforceQuerySchema = {
     query: { campania_id: { tipo: 'entero' } }
 };
@@ -386,6 +395,7 @@ module.exports = {
     asignarHorarioSchema,
     actualizarAsignacionSchema,
     horariosWorkforceQuerySchema,
+    entradasBiometricoQuerySchema,
     centrosWorkforceQuerySchema,
     plantillaMallaWorkforceQuerySchema,
     asignarHorarioWorkforceSchema,

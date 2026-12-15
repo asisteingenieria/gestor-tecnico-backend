@@ -7,6 +7,7 @@ const { porEmpleado, novedadesPorFecha, ajustarAgregado } = require('../../domai
 const { rangoDelMes, fechaLaboral, semanaCompleta } = require('../../utils/fechaBogota');
 const { NoEncontradoError, ValidacionError } = require('../../errors/AppError');
 const reportesExcel = require('../../domain/asistencia/reportesExcel');
+const entradasBiometrico = require('../../domain/asistencia/entradasBiometrico');
 const XLSX = require('xlsx');
 
 // Asistencia vista por financiera (asistencia.md §32): la trazabilidad de cualquier empleado
@@ -286,4 +287,42 @@ async function excelMensual({ periodo, campaniaId = null }) {
     };
 }
 
-module.exports = { campanias, empleados, enVivo, jornadasDe, trazabilidadDe, resumenMensual, excelMensual };
+/**
+ * Excel de Workforce (§136): hora de entrada y de salida, día a día, del personal que se mide solo por biométrico,
+ * de una campaña o de todas, en un rango de hasta dos meses.
+ */
+async function excelEntradasBiometrico({ campaniaId = null, desde, hasta }) {
+    const error = entradasBiometrico.errorRango(desde, hasta);
+    if (error) throw new ValidacionError(error);
+    const jornadas = (await resumenMensualRepo.entradasSalidasDelRango({ campaniaId, desde, hasta }))
+        .filter(entradasBiometrico.esSoloBiometrico);
+    if (jornadas.length === 0) {
+        throw new NoEncontradoError('No hay jornadas de personal biométrico en ese rango' + (campaniaId != null ? ' para esa campaña' : ''));
+    }
+
+    const libro = XLSX.utils.book_new();
+    const header = entradasBiometrico.ENCABEZADOS;
+    const ws = XLSX.utils.json_to_sheet(entradasBiometrico.filas(jornadas), { header });
+    const anchos = { Nombre: 36, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26, Turno: 14, 'Horas entre entrada y salida': 14, 'Origen entrada': 18, 'Origen salida': 18, 'Última marcación del biométrico': 16, 'Marcaciones en el biométrico': 14 };
+    ws['!cols'] = header.map((h) => ({ wch: anchos[h] || Math.max(10, h.length + 2) }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    XLSX.utils.book_append_sheet(libro, ws, 'Entradas y salidas');
+
+    const nombreCampania = campaniaId != null ? (jornadas[0]?.campania || String(campaniaId)) : null;
+    const personas = new Set(jornadas.map((j) => j.documento)).size;
+    const filtros = XLSX.utils.aoa_to_sheet([
+        ['Desde', desde], ['Hasta', hasta], ['Campaña', nombreCampania || 'Todas'],
+        ['Personas', personas], ['Jornadas', jornadas.length],
+        ['Quiénes', 'Personal que se mide solo por biométrico (molinete): staff y campañas sin AsisLock como Pymes (CBAP).'],
+        ['Nota', 'Horas en hora de Colombia. Origen "Cierre automático": el cierre nocturno puso la salida sin marcación. La jornada de hoy, sin cerrar, no tiene salida: mira la última marcación.']
+    ]);
+    filtros['!cols'] = [{ wch: 14 }, { wch: 100 }];
+    XLSX.utils.book_append_sheet(libro, filtros, 'Filtros');
+    const sufijo = nombreCampania ? `_${String(nombreCampania).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()}` : '';
+    return {
+        nombre: `entradas_salidas_biometrico${sufijo}_${desde}_a_${hasta}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
+module.exports = { campanias, empleados, enVivo, jornadasDe, trazabilidadDe, resumenMensual, excelMensual, excelEntradasBiometrico };
