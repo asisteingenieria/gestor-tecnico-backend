@@ -6131,3 +6131,24 @@ primera y la última.
   (`ModalEntradasBiometrico.jsx` con `tipo="agentes"`); `workforceHorarioService.descargarConexionesAgentes`.
 - Local (1-15 dic): 1.672 filas de 254 agentes; sin AsisLock en la base local, esas columnas salen vacías.
 - Sin migración (usa la 122 ya corrida en producción).
+
+## 139. El backoffice se mide solo por el biométrico (2026-12-15)
+
+**Problema:** `fuenteMarcaje.esCargoOperativo` contaba BACKOFFICE como cargo de AsisLock. Los backoffice que en ZKBio
+están en el área STAFF se registraban (el área STAFF se procesa siempre), pero los que están en AGENTES CLARO o AGENTE
+OBAMA quedaban `ignorado / no_staff` y salían Ausentes. El usuario: el backoffice es solo biométrico, no AsisLock.
+
+- `fuenteMarcaje.esCargoBackoffice` (`/BACK\s*OFFICE/`: BACKOFFICE, BACK OFFICE, BACKOFFICE OBAMACARE, BACKOFFICE PE y
+  COORDINADOR BACKOFFICE PE) y `usaAsislock` lo revisa **primero**, antes de la regla 1: aunque se conecte a AsisLock,
+  no usa AsisLock. JEFE DE BACKOFFICE ya era staff. Así el molinete acepta sus marcaciones en las áreas por persona
+  (§112), Mi jornada y el monitor no le muestran pausas, y los Excel de §136/§138 lo cuentan como biométrico.
+- `asislockService`: un login/logout de AsisLock de un backoffice se guarda como `ignorado / solo_biometrico` y no
+  toca la jornada (no abre, no cierra, no pausa). Staff y Pymes siguen como estaban (§134: si AsisLock manda, se muestra).
+- Días pasados: `scripts/recuperarMarcacionesMolinete.js --backoffice-guardadas [--aplicar]` toma las marcaciones
+  guardadas como de agente (`molineteMarcacionRepository.findIgnoradasDeBackoffice`, desde el 4-dic) y las rehace en
+  retroactivo (§134): las ausencias toman la entrada y cada día pasado se cierra. Antes del 4-dic hay que exportar de
+  ZKBio (pasos en `Descargas/139_backoffice_solo_biometrico_pasos.txt`).
+- Local: 274 marcaciones de 5 personas rehechas, 47 días cerrados como finalizada; las 10 ausencias que quedan son del
+  1 y 2-dic, sin copia en el Gestor.
+- Los días pasados que ya tenían eventos de AsisLock los conservan (jornada_evento es append-only).
+- Sin migración. Tests en `fuenteMarcaje.test.js`.
