@@ -5981,3 +5981,79 @@ como "huella de coacción" al volver a enrolarla. Era el único caso con 101 des
 - Sus días (24-nov → 11-dic) se recuperaron con `recuperarMarcacionesMolinete.js --retroactivo`, exportando
   `event_no IN (0, 101)`: 86 marcaciones, 12 días cerrados.
 - Para detectar otro caso: `SELECT last_name, COUNT(*) FROM acc_transaction WHERE event_no = 101 GROUP BY 1`.
+
+## 135. Coordinadores del jefe y cambio de coordinador (migración 121, 2026-12-15)
+
+Pedido del usuario: los jefes con coordinadores a cargo (Kevin Buitrago, Mayra Barbosa) ven a sus coordinadores y la
+gente de cada uno, y pasan a una persona o a varias de un coordinador a otro, hoy o desde una fecha ("la próxima semana
+estará con el coordinador Y"). Al aplicarse, cambia el jefe inmediato de la ficha de RRHH.
+
+**Decisiones** (las cuatro recomendadas, aceptadas por el usuario):
+1. Cambios **hoy o programados** a futuro (hasta `cambio_coordinador_max_dias` = 60 días).
+2. Solo cambia `contrato.jefe_inmediato_id`. **No** cambian centro de costo ni campaña (eso es un traspaso de RRHH), y el
+   destino tiene que ser un coordinador de la **misma campaña** que la persona.
+3. Se aplica **directo**, sin aprobación de RRHH, y queda **historial** que RRHH ve en la ficha.
+4. Solo **quien gestiona** (`canDirigirEquipo` + `GESTOR` = el jefe): mueve a la gente que gestiona y solo a
+   coordinadores que también gestiona. Un director no mueve gente de los equipos de sus jefes.
+   Además, **solo las cédulas de `cambio_coordinador_cedulas`** (hoy Kevin y Mayra); los demás jefes no ven la pestaña.
+
+**Migración 121** (`121_cambio_coordinador.sql`, va ANTES del código, idempotente):
+- tabla `cambio_coordinador`: una fila por persona movida, agrupadas por `lote`; jefe anterior y nuevo, `fecha_efectiva`,
+  `estado` (`programado`/`aplicado`/`cancelado`/`descartado`), `nota_estado`, el jefe que lo hizo (por ficha) y su autor
+  (`creado_por_user_id`/`creado_por_cuenta_id`, `autorDe`);
+- parámetros `cambio_coordinador_cedulas` (vacío = nadie) y `cambio_coordinador_max_dias` (60).
+- Las cédulas van en `Descargas/121b_cambio_coordinador_cedulas.sql` (no se versiona); después `pm2 restart gestor-backend`.
+
+**Reglas** (`domain/asistencia/cambioCoordinador.js`, con tests):
+- Coordinador = cargo con COORDINADOR que no sea de backoffice (`esCargoCoordinador`), vigente y gestionado por el jefe.
+- La vista agrupa: cada coordinador con su gente (también los que aún no tienen a nadie, como Omar Casallas en HOGAR);
+  **Sin coordinador** (sin jefe inmediato, con el propio jefe o con un coordinador retirado — p. ej. los de Gerson
+  Camargo en MOVIL); y **otros jefes inmediatos** que no son coordinadores (formadores, el director). Los coordinadores
+  no se mueven: son los destinos.
+- Por persona se rechaza: fuera del equipo, es coordinador, ya está con ese coordinador, otra campaña, o ya tiene un
+  cambio programado (hay que cancelarlo primero). Errores de toda la operación: destino, fecha pasada o más allá del
+  máximo, lista vacía.
+- **Todo o nada:** el cambio se vuelve a evaluar dentro de la transacción con los contratos bloqueados (`FOR UPDATE`);
+  si alguien ya no se puede mover, no se aplica a nadie.
+- Programados: `scripts/aplicarCambiosCoordinador.js` (cron **`5 5 * * *` UTC = 00:05 Bogotá**) los aplica cuando llega
+  la fecha. Antes revisa (`revisarAlAplicar`): si la persona ya no está vigente, ya no la gestiona ese jefe, el
+  coordinador nuevo se retiró o RRHH le cambió el jefe inmediato después de programarlo, queda **descartado** con la
+  nota y se le avisa al jefe. Idempotente.
+- Avisos en la campana (`notificacion_asistencia.tipo = 'cambio_coordinador'`) al registrar el cambio (hoy o
+  programado): uno al coordinador nuevo ("te asignó N personas desde…") y uno a cada coordinador anterior vigente
+  ("pasó a X desde…"). Un aviso por coordinador, no por persona.
+
+**API** (`routes/asistencia.js`, todas con `canDirigirEquipo`; el servicio exige además la cédula del parámetro, 403):
+- `GET /coordinadores-equipo` → `{ coordinadores, sin_coordinador, otros, programados, hoy, fecha_maxima }`;
+- `POST /coordinadores-equipo/previsualizar` y `POST /coordinadores-equipo/cambiar` con
+  `{ empleados: [ids], destino_id, fecha }` (`aceptados`/`rechazados` con motivo; `inmediato` si la fecha es hoy);
+- `POST /coordinadores-equipo/programados/cancelar` con `{ ids }` (solo los programados que hizo ese jefe);
+- `GET /equipo/permisos` suma `ver_coordinadores`;
+- RRHH: `GET /api/users-company/:id/cambios-coordinador` (`verificarRecursosHumanos`), historial de jefe inmediato.
+
+**Frontend:** pestaña **Coordinadores** de Equipo (`/operaciones/equipo/coordinadores`, `CoordinadoresEquipo.jsx`,
+permiso `ver_coordinadores`):
+- grupos desplegables por coordinador, Sin coordinador y otros jefes inmediatos; búsqueda y campaña;
+- **uno a la vez:** botón "Cambiar" en la fila; **varios:** casillas por persona o "todas las del grupo" (aunque sean de
+  grupos distintos) y "Mover a otro coordinador";
+- el modal pide coordinador y fecha (hoy por defecto), "Revisar" muestra quiénes pasan y quiénes no con el motivo, y
+  confirmar manda solo los que pasan;
+- mosaico "Programados" con los cambios por lote y "Cancelar" / "Cancelar todos";
+- quien tiene un cambio programado sale con la pastilla "Pasa a X el …" y no se puede elegir.
+- La ficha de RRHH (`EmpleadoDrawer.jsx`) muestra la sección "Cambios de coordinador".
+
+**Efecto:** al cambiar `jefe_inmediato_id` cambia lo que ve el coordinador en Equipo (§57), por quién pide novedades de
+asistencia (§86) y la columna jefe inmediato en todos lados. No cambian quién carga horarios ni quién aprueba. Los
+reportes de días pasados muestran el coordinador de hoy; la tabla `cambio_coordinador` permitiría consultarlo "a la
+fecha" si se necesita.
+
+**Probado** en local con Kevin y Mayra: Kevin ve 7 coordinadores de T&T, 6 sin coordinador y 2 formadores con gente;
+Mayra 8 coordinadores (HOGAR, MOVIL, PYMES; Omar con 0) y 21 sin coordinador. Cambio hoy, todo o nada, programado,
+no programar dos veces, aplicación del script (y segunda corrida sin efecto), cancelación (Mayra no cancela lo de
+Kevin), descartado cuando RRHH cambia el jefe, otro jefe 403, autor por cuenta de cédula, historial de RRHH y los
+avisos. Por HTTP contra una instancia local en otro puerto. **No probado en el navegador.** 632 tests.
+
+**Producción:**
+1. migración 121; 2. `Descargas/121b_cambio_coordinador_cedulas.sql`; 3. pull del backend y `pm2 restart gestor-backend`;
+4. crontab de `root`: `5 5 * * * cd /root/gestor-tecnico-backend && node scripts/aplicarCambiosCoordinador.js >> /root/logs/cambios-coordinador.log 2>&1`;
+5. frontend: pull + `npm install && npm run build`.

@@ -14,6 +14,7 @@ const fs = require('fs');
 const { soportesNovedad, soportesTraspaso, documentosEmpleado } = require('../middleware/uploadSoportesRrhh');
 const { fechaLaboral } = require('../utils/fechaBogota');
 const retiroEquipoService = require('../services/asistencia/retiroEquipoService');
+const cambioCoordinadorService = require('../services/asistencia/cambioCoordinadorService');
 const reporteJefaturas = require('../utils/reporteJefaturas');
 const reporteEmpleados = require('../utils/reporteEmpleados');
 const reporteNovedades = require('../utils/reporteNovedades');
@@ -1148,6 +1149,19 @@ const userCompanyController = {
             res.json({ success: true, message: 'Registro de vacaciones eliminado exitosamente' });
         } catch (error) {
             console.error('Error al eliminar vacaciones:', error);
+            res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
+        }
+    },
+
+    // ==================== HISTORIAL DE JEFE INMEDIATO ====================
+    // Cambios de coordinador que hizo el jefe desde Equipo (asistencia.md §135, migración 121).
+
+    async getCambiosCoordinador(req, res) {
+        try {
+            const historial = await cambioCoordinadorService.historial(Number(req.params.id));
+            res.json({ historial });
+        } catch (error) {
+            console.error('Error al obtener el historial de jefe inmediato:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
         }
     },

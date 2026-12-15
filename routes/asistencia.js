@@ -26,6 +26,7 @@ const pasivoEquipoController = require('../controllers/asistencia/pasivoEquipoCo
 const retiroEquipoController = require('../controllers/asistencia/retiroEquipoController');
 const personalEquipoController = require('../controllers/asistencia/personalEquipoController');
 const molineteAjusteController = require('../controllers/asistencia/molineteAjusteController');
+const cambioCoordinadorController = require('../controllers/asistencia/cambioCoordinadorController');
 
 const {
     iniciarPausaSchema,
@@ -70,7 +71,9 @@ const {
     novedadesEquipoQuerySchema,
     pasivoEquipoQuerySchema,
     retirosEquipoQuerySchema,
-    retiroRmSchema
+    retiroRmSchema,
+    cambioCoordinadorSchema,
+    cancelarCambioCoordinadorSchema
 } = require('../validators/asistenciaSchemas');
 
 router.use(verifyToken);
@@ -127,6 +130,12 @@ router.put('/retiros-equipo/:empleadoId/retiro-rm', canDirigirEquipo, validar(re
 // (quien gestiona un equipo), como Retiros; el coordinador no la ve.
 router.get('/personal-equipo', canDirigirEquipo, asyncHandler(personalEquipoController.listar));
 router.get('/personal-equipo/excel', canDirigirEquipo, asyncHandler(personalEquipoController.excel));
+// Coordinadores del jefe y su gente; pasar personas de un coordinador a otro, hoy o desde una fecha (§135). Solo quien
+// gestiona el equipo y además está en `cambio_coordinador_cedulas` (Kevin Buitrago y Mayra Barbosa).
+router.get('/coordinadores-equipo', canDirigirEquipo, asyncHandler(cambioCoordinadorController.vista));
+router.post('/coordinadores-equipo/previsualizar', canDirigirEquipo, validar(cambioCoordinadorSchema), asyncHandler(cambioCoordinadorController.previsualizar));
+router.post('/coordinadores-equipo/cambiar', canDirigirEquipo, validar(cambioCoordinadorSchema), asyncHandler(cambioCoordinadorController.cambiar));
+router.post('/coordinadores-equipo/programados/cancelar', canDirigirEquipo, validar(cancelarCambioCoordinadorSchema), asyncHandler(cambioCoordinadorController.cancelar));
 
 // El Director de Tecnología (§68) además consulta todas las campañas: `alcance=todas` o `campania_id`.
 router.get('/equipo', canVerEquipo, validar(equipoQuerySchema), asyncHandler(equipoController.equipo));
