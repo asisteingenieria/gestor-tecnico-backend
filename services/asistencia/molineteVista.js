@@ -27,4 +27,14 @@ async function delDia(usersCompanyId, fecha) {
     return { resumen: molinete.resumenDelDia(marcaciones), marcaciones };
 }
 
-module.exports = { delDia };
+/**
+ * Primera marcación del molinete de cada empleado en un día (§137): para mostrarla junto a la entrada, también a los
+ * agentes, cuya entrada sigue siendo el primer login de AsisLock. { users_company_id → ISO }.
+ */
+async function primerasDelDia(usersCompanyIds, fecha) {
+    const { desde, hasta } = rangoDelDia(fecha);
+    const primeras = await marcacionRepo.primerasDelDia(usersCompanyIds, desde, hasta);
+    return Object.fromEntries(Object.entries(primeras).map(([id, f]) => [id, iso(f)]));
+}
+
+module.exports = { delDia, primerasDelDia };

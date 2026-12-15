@@ -183,10 +183,11 @@ async function estadoEnVivo(empleados) {
     const ahora = new Date();
     const fecha = fechaLaboral(ahora);
     const ids = empleados.map((e) => e.users_company_id);
-    const [asislockPorEmpleado, estados, novedades] = await Promise.all([
+    const [asislockPorEmpleado, estados, novedades, molinetePorEmpleado] = await Promise.all([
         asislockVista.resumenesDelDia(ids, fecha),
         calcularEstadosDelDia(ids, fecha, ahora),
-        novedadEquipoRepo.vigentesDe(ids, fecha, fecha)
+        novedadEquipoRepo.vigentesDe(ids, fecha, fecha),
+        molineteVista.primerasDelDia(ids, fecha)
     ]);
     const novedadesDe = porEmpleado(novedades);
 
@@ -239,6 +240,9 @@ async function estadoEnVivo(empleados) {
             jornada_corre: !!estadoCalculado.cuentaJornada,
             alertas: estadoCalculado.alertas,
             asislock: asislockPorEmpleado[empleado.users_company_id] ?? null,
+            // Primera marcación del molinete hoy (§137): al agente su entrada se la da AsisLock, pero si llegó a la
+            // sede antes de conectarse, aquí se ve a qué hora pasó el molinete.
+            primer_molinete: molinetePorEmpleado[empleado.users_company_id] ?? null,
             // Quien entra solo con el biométrico (molinete) no trae modalidad de AsisLock: la pantalla lo muestra así (§89).
             origen_entrada: origenEntrada ?? null,
             // Staff (técnicos, desarrolladores, analistas, jefes…): no entra a AsisLock y el monitor no le

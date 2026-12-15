@@ -231,3 +231,15 @@ test('Workforce: los retirados traen la fecha de última conexión del retiro (�
     assert.equal(filasExcelLaborales([e])[0]['Fecha Última Conexión'], '28/11/2026');
     assert.equal(empleadoLaboral({ estado_contrato: 'activo' }).fecha_ultima_conexion, null);
 });
+
+test('Excel Días: primer registro del molinete junto a la entrada de AsisLock (§137)', () => {
+    const { filasAsistenciaDias, ENCABEZADOS_ASISTENCIA_DIAS } = require('../../domain/asistencia/reportesExcel');
+    assert.ok(ENCABEZADOS_ASISTENCIA_DIAS.includes('Primer registro molinete'));
+    const [d] = filasAsistenciaDias([{
+        fecha: '2026-12-15', estado: 'finalizada', hora_entrada: '07:00:00', hora_salida: '16:00:00', es_descanso: 0,
+        hora_entrada_real: new Date('2026-12-15T16:10:00Z'), primer_molinete: new Date('2026-12-15T11:55:00Z')
+    }]);
+    assert.equal(d['Entrada real'], '15/12/2026 11:10');
+    assert.equal(d['Primer registro molinete'], '15/12/2026 06:55');
+    assert.equal(filasAsistenciaDias([{ fecha: '2026-12-15', estado: 'ausente' }])[0]['Primer registro molinete'], '');
+});

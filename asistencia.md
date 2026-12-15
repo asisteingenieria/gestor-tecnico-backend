@@ -6082,3 +6082,30 @@ avisos. Por HTTP contra una instancia local en otro puerto. **No probado en el n
 - Local (1-15 dic): 664 jornadas de 76 personas. En local los días pasados siguen "En turno" sin salida porque no
   corre el cierre nocturno; en producción los cierra el cron de las 23:30.
 - Sin migración.
+
+## 137. El paso por el molinete del agente, junto a su entrada de AsisLock (migración 122, 2026-12-15)
+
+**Pedido:** al agente la asistencia se la sigue dando el primer login de AsisLock. Pero hay quien llega a la sede, no
+se conecta y lo hace a media jornada: el Gestor le cuenta esa hora como entrada y le marca 3 o 4 horas tarde. Para
+financiera, Workforce y quien ve la asistencia de todos, mostrar también su registro en el molinete.
+
+**No cambia el cálculo:** la entrada, la llegada tarde y el cierre del agente siguen saliendo de AsisLock. El molinete
+es solo informativo.
+
+- Las marcaciones de los agentes (AGENTES CLARO, AGENTE OBAMA… en ZKBio) ya se guardaban desde el 4-dic como
+  `ignorado / no_staff`, pero sin ficha. Ahora `molineteService.filtrarPorArea` guarda la ficha (cédula exacta o PPT
+  con el 600, `fichasPorCedula`) y la **migración 122** enlaza las que ya estaban (local: 7.281; 3.070 quedan sin ficha
+  por cédulas que no están en RRHH). Siguen sin `jornada_id`.
+- `cierreService.ultimaMarcacionMolinete` descarta las `no_staff`: el cierre del agente no toma su salida del molinete.
+- `molineteMarcacionRepository.primerasDelDia` + `molineteVista.primerasDelDia`: primera marcación válida del día.
+- **Dónde se ve:**
+  - Asistencia en vivo (financiera) y Equipo hoy con todas las campañas (Director de Tecnología): bajo la hora de
+    login, "Molinete hh:mm:ss", en azul si fue antes del login. Solo en quien usa AsisLock. El CSV suma "Primer registro molinete".
+  - Histórico mensual de financiera y Workforce: en la grilla, el texto de cada día suma "molinete hh:mm:ss" si no es
+    la misma hora de entrada; el Excel (hoja Días) suma la columna "Primer registro molinete".
+  - Trazabilidad del día: el panel "Marcaciones del molinete" aparece también para el agente, con sus pasos marcados
+    "Informativo · no abre la jornada".
+- Los jefes en su Equipo hoy no ven la línea del molinete (sí en la trazabilidad).
+
+**Producción:** `Descargas/122_molinete_agentes_con_ficha.sql` (solo datos, idempotente, antes o después del código),
+pull del backend y `pm2 restart gestor-backend`, pull y build del frontend.

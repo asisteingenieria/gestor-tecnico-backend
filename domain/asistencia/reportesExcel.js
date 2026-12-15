@@ -279,7 +279,7 @@ function filasAsistenciaEmpleados(agregados) {
 
 const ENCABEZADOS_ASISTENCIA_DIAS = [
     'Fecha', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo', 'Turno', 'Estado', 'Entrada real', 'Salida real',
-    'Retraso (min)', 'Horas trabajadas', 'Horas extra', 'Baño (min)', 'Break (min)', 'Almuerzo (min)', 'Capacitación (min)',
+    'Primer registro molinete', 'Retraso (min)', 'Horas trabajadas', 'Horas extra', 'Baño (min)', 'Break (min)', 'Almuerzo (min)', 'Capacitación (min)',
     'Salida anticipada (min)', 'Cierre automático'
 ];
 
@@ -296,6 +296,8 @@ function filasAsistenciaDias(jornadas) {
         Estado: ESTADO_JORNADA[j.estado] || texto(j.estado),
         'Entrada real': fechaHora(j.hora_entrada_real),
         'Salida real': fechaHora(j.hora_salida_real),
+        // Paso por el molinete (§137): al agente la entrada se la da AsisLock; esto muestra si llegó antes a la sede.
+        'Primer registro molinete': fechaHora(j.primer_molinete),
         'Retraso (min)': minutosDeSegundos(j.segundos_tarde),
         'Horas trabajadas': horas(j.minutos_trabajados),
         'Horas extra': horas(j.minutos_extra),

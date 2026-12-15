@@ -39,10 +39,10 @@ async function guardarIgnoradas(marcaciones, conn = db) {
     if (marcaciones.length === 0) return 0;
     const [r] = await conn.query(
         `INSERT IGNORE INTO molinete_marcacion
-            (unique_key, pin, cedula, departamento, lector, sentido, ocurrido_en, registrado_en_origen, resultado, motivo)
+            (unique_key, pin, cedula, departamento, lector, sentido, ocurrido_en, registrado_en_origen, users_company_id, resultado, motivo)
          VALUES ?`,
         [marcaciones.map((m) => [m.uniqueKey, m.pin, m.cedula, m.departamento, m.lector, m.sentido, m.ocurridoEn,
-            m.registradoEnOrigen, 'ignorado', m.motivo])]
+            m.registradoEnOrigen, m.usersCompanyId ?? null, 'ignorado', m.motivo])]
     );
     return r.affectedRows;
 }
@@ -131,7 +131,28 @@ async function actualizarDesdeOrigen(idmolineteMarcacion, { uniqueKey, ocurridoE
     );
 }
 
+/**
+ * Primera marcación válida del molinete (no rechazada; también las de los agentes, que se guardan ignoradas con su
+ * ficha, §137) de cada empleado en un día de Bogotá, [desde, hasta) en UTC. { users_company_id → Date }.
+ */
+async function primerasDelDia(usersCompanyIds, desde, hasta, conn = db) {
+    if (usersCompanyIds.length === 0) return {};
+    const [filas] = await conn.query(
+        `SELECT users_company_id, MIN(ocurrido_en) AS primera
+           FROM molinete_marcacion
+          WHERE users_company_id IN (?) AND resultado <> ?
+            AND ocurrido_en >= ? AND ocurrido_en < ?
+          GROUP BY users_company_id`,
+        [usersCompanyIds, 'rechazado', desde, hasta]
+    ).catch((error) => {
+        if (error.code === 'ER_NO_SUCH_TABLE') return [[]];
+        throw error;
+    });
+    return Object.fromEntries(filas.map((f) => [f.users_company_id, f.primera]));
+}
+
 module.exports = {
+    primerasDelDia,
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
     findRegistradasDelDia, findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen,
