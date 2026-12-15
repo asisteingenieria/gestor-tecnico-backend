@@ -7,10 +7,12 @@
  * o por el portal, y en el monitor del equipo no tiene pausas que mostrar.
  *
  * Regla, en orden:
+ *   0. Cargo de backoffice (BACKOFFICE, BACKOFFICE OBAMACARE, COORDINADOR BACKOFFICE…) → no, aunque se conecte a
+ *      AsisLock: el backoffice se mide solo por el biométrico (asistencia.md §139).
  *   1. Si hoy tiene registros de AsisLock, usa AsisLock (nunca se esconde un dato real).
  *   2. Centro de costo de staff (ADMINISTRATIVO, DIRECCION …, y los nombres anteriores a la 093) → no.
  *   2b. Centro de costo de una campaña que marca solo por biométrico (Pymes de Claro, CBAP …, §134) → no.
- *   3. Cargo de agente, asesor, coordinador o backoffice → sí. Jefe, director o gerente → no.
+ *   3. Cargo de agente, asesor o coordinador → sí. Jefe, director o gerente → no.
  *   4. Cualquier otro cargo → no.
  */
 
@@ -32,17 +34,25 @@ function esCentroBiometrico(centroCosto) {
     return PREFIJOS_CENTRO_BIOMETRICO.some((p) => c === p || c.startsWith(`${p} `));
 }
 
+/** Cargo de backoffice (BACKOFFICE, BACK OFFICE, BACKOFFICE OBAMACARE, COORDINADOR BACKOFFICE PE…), §139. */
+function esCargoBackoffice(cargo) {
+    return /BACK\s*OFFICE/.test(sinTildes(cargo));
+}
+
 function esCargoOperativo(cargo) {
     const c = sinTildes(cargo);
     if (/\b(JEFE|DIRECTOR|GERENTE)\b/.test(c)) return false;
-    return /COORDINADOR|BACK\s*OFFICE|\b(AGENTE|ASESOR)\b/.test(c);
+    if (esCargoBackoffice(c)) return false;
+    return /COORDINADOR|\b(AGENTE|ASESOR)\b/.test(c);
 }
 
 function usaAsislock({ cargo, centroCosto, tieneAsislockHoy = false }) {
+    // El backoffice se mide solo por el biométrico, aunque se conecte a AsisLock (§139).
+    if (esCargoBackoffice(cargo)) return false;
     if (tieneAsislockHoy) return true;
     if (esCentroStaff(centroCosto)) return false;
     if (esCentroBiometrico(centroCosto)) return false;
     return esCargoOperativo(cargo);
 }
 
-module.exports = { usaAsislock, esCentroStaff, esCentroBiometrico, esCargoOperativo };
+module.exports = { usaAsislock, esCentroStaff, esCentroBiometrico, esCargoOperativo, esCargoBackoffice };

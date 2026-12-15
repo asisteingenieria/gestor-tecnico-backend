@@ -173,8 +173,31 @@ async function resumenPorDia(usersCompanyIds, desde, hasta, conn = db) {
     return filas;
 }
 
+/**
+ * Marcaciones guardadas como agente (`ignorado / no_staff`) de quienes hoy tienen un cargo de backoffice con contrato
+ * activo (§139): el backoffice pasó a medirse por el biométrico y sus días pasados se rehacen con
+ * recuperarMarcacionesMolinete --backoffice-guardadas. En orden cronológico.
+ */
+async function findIgnoradasDeBackoffice(conn = db) {
+    const [filas] = await conn.query(
+        `SELECT mm.unique_key, mm.pin, mm.cedula, mm.departamento, mm.lector, mm.ocurrido_en, mm.registrado_en_origen
+           FROM molinete_marcacion mm
+          WHERE mm.resultado = ? AND mm.motivo = ?
+            AND mm.users_company_id IN (
+                SELECT c.users_company_id
+                  FROM contrato c
+                  JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+                  JOIN cargo car ON car.idcargo = c.cargo_idcargo
+                 WHERE ec.nombre IN (?, ?)
+                   AND UPPER(car.nombre) LIKE ? AND UPPER(car.nombre) NOT LIKE ?)
+          ORDER BY mm.ocurrido_en, mm.idmolinete_marcacion`,
+        ['ignorado', 'no_staff', 'activo', 'periodo_prueba', '%BACKOFFICE%', '%JEFE%']
+    );
+    return filas;
+}
+
 module.exports = {
-    primerasDelDia, resumenPorDia,
+    primerasDelDia, resumenPorDia, findIgnoradasDeBackoffice,
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
     findRegistradasDelDia, findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen,

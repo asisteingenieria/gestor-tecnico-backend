@@ -26,6 +26,10 @@
  * toman la entrada y al final cada día pasado se cierra con la salida en la última marcación. Solo para quien
  * ya marca por molinete según su ficha (staff o centro de costo de Pymes):
  *   node scripts/recuperarMarcacionesMolinete.js --archivo=pymes.csv --retroactivo [--aplicar]
+ *
+ * Backoffice (§139): pasó a medirse solo por el biométrico. Sus marcaciones que quedaron guardadas como de agente
+ * (desde el 2026-12-04, cuando se empezaron a copiar las áreas de agentes) se rehacen sin archivo, en retroactivo:
+ *   node scripts/recuperarMarcacionesMolinete.js --backoffice-guardadas [--aplicar]
  */
 require('dotenv').config({ quiet: true });
 const fs = require('fs');
@@ -58,11 +62,12 @@ function leerArchivo(ruta) {
 const FORMATO = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/;
 
 async function main() {
-    const ruta = leerArgumento('archivo');
-    if (!ruta) throw new Error('Falta --archivo=ruta.csv');
     const aplicar = process.argv.includes('--aplicar');
-    const retroactivo = process.argv.includes('--retroactivo');
-    const marcaciones = leerArchivo(ruta);
+    const backoffice = process.argv.includes('--backoffice-guardadas');
+    const ruta = leerArgumento('archivo');
+    if (!ruta && !backoffice) throw new Error('Falta --archivo=ruta.csv (o --backoffice-guardadas)');
+    const retroactivo = backoffice || process.argv.includes('--retroactivo');
+    const marcaciones = backoffice ? await molineteService.marcacionesGuardadasDeBackoffice() : leerArchivo(ruta);
     const malas = marcaciones.filter((m) => !m.unique_key || !FORMATO.test(m.event_time || '') || !FORMATO.test(m.create_time || ''));
     if (malas.length) throw new Error(`${malas.length} fila(s) sin unique_key o con fechas que no son AAAA-MM-DD HH:MM:SS (la primera: ${JSON.stringify(malas[0])})`);
 
