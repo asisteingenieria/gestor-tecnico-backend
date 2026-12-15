@@ -151,8 +151,30 @@ async function primerasDelDia(usersCompanyIds, desde, hasta, conn = db) {
     return Object.fromEntries(filas.map((f) => [f.users_company_id, f.primera]));
 }
 
+/**
+ * Primera y última marcación válida del molinete (no rechazada; también las informativas de los agentes, §137) por
+ * empleado y día de Bogotá en [desde, hasta) UTC, con cuántas hubo (§138). El día resta las 5 h de Colombia.
+ */
+async function resumenPorDia(usersCompanyIds, desde, hasta, conn = db) {
+    if (usersCompanyIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT users_company_id,
+                DATE_FORMAT(DATE_SUB(ocurrido_en, INTERVAL 5 HOUR), '%Y-%m-%d') AS fecha,
+                MIN(ocurrido_en) AS primera, MAX(ocurrido_en) AS ultima, COUNT(*) AS marcaciones
+           FROM molinete_marcacion
+          WHERE users_company_id IN (?) AND resultado <> ?
+            AND ocurrido_en >= ? AND ocurrido_en < ?
+          GROUP BY users_company_id, fecha`,
+        [usersCompanyIds, 'rechazado', desde, hasta]
+    ).catch((error) => {
+        if (error.code === 'ER_NO_SUCH_TABLE') return [[]];
+        throw error;
+    });
+    return filas;
+}
+
 module.exports = {
-    primerasDelDia,
+    primerasDelDia, resumenPorDia,
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,
     findRegistradasDelDia, findRegistradasDelDiaParaActualizar, findIdPorUniqueKey, actualizarDesdeOrigen,

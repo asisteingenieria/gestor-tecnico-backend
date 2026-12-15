@@ -54,6 +54,16 @@ async function entradasBiometricoExcel(req, res) {
     enviarExcel(res, nombre, buffer);
 }
 
+// Conexiones de los agentes: AsisLock y molinete, primera y última, por día (Workforce, §138).
+async function conexionesAgentesExcel(req, res) {
+    const { nombre, buffer } = await financieraService.excelConexionesAgentes({
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
+        desde: req.query.desde,
+        hasta: req.query.hasta
+    });
+    enviarExcel(res, nombre, buffer);
+}
+
 async function campanias(req, res) {
     res.json(await financieraService.campanias());
 }
@@ -82,4 +92,4 @@ async function home(req, res) {
     res.json(await homeService.resumen({ periodo: req.query.periodo }));
 }
 
-module.exports = { reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };
+module.exports = { reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, conexionesAgentesExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };

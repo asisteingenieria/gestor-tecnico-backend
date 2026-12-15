@@ -4,10 +4,14 @@ const resumenMensualRepo = require('../../repositories/asistencia/resumenMensual
 const equipoService = require('./equipoService');
 const { totalesEquipo, resumenConSemanas, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
 const { porEmpleado, novedadesPorFecha, ajustarAgregado } = require('../../domain/asistencia/novedadesAsistencia');
-const { rangoDelMes, fechaLaboral, semanaCompleta } = require('../../utils/fechaBogota');
+const { rangoDelMes, fechaLaboral, semanaCompleta, combinarFechaHora, sumarDias } = require('../../utils/fechaBogota');
 const { NoEncontradoError, ValidacionError } = require('../../errors/AppError');
 const reportesExcel = require('../../domain/asistencia/reportesExcel');
 const entradasBiometrico = require('../../domain/asistencia/entradasBiometrico');
+const conexionesAgentes = require('../../domain/asistencia/conexionesAgentes');
+const asislockRegistroRepo = require('../../repositories/asistencia/asislockRegistroRepository');
+const molineteMarcacionRepo = require('../../repositories/asistencia/molineteMarcacionRepository');
+const { asislock: reglasAsislock } = require('../../domain/asistencia');
 const XLSX = require('xlsx');
 
 // Asistencia vista por financiera (asistencia.md §32): la trazabilidad de cualquier empleado
@@ -330,4 +334,54 @@ async function excelEntradasBiometrico({ campaniaId = null, desde, hasta }) {
     };
 }
 
-module.exports = { campanias, empleados, enVivo, jornadasDe, trazabilidadDe, resumenMensual, excelMensual, excelEntradasBiometrico };
+/**
+ * Excel de Workforce (§138): conexiones de los agentes por persona y día —primer login y último registro de AsisLock,
+ * primera y última marcación del molinete—, de una campaña o de todas, en un rango de hasta dos meses.
+ */
+async function excelConexionesAgentes({ campaniaId = null, desde, hasta }) {
+    const error = entradasBiometrico.errorRango(desde, hasta);
+    if (error) throw new ValidacionError(error);
+    const agentes = (await empleadoRepo.findActivosPorCampania(campaniaId)).filter(conexionesAgentes.esAgente);
+    if (agentes.length === 0) throw new NoEncontradoError('No hay agentes activos' + (campaniaId != null ? ' en esa campaña' : ''));
+    const ids = agentes.map((a) => a.users_company_id);
+    const inicio = combinarFechaHora(desde, '00:00:00');
+    const fin = combinarFechaHora(sumarDias(hasta, 1), '00:00:00');
+    const [jornadas, asislock, molinete] = await Promise.all([
+        resumenMensualRepo.entradasSalidasDelRango({ campaniaId, desde, hasta }),
+        asislockRegistroRepo.resumenPorDia(ids, inicio, fin),
+        molineteMarcacionRepo.resumenPorDia(ids, inicio, fin)
+    ]);
+    const filas = conexionesAgentes.filas({
+        agentes,
+        jornadas,
+        asislock: asislock.map((a) => ({ ...a, modalidad: reglasAsislock.modalidadIngreso(a.conectado_biometrico) })),
+        molinete
+    });
+    if (filas.length === 0) throw new NoEncontradoError('Los agentes no tienen jornadas ni conexiones en ese rango');
+
+    const libro = XLSX.utils.book_new();
+    const header = conexionesAgentes.ENCABEZADOS;
+    const ws = XLSX.utils.json_to_sheet(filas, { header });
+    const anchos = { Nombre: 36, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26, Turno: 14 };
+    ws['!cols'] = header.map((h) => ({ wch: anchos[h] || Math.max(10, Math.min(h.length + 2, 22)) }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    XLSX.utils.book_append_sheet(libro, ws, 'Conexiones');
+
+    const nombreCampania = campaniaId != null ? (agentes[0]?.campania || String(campaniaId)) : null;
+    const resumen = XLSX.utils.aoa_to_sheet([
+        ['Desde', desde], ['Hasta', hasta], ['Campaña', nombreCampania || 'Todas'],
+        ['Agentes', new Set(filas.map((f) => f.Documento)).size], ['Filas (persona y día)', filas.length],
+        ['Quiénes', 'Agentes activos: quienes marcan por AsisLock (agentes, asesores, coordinadores y backoffice de las campañas).'],
+        ['Nota', 'Horas de Colombia. La asistencia del agente sale del primer login de AsisLock; el molinete es informativo. '
+            + '"Molinete → AsisLock" = minutos entre la primera marcación del molinete y el primer login (positivo: se conectó después de llegar).']
+    ]);
+    resumen['!cols'] = [{ wch: 22 }, { wch: 110 }];
+    XLSX.utils.book_append_sheet(libro, resumen, 'Filtros');
+    const sufijo = nombreCampania ? `_${String(nombreCampania).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()}` : '';
+    return {
+        nombre: `conexiones_agentes${sufijo}_${desde}_a_${hasta}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
+module.exports = { excelConexionesAgentes, campanias, empleados, enVivo, jornadasDe, trazabilidadDe, resumenMensual, excelMensual, excelEntradasBiometrico };

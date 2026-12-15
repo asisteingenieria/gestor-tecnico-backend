@@ -204,13 +204,13 @@ async function entradasSalidasDelRango({ campaniaId = null, desde, hasta }, conn
         parametros.push(campaniaId);
     }
     const [filas] = await conn.query(
-        `SELECT DATE_FORMAT(j.fecha, '%Y-%m-%d') AS fecha,
+        `SELECT j.users_company_id, DATE_FORMAT(j.fecha, '%Y-%m-%d') AS fecha,
                 uc.numero_identificacion AS documento,
                 ${NOMBRE} AS nombre,
                 cam.nombre AS campania,
                 cc.nombre AS centro_costo,
                 car.nombre AS cargo,
-                j.estado, j.hora_entrada_real, j.hora_salida_real,
+                j.estado, j.hora_entrada_real, j.hora_salida_real, j.segundos_tarde,
                 ha.hora_entrada, ha.hora_salida, ha.es_descanso,
                 (SELECT je.origen FROM jornada_evento je
                   WHERE je.jornada_id = j.idjornada AND je.tipo = 'entrada'
