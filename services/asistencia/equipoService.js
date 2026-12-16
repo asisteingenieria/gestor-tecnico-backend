@@ -5,6 +5,8 @@ const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
 const eventoRepo = require('../../repositories/asistencia/jornadaEventoRepository');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const { fechaLaboral, rangoDelMes, semanaCompleta } = require('../../utils/fechaBogota');
+const XLSX = require('xlsx');
+const reporteDiarioService = require('./reporteDiarioService');
 const { NoAutorizadoError, NoEncontradoError, ValidacionError } = require('../../errors/AppError');
 const { resumenConSemanas, totalesEquipo, aprobadasPorFecha } = require('../../domain/asistencia/resumenMensual');
 const { calcularEstadoConDatos, calcularEstadosDelDia, construirTotales } = require('./jornadaCalculo');
@@ -91,6 +93,10 @@ async function empleadosDeConsulta(usersCompanyId, consulta) {
     return roster.map((e) => ({ ...e, jefe_inmediato: null, directo: null }));
 }
 
+// Coordinador (jefe inmediato) de cada persona, sin ocultar a quien consulta: el filtro "Coordinador" de Hoy y del
+// Histórico lo usa para separar al equipo de cada coordinador del mismo centro de costo (§142).
+const coordinadorDe = (e) => ({ coordinador_id: e.jefe_inmediato_id ?? null, coordinador: e.jefe_inmediato ?? null });
+
 // La gente del árbol con la forma que esperan las pantallas de equipo. `jefe_area` = quién la gestiona,
 // solo para la que no es directa (en la directa es él mismo). `jefe_inmediato` = su coordinador, salvo
 // cuando es quien consulta (§57).
@@ -101,7 +107,8 @@ async function empleadosDelArbol(directorUsersCompanyId) {
         nombre: e.nombre_propio,
         cedula: e.numero_identificacion,
         jefe_area: e.directo ? null : e.jefe,
-        jefe_inmediato: e.jefe_inmediato_id === directorUsersCompanyId ? null : e.jefe_inmediato
+        jefe_inmediato: e.jefe_inmediato_id === directorUsersCompanyId ? null : e.jefe_inmediato,
+        ...coordinadorDe(e)
     }));
 }
 
@@ -158,6 +165,7 @@ async function equipo(directorUsersCompanyId, { alcance, campaniaId } = {}) {
         const delCentro = (await restoDeSuCentro(directorUsersCompanyId, arbol)).map((e) => ({
             ...e,
             jefe_inmediato: e.jefe_inmediato_id === directorUsersCompanyId ? null : e.jefe_inmediato,
+            ...coordinadorDe(e),
             directo: null
         }));
         return estadoEnVivo([...arbol, ...delCentro]);
@@ -205,6 +213,8 @@ async function estadoEnVivo(empleados) {
             centro_costo: empleado.centro_costo,
             jefe_area: empleado.jefe_area ?? null,
             jefe_inmediato: empleado.jefe_inmediato ?? null,
+            coordinador_id: empleado.coordinador_id ?? null,
+            coordinador: empleado.coordinador ?? null,
             directo: empleado.directo ?? null,
             turno: horario ? {
                 plantilla: horario.plantilla,
@@ -347,7 +357,8 @@ async function personasDelMes(directorUsersCompanyId, campaniaId) {
             cargo: empleado.cargo,
             centro_costo: empleado.centro_costo,
             jefe_area: empleado.directo ? null : empleado.jefe,
-            jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato
+            jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato,
+            ...coordinadorDe(empleado)
         }));
         const delCentro = (await restoDeSuCentro(directorUsersCompanyId, delArbol)).map((empleado) => ({
             users_company_id: empleado.users_company_id,
@@ -356,7 +367,8 @@ async function personasDelMes(directorUsersCompanyId, campaniaId) {
             cargo: empleado.cargo,
             centro_costo: empleado.centro_costo,
             jefe_area: empleado.jefe_area,
-            jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato
+            jefe_inmediato: empleado.jefe_inmediato_id === directorUsersCompanyId ? null : empleado.jefe_inmediato,
+            ...coordinadorDe(empleado)
         }));
         return [...delArbol, ...delCentro];
     }
@@ -461,7 +473,38 @@ async function registrarEventoManual({ directorUsersCompanyId, jornadaId, tipo, 
     }
 }
 
+/**
+ * Excel del histórico del equipo (§141): el día a día por empleado con la forma de la plantilla de Workforce, de las
+ * mismas personas que ve en el histórico (su árbol y su centro de costo, o la campaña que consulta), del mes hasta hoy.
+ */
+async function excelMensualEquipo({ directorUsersCompanyId, periodo, campaniaId = null }) {
+    requireUsersCompanyId(directorUsersCompanyId);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo || '')) {
+        throw new ValidacionError('El periodo debe tener el formato AAAA-MM');
+    }
+    const { desde, hasta } = rangoDelMes(periodo);
+    const personas = await personasDelMes(directorUsersCompanyId, campaniaId);
+    if (personas.length === 0) throw new NoEncontradoError('No hay personas en tu equipo para ese mes');
+    const ids = [...new Set(personas.map((p) => p.users_company_id))];
+    const libro = XLSX.utils.book_new();
+    const conteo = await reporteDiarioService.agregarHojas(libro, ids, desde, hasta);
+    const notas = XLSX.utils.aoa_to_sheet([
+        ['Periodo', periodo], ['Desde', desde], ['Hasta', hasta < fechaLaboral(new Date()) ? hasta : fechaLaboral(new Date())],
+        ['Personas', ids.length],
+        ['Agentes', `${conteo.agentes.personas} personas · ${conteo.agentes.filas} días`],
+        ['Biométrico', `${conteo.biometrico.personas} personas · ${conteo.biometrico.filas} días`],
+        ...reporteDiarioService.NOTAS
+    ]);
+    notas['!cols'] = [{ wch: 16 }, { wch: 130 }];
+    XLSX.utils.book_append_sheet(libro, notas, 'Notas');
+    return {
+        nombre: `asistencia_equipo_${periodo}.xlsx`,
+        buffer: XLSX.write(libro, { type: 'buffer', bookType: 'xlsx', compression: true })
+    };
+}
+
 module.exports = {
+    excelMensualEquipo,
     estadoEnVivo,
     assertEmpleadoACargo,
     assertEmpleadoEnArbol,

@@ -1,3 +1,4 @@
+const { enviarExcel } = require('./excel');
 const equipoService = require('../../services/asistencia/equipoService');
 const { autorDe } = require('./autor');
 
@@ -55,6 +56,16 @@ async function resumenMensual(req, res) {
     res.json(resultado);
 }
 
+// Excel del histórico del equipo, día a día por empleado (§141).
+async function resumenMensualExcel(req, res) {
+    const { nombre, buffer } = await equipoService.excelMensualEquipo({
+        directorUsersCompanyId: req.user.users_company_id,
+        periodo: req.query.periodo,
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null
+    });
+    enviarExcel(res, nombre, buffer);
+}
+
 async function registrarEventoManual(req, res) {
     const resultado = await equipoService.registrarEventoManual({
         directorUsersCompanyId: req.user.users_company_id,
@@ -66,4 +77,4 @@ async function registrarEventoManual(req, res) {
     res.json(resultado);
 }
 
-module.exports = { permisos, equipo, campanias,jornadasDe, trazabilidadDe, estadisticasEquipo, resumenMensual, registrarEventoManual };
+module.exports = { permisos, equipo, campanias,jornadasDe, trazabilidadDe, estadisticasEquipo, resumenMensual, resumenMensualExcel, registrarEventoManual };
