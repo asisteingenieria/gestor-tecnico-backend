@@ -6210,3 +6210,10 @@ demás filtros. Solo aparece al coordinador (`centroCoordinador`) y si hay más 
   inmediato, sin ocultar a quien consulta; `coordinadorDe` en `equipoService`). Sin migración.
 - Frontend: `utils/coordinadoresEquipo.js` y `FiltroCoordinador.jsx`.
 - El "Exportar" del histórico (§141) sigue bajando a todas las personas que ve, sin aplicar el filtro.
+
+### 141.1 También el "Exportar" dentro del detalle de una campaña (2026-12-16)
+
+En financiera y Workforce, el botón del detalle de una campaña ("Exportar empleados", un CSV de totales armado en el
+navegador) pasa a "Exportar Excel" y baja el mismo libro de §141 solo de esa campaña
+(`/financiera/resumen-mensual/excel?campania_id=`). Una hoja sin filas no se agrega: Tecnología, sin agentes, trae
+solo Biométrico. Con esto todos los botones de exportar del histórico, para todos los roles, bajan la plantilla.
