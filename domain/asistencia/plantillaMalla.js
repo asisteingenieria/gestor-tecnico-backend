@@ -34,10 +34,15 @@ function novedadDeDescanso(notas) {
  * @param {string} hasta 'YYYY-MM-DD'
  * @param {string} hoy   fecha laboral de hoy
  * @param {number} dias  cantidad de días del rango (la calcula el servicio con utils/fechaBogota)
+ * @param {string} [desdeMinimo] primer día permitido; por defecto hoy. Workforce baja la plantilla de días pasados,
+ *                               hasta 62 días atrás (recursoshumanos §78)
  */
-function errorDeRango(desde, hasta, hoy, dias) {
+function errorDeRango(desde, hasta, hoy, dias, desdeMinimo = hoy) {
     if (hasta < desde) return 'La fecha final no puede ser anterior a la inicial';
-    if (desde < hoy) return 'La plantilla empieza hoy o después: los días pasados no se cargan';
+    if (desde < desdeMinimo) {
+        return desdeMinimo === hoy ? 'La plantilla empieza hoy o después: los días pasados no se cargan'
+            : `La plantilla puede empezar como muy pronto el ${desdeMinimo.split('-').reverse().join('/')}`;
+    }
     if (dias > MAX_DIAS) return `La plantilla puede cubrir hasta ${MAX_DIAS} días`;
     return null;
 }

@@ -2,14 +2,29 @@
 // llega como parámetro ('AAAA-MM-DD' en hora de Bogotá).
 //
 // - Workforce asigna a cualquier empleado vigente, por campaña y centro de costo, a mano o con la malla en Excel.
-// - Solo de hoy en adelante: un día que ya pasó tiene su jornada calculada contra el horario de ese día, y
-//   cambiarlo dejaría la llegada tarde y las ausencias desalineadas (las correcciones de días pasados van por el
-//   script de carga retroactiva, asistencia.md §76).
+// - Desde §78 también días pasados, hasta MAX_DIAS_ATRAS: Workforce pone al día la asistencia. Un día pasado que cambia
+//   de horario se recalcula en la misma transacción (llegada, retraso, ausencia, descanso), y la respuesta trae la
+//   verificación de cada día (`verificacionDia`). Los jefes siguen sin poder tocar días pasados (§55).
 // - Turnos del mismo día (sin cruzar la medianoche), como la malla (§55).
 
 const MAX_DIAS_CONSULTA = 31;
 const MAX_DIAS_ASIGNACION = 62;
 const MAX_EMPLEADOS_ASIGNACION = 1000;
+/** Días hacia atrás que Workforce puede asignar, editar o cargar con la malla (§78). */
+const MAX_DIAS_ATRAS = 62;
+/**
+ * Días pasados que se recalculan en un solo cargue (§78). Cada día toma unos 5 ms y va en una transacción: 8.000 son
+ * unos 40 s, dentro del tiempo de espera de nginx. Una malla más grande se divide por centro de costo o por fechas.
+ */
+const MAX_DIAS_PASADOS_POR_CARGUE = 8000;
+
+/** Error si hay demasiados días pasados para un cargue, o null. */
+function errorDiasPasados(cantidad) {
+    if (cantidad <= MAX_DIAS_PASADOS_POR_CARGUE) return null;
+    const miles = (n) => n.toLocaleString('es-CO');
+    return `Hay ${miles(cantidad)} días pasados por recalcular y el máximo por cargue es ${miles(MAX_DIAS_PASADOS_POR_CARGUE)}. `
+        + 'Divide el cargue por campaña, centro de costo o menos días.';
+}
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA = /^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/;
@@ -39,11 +54,19 @@ function errorTurno({ esDescanso, horaEntrada, horaSalida, minutosAlmuerzo }) {
     return null;
 }
 
-/** Error de una asignación (rango, personas y turno), o null. */
-function errorAsignacion({ empleados, desde, hasta, hoy, fechas, ...turno }) {
+const fechaTexto = (iso) => iso.split('-').reverse().join('/');
+
+/**
+ * Error de una asignación (rango, personas y turno), o null. `desdeMinimo`: el primer día que se puede tocar (hoy menos
+ * MAX_DIAS_ATRAS, §78); sin él, de hoy en adelante.
+ */
+function errorAsignacion({ empleados, desde, hasta, hoy, desdeMinimo = hoy, fechas, ...turno }) {
     if (!FECHA.test(desde || '') || !FECHA.test(hasta || '')) return 'Indica desde y hasta (AAAA-MM-DD)';
     if (hasta < desde) return 'La fecha final no puede ser anterior a la inicial';
-    if (desde < hoy) return 'Solo se asignan horarios de hoy en adelante';
+    if (desde < desdeMinimo) {
+        return desdeMinimo === hoy ? 'Solo se asignan horarios de hoy en adelante'
+            : `Solo se asignan horarios desde el ${fechaTexto(desdeMinimo)} (${MAX_DIAS_ATRAS} días atrás)`;
+    }
     if (diasEntre(desde, hasta) > MAX_DIAS_ASIGNACION) return `Asigna como máximo ${MAX_DIAS_ASIGNACION} días por vez`;
     if (!empleados?.length) return 'Elige al menos un empleado';
     if (empleados.length > MAX_EMPLEADOS_ASIGNACION) return `Asigna como máximo ${MAX_EMPLEADOS_ASIGNACION} empleados por vez`;
@@ -51,8 +74,101 @@ function errorAsignacion({ empleados, desde, hasta, hoy, fechas, ...turno }) {
     return errorTurno(turno);
 }
 
-/** Un horario ya asignado se edita solo si es de hoy en adelante. */
-const editable = (fecha, hoy) => String(fecha instanceof Date ? fecha.toISOString() : fecha).slice(0, 10) >= hoy;
+/** Un horario ya asignado se edita si es de `desdeMinimo` en adelante (hoy, o hoy menos MAX_DIAS_ATRAS para Workforce). */
+const editable = (fecha, desdeMinimo) => String(fecha instanceof Date ? fecha.toISOString() : fecha).slice(0, 10) >= desdeMinimo;
+
+// --- Verificación de los días pasados recalculados (§78) ---------------------------------------------------------
+
+/** Lo que importa de una jornada para comparar antes y después. */
+function fotoJornada(j) {
+    if (!j) return null;
+    return {
+        estado: j.estado,
+        con_horario: j.horario_asignado_id != null,
+        minutos_tarde: Number(j.minutos_tarde) || 0,
+        segundos_tarde: j.segundos_tarde == null ? null : Number(j.segundos_tarde),
+        hora_entrada_real: j.hora_entrada_real ?? null,
+        hora_salida_real: j.hora_salida_real ?? null,
+        minutos_trabajados: Number(j.minutos_trabajados) || 0
+    };
+}
+
+const ABIERTAS = ['en_curso', 'en_pausa'];
+
+/**
+ * Resultado de un día después de recalcularlo:
+ *   descanso | trabajo_en_descanso | novedad (ausente con novedad de RRHH ese día) | ausente | tarde | puntual |
+ *   abierta (hoy, todavía en turno) | sin_jornada (hoy, aún no llega) | sin_horario
+ */
+function resultadoDia({ horario, despues, novedad = null }) {
+    if (!horario) return 'sin_horario';
+    if (horario.es_descanso) return despues && despues.estado !== 'ausente' ? 'trabajo_en_descanso' : 'descanso';
+    if (!despues) return novedad ? 'novedad' : 'sin_jornada';
+    if (despues.estado === 'ausente') return novedad ? 'novedad' : 'ausente';
+    if (ABIERTAS.includes(despues.estado)) return 'abierta';
+    return Number(despues.minutos_tarde) > 0 ? 'tarde' : 'puntual';
+}
+
+/** Si el recálculo cambió algo que se ve: el estado, el retraso o si quedó enlazada al horario. */
+function cambioJornada(antes, despues) {
+    const a = fotoJornada(antes);
+    const d = fotoJornada(despues);
+    if (!a || !d) return Boolean(a) !== Boolean(d);
+    return a.estado !== d.estado || a.minutos_tarde !== d.minutos_tarde || a.segundos_tarde !== d.segundos_tarde
+        || a.con_horario !== d.con_horario || a.minutos_trabajados !== d.minutos_trabajados;
+}
+
+/** Fila de la verificación de un día recalculado. `novedad`: nombre del tipo de novedad de RRHH de ese día o null. */
+function verificacionDia({ empleado, fecha, horario, antes, despues, novedad = null }) {
+    return {
+        users_company_id: empleado.users_company_id,
+        nombre: empleado.nombre_propio ?? null,
+        cedula: empleado.numero_identificacion ?? null,
+        campania: empleado.campania ?? null,
+        centro_costo: empleado.centro_costo ?? null,
+        fecha,
+        horario: horario
+            ? { es_descanso: Boolean(horario.es_descanso), hora_entrada: horario.hora_entrada, hora_salida: horario.hora_salida }
+            : null,
+        novedad,
+        antes: fotoJornada(antes),
+        despues: fotoJornada(despues),
+        resultado: resultadoDia({ horario, despues, novedad }),
+        cambio: cambioJornada(antes, despues)
+    };
+}
+
+const RESULTADOS = ['puntual', 'tarde', 'ausente', 'novedad', 'descanso', 'trabajo_en_descanso', 'abierta', 'sin_jornada', 'sin_horario'];
+
+/** Totales por resultado, días, personas y días que cambiaron. */
+function resumenVerificacion(filas) {
+    const resumen = Object.fromEntries(RESULTADOS.map((r) => [r, 0]));
+    for (const f of filas) resumen[f.resultado] = (resumen[f.resultado] || 0) + 1;
+    resumen.dias = filas.length;
+    resumen.personas = new Set(filas.map((f) => f.users_company_id)).size;
+    resumen.cambiaron = filas.filter((f) => f.cambio).length;
+    if (filas.length) {
+        const fechas = filas.map((f) => f.fecha).sort();
+        resumen.desde = fechas[0];
+        resumen.hasta = fechas[fechas.length - 1];
+    }
+    return resumen;
+}
+
+// Lo que más hay que revisar va primero: ausentes, tarde, trabajo en descanso; dentro, los que cambiaron.
+const PRIORIDAD = { ausente: 0, tarde: 1, trabajo_en_descanso: 2, sin_horario: 3, sin_jornada: 4, abierta: 5, novedad: 6, puntual: 7, descanso: 8 };
+function ordenarVerificacion(filas) {
+    return [...filas].sort((a, b) => (PRIORIDAD[a.resultado] ?? 9) - (PRIORIDAD[b.resultado] ?? 9)
+        || Number(b.cambio) - Number(a.cambio)
+        || String(a.nombre || '').localeCompare(String(b.nombre || '')) || a.fecha.localeCompare(b.fecha));
+}
+
+/** Tipo de novedad de RRHH vigente de una persona en una fecha, de las filas de novedadEquipoRepository.vigentesDe. */
+function novedadDelDia(novedades, usersCompanyId, fecha) {
+    const iso = (v) => String(v instanceof Date ? v.toISOString() : v).slice(0, 10);
+    const n = novedades.find((x) => Number(x.users_company_id) === Number(usersCompanyId) && iso(x.fecha_inicial) <= fecha && iso(x.fecha_final) >= fecha);
+    return n ? n.tipo : null;
+}
 
 /** Valores del turno para guardar: el descanso va con 00:00 y sin almuerzo, como la malla y los libres. */
 function valoresTurno({ esDescanso, horaEntrada, horaSalida, minutosAlmuerzo }) {
@@ -141,6 +257,7 @@ module.exports = {
     coberturaHorarios,
     quienCargaHorario,
     conFechasSinHorario,
-    MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION,
-    errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno
+    MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION, MAX_DIAS_ATRAS, MAX_DIAS_PASADOS_POR_CARGUE, RESULTADOS, errorDiasPasados,
+    errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno,
+    fotoJornada, resultadoDia, cambioJornada, verificacionDia, resumenVerificacion, ordenarVerificacion, novedadDelDia
 };

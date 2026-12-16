@@ -18,10 +18,11 @@ const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRe
 const festivoRepo = require('../../repositories/asistencia/festivoRepository');
 const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
 const cierreService = require('./cierreService');
+const recalculoDiaService = require('./recalculoDiaService');
 const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
 const { agregarListas } = require('../../utils/excelListas');
 const { horasComoTexto } = require('../../utils/excelFechas');
-const { fechaLaboral, sumarDias } = require('../../utils/fechaBogota');
+const { fechaLaboral, sumarDias, semanaCompleta } = require('../../utils/fechaBogota');
 const { alcanceDeConsulta } = require('../../domain/asistencia/vistaTodasCampanias');
 const reglasWorkforce = require('../../domain/asistencia/horarioWorkforce');
 const XLSX = require('xlsx');
@@ -281,14 +282,16 @@ async function planDeMalla(directorUsersCompanyId, buffer, rango = null) {
  * Plan de la malla contra un "equipo": el del jefe, o todos los vigentes para Workforce (§67). Sin `plantillasDe`
  * no se buscan ni se crean plantillas: los horarios quedan sin plantilla (Workforce no tiene plantillas propias).
  */
-async function planDeMallaCon({ buffer, rango = null, equipoDe, plantillasDe = null }) {
+async function planDeMallaCon({ buffer, rango = null, equipoDe, plantillasDe = null, desdeMinimo = null }) {
     const leida = leerArchivoMalla(buffer);
     // Carga retroactiva (§76): solo los días del rango (registros y errores), y el rango cuenta como "de hoy en adelante".
     const enRango = (f) => !rango || (f && f >= rango.desde && f <= rango.hasta);
     const lectura = rango
         ? { ...leida, registros: leida.registros.filter((r) => enRango(r.fecha)), errores: leida.errores.filter((e) => !e.fecha || enRango(e.fecha)) }
         : leida;
-    const hoy = rango ? rango.desde : fechaLaboral(new Date());
+    // Desde qué día se carga: hoy (jefes), el inicio del rango (§76) o `desdeMinimo` (Workforce, 62 días atrás, §78).
+    const hoyReal = fechaLaboral(new Date());
+    const hoy = rango ? rango.desde : (desdeMinimo ?? hoyReal);
 
     const equipoLista = await equipoDe();
     const equipo = new Map(equipoLista
@@ -319,19 +322,20 @@ async function planDeMallaCon({ buffer, rango = null, equipoDe, plantillasDe = n
         for (const f of plan.filas) { f.plantillaNueva = null; f.plantilla = null; }
     }
     // 42 h por semana (§90) y los domingos al 90 % o 115 % (§107). La carga retroactiva (§76) no lo exige: corrige días
-    // que ya pasaron.
-    plan.semanas = rango ? { desajustes: [], sinValidar: [], domingos: [] } : await validarSemanasDelPlan(plan);
-    return { lectura, plan, hoy };
+    // que ya pasaron. Workforce (§78) tampoco en las semanas que ya terminaron: solo desde el lunes de esta semana.
+    plan.semanas = rango ? { desajustes: [], sinValidar: [], domingos: [] }
+        : await validarSemanasDelPlan(plan, semanaCompleta(hoyReal, hoyReal).lunes);
+    return { lectura, plan, hoy: rango ? hoy : hoyReal, equipo: equipoLista };
 }
 
 // Semanas completas (lunes a domingo) de cada persona del equipo que trae el Excel: lo del Excel más lo ya cargado
 // en los días que no trae, y las novedades de RRHH de esas semanas (§90).
-async function validarSemanasDelPlan(plan) {
+async function validarSemanasDelPlan(plan, desde = null) {
     const { horas_semanales_malla: horasSemana } = await parametroRepo.obtener();
     if (!Number.isFinite(horasSemana) || horasSemana <= 0) {
         throw new ReglaAsistenciaError('Falta el parámetro horas_semanales_malla (migración 110): no se puede validar la malla');
     }
-    const filas = plan.filas.filter((f) => ['nuevo', 'reemplaza', 'igual'].includes(f.estado));
+    const filas = plan.filas.filter((f) => ['nuevo', 'reemplaza', 'igual'].includes(f.estado) && (!desde || f.fecha >= desde));
     const rango = semanaMalla.rangoDeSemanas(filas.map((f) => f.fecha));
     if (!rango) return { desajustes: [], sinValidar: [], domingos: [] };
     const ids = [...new Set(filas.map((f) => f.users_company_id))];
@@ -501,13 +505,13 @@ async function plantillaMallaExcel({ directorUsersCompanyId, desde, hasta, centr
     });
 }
 
-async function plantillaMallaDe({ desde, hasta, equipoDe, sinPersonal, prefijo = 'plantilla_malla' }) {
+async function plantillaMallaDe({ desde, hasta, equipoDe, sinPersonal, prefijo = 'plantilla_malla', desdeMinimo = null }) {
     const hoy = fechaLaboral(new Date());
     const inicio = desde || hoy;
     const fin = hasta || sumarDias(inicio, 6);
     const fechas = [];
     for (let f = inicio; f <= fin && fechas.length <= plantillaMalla.MAX_DIAS; f = sumarDias(f, 1)) fechas.push(f);
-    const error = plantillaMalla.errorDeRango(inicio, fin, hoy, fechas.length);
+    const error = plantillaMalla.errorDeRango(inicio, fin, hoy, fechas.length, desdeMinimo ?? hoy);
     if (error) throw new ReglaAsistenciaError(error);
 
     const equipo = await equipoDe();
@@ -692,14 +696,51 @@ async function cargarMallaRetroactiva({ directorUsersCompanyId, buffer, desde, h
 
 // --- Horarios de Workforce (claude/modulo recursoshumanos.md §67) -----------------------------------------------
 // Workforce no tiene ficha ni equipo: ve, asigna y edita los horarios de cualquier empleado vigente, por campaña y
-// centro de costo, de hoy en adelante. Sin plantillas propias: los turnos quedan sin plantilla. La malla en Excel
-// sigue las mismas reglas que la del jefe (42 h por semana y domingos de §107, todo o nada, §90).
+// centro de costo. Sin plantillas propias: los turnos quedan sin plantilla. La malla en Excel sigue las mismas reglas
+// que la del jefe (42 h por semana y domingos de §107, todo o nada, §90) desde el lunes de esta semana.
+// Días pasados (recursoshumanos §78): solo Workforce, hasta 62 días atrás. Cada día pasado que se asigna, edita o
+// trae la malla se recalcula en la misma transacción (recalculoDiaService) y la respuesta trae la verificación de
+// cada día: puntual, tarde, ausente, novedad de RRHH, descanso o trabajo en descanso, y si cambió.
 
 const idOpcional = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
 function assertRegla(error, Clase = ReglaAsistenciaError) {
     if (error) throw new Clase(error);
 }
+
+/** Primer día que Workforce puede tocar: hoy menos MAX_DIAS_ATRAS (§78). */
+const desdeMinimoWorkforce = (hoy) => sumarDias(hoy, -reglasWorkforce.MAX_DIAS_ATRAS);
+
+// Filas de la verificación que viajan en la respuesta; el resumen cuenta todas.
+const MAX_FILAS_VERIFICACION = 5000;
+
+/**
+ * Rehace los días pasados ({ empleadoId, fecha }) dentro de la transacción `conn` y arma su verificación (§78).
+ * `empleados`: Map users_company_id → empleado (nombre, cédula, campaña, centro de costo). null si no hay días.
+ */
+async function verificarDiasPasados(dias, empleados, hoy, conn) {
+    if (dias.length === 0) return null;
+    const rehechos = await recalculoDiaService.rehacerDias(dias, { hoy }, conn);
+    const ids = [...new Set(rehechos.map((r) => r.empleadoId))];
+    const fechas = rehechos.map((r) => r.fecha).sort();
+    const novedades = await novedadEquipoRepo.vigentesDe(ids, fechas[0], fechas[fechas.length - 1], conn);
+    const filas = rehechos.map((r) => reglasWorkforce.verificacionDia({
+        empleado: empleados.get(Number(r.empleadoId)) ?? { users_company_id: r.empleadoId },
+        fecha: r.fecha,
+        horario: r.horario,
+        antes: r.antes,
+        despues: r.despues,
+        novedad: reglasWorkforce.novedadDelDia(novedades, r.empleadoId, r.fecha)
+    }));
+    const ordenadas = reglasWorkforce.ordenarVerificacion(filas);
+    return {
+        resumen: reglasWorkforce.resumenVerificacion(filas),
+        detalle: ordenadas.slice(0, MAX_FILAS_VERIFICACION),
+        truncado: ordenadas.length > MAX_FILAS_VERIFICACION
+    };
+}
+
+const porId = (lista) => new Map(lista.map((e) => [Number(e.users_company_id), e]));
 
 /** Empleados vigentes del filtro y sus horarios del rango, con quién los asignó y cuándo. */
 async function horariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
@@ -792,25 +833,44 @@ async function centrosWorkforce({ campaniaId }) {
 }
 
 /** Asignación manual a varias personas y días (todo o nada). Reemplaza lo que ya tuvieran esos días. */
+/**
+ * Asignación manual a varias personas y días (todo o nada). Reemplaza lo que ya tuvieran esos días. Los días antes del
+ * ingreso de cada persona no se asignan; los días pasados (§78) se recalculan en la misma transacción.
+ */
 async function asignarWorkforce({ empleados, desde, hasta, diasSemana, turno, modalidad = null, notas = null, creadoPor }) {
     const hoy = fechaLaboral(new Date());
+    const desdeMinimo = desdeMinimoWorkforce(hoy);
     const ids = [...new Set((empleados || []).map(Number))];
     const fechas = reglasWorkforce.errorRangoConsulta(desde, desde) ? null : generarFechas(desde, hasta, diasSemana);
-    assertRegla(reglasWorkforce.errorAsignacion({ empleados: ids, desde, hasta, hoy, fechas, ...turno }));
-    const vigentes = new Set((await equipoRepo.listaEmpleadosVigentes()).map((e) => e.users_company_id));
+    assertRegla(reglasWorkforce.errorAsignacion({ empleados: ids, desde, hasta, hoy, desdeMinimo, fechas, ...turno }));
+    const vigentes = porId(await equipoRepo.listaEmpleadosVigentes());
     const ajenos = ids.filter((id) => !vigentes.has(id));
     if (ajenos.length) throw new ReglaAsistenciaError(`${ajenos.length === 1 ? 'Un empleado elegido no está' : `${ajenos.length} empleados elegidos no están`} vigente${ajenos.length === 1 ? '' : 's'}`);
 
     const valores = reglasWorkforce.valoresTurno(turno);
-    const filas = ids.flatMap((empleadoId) => fechas.map((fecha) => ({
-        usersCompanyId: empleadoId, fecha, horarioPlantillaId: null, ...valores,
-        horaAlmuerzoInicio: null, toleranciaEntradaMin: 0, modalidad, creadoPor,
-        notas: notas ? `Workforce: ${notas}` : 'Workforce'
-    })));
+    const filas = [];
+    let antesIngreso = 0;
+    for (const empleadoId of ids) {
+        const ingreso = vigentes.get(empleadoId).fecha_ingreso ? claveFecha(vigentes.get(empleadoId).fecha_ingreso) : null;
+        for (const fecha of fechas) {
+            // Un turno antes del ingreso dejaría una ausencia de cuando aún no trabajaba.
+            if (ingreso && fecha < ingreso) { antesIngreso++; continue; }
+            filas.push({
+                usersCompanyId: empleadoId, fecha, horarioPlantillaId: null, ...valores,
+                horaAlmuerzoInicio: null, toleranciaEntradaMin: 0, modalidad, creadoPor,
+                notas: notas ? `Workforce: ${notas}` : 'Workforce'
+            });
+        }
+    }
+    if (filas.length === 0) throw new ReglaAsistenciaError('Todos los días elegidos son anteriores al ingreso de las personas');
+    const pasados = filas.filter((f) => f.fecha < hoy).map((f) => ({ empleadoId: f.usersCompanyId, fecha: f.fecha }));
+    assertRegla(reglasWorkforce.errorDiasPasados(pasados.length));
     const conn = await db.getConnection();
+    let verificacion = null;
     try {
         await conn.beginTransaction();
         await horarioAsignadoRepo.insertarVarios(filas, conn);
+        verificacion = await verificarDiasPasados(pasados, vigentes, hoy, conn);
         await conn.commit();
     } catch (error) {
         await conn.rollback();
@@ -818,26 +878,48 @@ async function asignarWorkforce({ empleados, desde, hasta, diasSemana, turno, mo
     } finally {
         conn.release();
     }
-    if (fechas.includes(hoy)) for (const id of ids) notificacionService.notificarCambioJornada(id, 'horario');
-    return { success: true, horarios_asignados: filas.length, personas: ids.length, dias: fechas.length };
+    const avisar = new Set(filas.filter((f) => f.fecha <= hoy).map((f) => f.usersCompanyId));
+    for (const id of avisar) notificacionService.notificarCambioJornada(id, 'horario');
+    return {
+        success: true, horarios_asignados: filas.length, personas: ids.length, dias: fechas.length,
+        dias_antes_ingreso: antesIngreso, verificacion
+    };
 }
 
-/** Edita un horario ya asignado de hoy en adelante y deja quién y cuándo. */
+/** Edita un horario ya asignado (hasta 62 días atrás, §78) y deja quién y cuándo. Un día pasado se recalcula. */
 async function actualizarWorkforce({ idhorarioAsignado, turno, modalidad, notas, modificadoPor }) {
     const asignacion = await horarioAsignadoRepo.findById(idhorarioAsignado);
     if (!asignacion) throw new NoEncontradoError('Horario asignado no encontrado');
     const hoy = fechaLaboral(new Date());
+    const desdeMinimo = desdeMinimoWorkforce(hoy);
     const fecha = claveFecha(asignacion.fecha);
-    if (!reglasWorkforce.editable(fecha, hoy)) throw new ReglaAsistenciaError('Solo se editan horarios de hoy en adelante');
+    if (!reglasWorkforce.editable(fecha, desdeMinimo)) {
+        throw new ReglaAsistenciaError(`Solo se editan horarios desde el ${desdeMinimo.split('-').reverse().join('/')} (${reglasWorkforce.MAX_DIAS_ATRAS} días atrás)`);
+    }
     assertRegla(reglasWorkforce.errorTurno(turno));
     const valores = reglasWorkforce.valoresTurno(turno);
-    await horarioAsignadoRepo.actualizar(idhorarioAsignado, {
-        ...valores,
-        modalidad,
-        notas
-    }, undefined, modificadoPor);
-    if (fecha === hoy) notificacionService.notificarCambioJornada(asignacion.users_company_id, 'horario');
-    return { success: true };
+    const campos = { ...valores, modalidad, notas };
+    const empleadoId = Number(asignacion.users_company_id);
+    if (fecha >= hoy) {
+        await horarioAsignadoRepo.actualizar(idhorarioAsignado, campos, undefined, modificadoPor);
+        if (fecha === hoy) notificacionService.notificarCambioJornada(empleadoId, 'horario');
+        return { success: true, verificacion: null };
+    }
+    const conn = await db.getConnection();
+    let verificacion;
+    try {
+        await conn.beginTransaction();
+        await horarioAsignadoRepo.actualizar(idhorarioAsignado, campos, conn, modificadoPor);
+        verificacion = await verificarDiasPasados([{ empleadoId, fecha }], new Map(), hoy, conn);
+        await conn.commit();
+    } catch (error) {
+        await conn.rollback();
+        throw error;
+    } finally {
+        conn.release();
+    }
+    notificacionService.notificarCambioJornada(empleadoId, 'horario');
+    return { success: true, verificacion };
 }
 
 const equipoWorkforce = (campaniaId, centroCostoId) => () =>
@@ -847,18 +929,77 @@ const equipoWorkforce = (campaniaId, centroCostoId) => () =>
 async function plantillaMallaWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
     return plantillaMallaDe({
         desde, hasta, equipoDe: equipoWorkforce(campaniaId, centroCostoId),
-        sinPersonal: 'No hay empleados vigentes con ese filtro', prefijo: 'malla_workforce'
+        sinPersonal: 'No hay empleados vigentes con ese filtro', prefijo: 'malla_workforce',
+        desdeMinimo: desdeMinimoWorkforce(fechaLaboral(new Date()))
     });
 }
 
-/** La malla de Workforce cubre a cualquier empleado vigente: la plantilla ya la acotó por campaña y centro. */
+/** La malla de Workforce cubre a cualquier empleado vigente (la plantilla ya la acotó), hasta 62 días atrás (§78). */
+const planMallaWorkforce = (buffer) => planDeMallaCon({
+    buffer, equipoDe: equipoWorkforce(null, null), desdeMinimo: desdeMinimoWorkforce(fechaLaboral(new Date()))
+});
+
+// Días pasados de la malla que se recalculan (§78): los que cambian y también los que ya estaban iguales, porque un
+// horario cargado después del día pudo quedar sin su jornada calculada (cuadritos en blanco, §139.1).
+const ESTADOS_DEL_PLAN = ['nuevo', 'reemplaza', 'igual'];
+const pasadosDelPlan = (plan, hoy) => plan.filas
+    .filter((f) => f.fecha < hoy && ESTADOS_DEL_PLAN.includes(f.estado))
+    .map((f) => ({ empleadoId: f.users_company_id, fecha: f.fecha }));
+
+/**
+ * Vista previa. Si la malla trae días pasados, los guarda y los recalcula en una transacción que se deshace al final:
+ * la verificación muestra exactamente lo que quedaría al aplicar, sin escribir nada.
+ */
 async function previsualizarMallaWorkforce({ buffer }) {
-    return respuestaPrevia(await planDeMallaCon({ buffer, equipoDe: equipoWorkforce(null, null) }));
+    const planeado = await planMallaWorkforce(buffer);
+    const { plan, hoy, equipo } = planeado;
+    const respuesta = { ...respuestaPrevia(planeado), desde_minimo: desdeMinimoWorkforce(hoy), verificacion: null };
+    const pasados = pasadosDelPlan(plan, hoy);
+    if (pasados.length === 0) return respuesta;
+    assertRegla(reglasWorkforce.errorDiasPasados(pasados.length));
+    const aAplicar = plan.filas.filter((f) => f.fecha < hoy && (f.estado === 'nuevo' || f.estado === 'reemplaza'));
+    const conn = await db.getConnection();
+    try {
+        await conn.beginTransaction();
+        if (aAplicar.length) await guardarPlan({ plan, aAplicar, directorUsersCompanyId: null, creadoPor: { userId: null, cuentaId: null }, nota: 'Malla' }, conn);
+        respuesta.verificacion = await verificarDiasPasados(pasados, porId(equipo), hoy, conn);
+    } finally {
+        await conn.rollback();
+        conn.release();
+    }
+    return respuesta;
 }
 
+/**
+ * Aplica la malla de Workforce en una transacción: guarda los horarios y recalcula los días pasados. Si una persona no
+ * cuadra las 42 h en una semana de esta semana en adelante, no se carga nada (§90).
+ */
 async function aplicarMallaWorkforce({ buffer, creadoPor }) {
-    const { plan, hoy } = await planDeMallaCon({ buffer, equipoDe: equipoWorkforce(null, null) });
-    return aplicarPlanMalla({ plan, hoy, directorUsersCompanyId: null, creadoPor });
+    const { plan, hoy, equipo } = await planMallaWorkforce(buffer);
+    if (plan.semanas.desajustes.length > 0) throw new ReglaAsistenciaError(mensajeDesajustes(plan.semanas.desajustes));
+    const aAplicar = plan.filas.filter((f) => f.estado === 'nuevo' || f.estado === 'reemplaza');
+    const pasados = pasadosDelPlan(plan, hoy);
+    assertRegla(reglasWorkforce.errorDiasPasados(pasados.length));
+    if (aAplicar.length === 0 && pasados.length === 0) {
+        return { success: true, horarios_aplicados: 0, plantillas_creadas: [], resumen: plan.resumen, verificacion: null, message: 'No hay horarios nuevos ni cambios para aplicar' };
+    }
+    const conn = await db.getConnection();
+    let verificacion = null;
+    try {
+        await conn.beginTransaction();
+        if (aAplicar.length) await guardarPlan({ plan, aAplicar, directorUsersCompanyId: null, creadoPor, nota: 'Malla' }, conn);
+        verificacion = await verificarDiasPasados(pasados, porId(equipo), hoy, conn);
+        await conn.commit();
+    } catch (error) {
+        await conn.rollback();
+        throw error;
+    } finally {
+        conn.release();
+    }
+    for (const id of new Set(aAplicar.filter((f) => f.fecha === hoy).map((f) => f.users_company_id))) {
+        notificacionService.notificarCambioJornada(id, 'horario');
+    }
+    return { success: true, horarios_aplicados: aAplicar.length, plantillas_creadas: [], resumen: plan.resumen, verificacion };
 }
 
 module.exports = {

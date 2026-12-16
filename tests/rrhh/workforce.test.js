@@ -243,3 +243,64 @@ test('Excel Días: primer registro del molinete junto a la entrada de AsisLock (
     assert.equal(d['Primer registro molinete'], '15/12/2026 06:55');
     assert.equal(filasAsistenciaDias([{ fecha: '2026-12-15', estado: 'ausente' }])[0]['Primer registro molinete'], '');
 });
+
+test('horarios de Workforce en días pasados (§78): hasta 62 días atrás', () => {
+    const r = require('../../domain/asistencia/horarioWorkforce');
+    const turno = { horaEntrada: '08:00', horaSalida: '17:00', minutosAlmuerzo: 60 };
+    const base = { empleados: [1], hoy: '2026-12-16', desdeMinimo: '2026-10-15', fechas: ['2026-11-02'] };
+    assert.equal(r.MAX_DIAS_ATRAS, 62);
+    assert.equal(r.errorAsignacion({ ...base, desde: '2026-11-02', hasta: '2026-11-08', ...turno }), null);
+    assert.equal(r.errorAsignacion({ ...base, desde: '2026-10-15', hasta: '2026-10-15', ...turno }), null);
+    assert.match(r.errorAsignacion({ ...base, desde: '2026-10-14', hasta: '2026-10-20', ...turno }), /15\/10\/2026.*62 días/);
+    assert.equal(r.editable('2026-10-15', '2026-10-15'), true);
+    assert.equal(r.editable('2026-10-14', '2026-10-15'), false);
+    const { errorDeRango } = require('../../domain/asistencia/plantillaMalla');
+    assert.equal(errorDeRango('2026-11-01', '2026-11-30', '2026-12-16', 30, '2026-10-15'), null);
+    assert.match(errorDeRango('2026-10-01', '2026-10-30', '2026-12-16', 30, '2026-10-15'), /15\/10\/2026/);
+    assert.match(errorDeRango('2026-12-01', '2026-12-20', '2026-12-16', 20), /hoy o después/);
+    assert.equal(r.errorDiasPasados(r.MAX_DIAS_PASADOS_POR_CARGUE), null);
+    assert.match(r.errorDiasPasados(r.MAX_DIAS_PASADOS_POR_CARGUE + 1), /Divide el cargue/);
+});
+
+test('verificación de los días pasados recalculados (§78)', () => {
+    const r = require('../../domain/asistencia/horarioWorkforce');
+    const turno = { es_descanso: 0, hora_entrada: '08:00:00', hora_salida: '17:00:00' };
+    const descanso = { es_descanso: 1, hora_entrada: '00:00:00', hora_salida: '00:00:00' };
+    const fin = (extra = {}) => ({ estado: 'finalizada', horario_asignado_id: 5, minutos_tarde: 0, segundos_tarde: 0, minutos_trabajados: 480, ...extra });
+    const empleado = { users_company_id: 7, nombre_propio: 'Marta', numero_identificacion: '1' };
+
+    assert.equal(r.resultadoDia({ horario: turno, despues: fin() }), 'puntual');
+    assert.equal(r.resultadoDia({ horario: turno, despues: fin({ minutos_tarde: 4 }) }), 'tarde');
+    assert.equal(r.resultadoDia({ horario: turno, despues: { estado: 'ausente' } }), 'ausente');
+    assert.equal(r.resultadoDia({ horario: turno, despues: { estado: 'ausente' }, novedad: 'VACACIONES' }), 'novedad');
+    assert.equal(r.resultadoDia({ horario: descanso, despues: null }), 'descanso');
+    assert.equal(r.resultadoDia({ horario: descanso, despues: fin() }), 'trabajo_en_descanso');
+    assert.equal(r.resultadoDia({ horario: null, despues: fin() }), 'sin_horario');
+
+    // Sin horario antes (jornada sin enlazar) → ahora tarde: cambió.
+    const v1 = r.verificacionDia({ empleado, fecha: '2026-11-03', horario: turno, antes: fin({ horario_asignado_id: null }), despues: fin({ minutos_tarde: 12, segundos_tarde: 700 }) });
+    assert.equal(v1.resultado, 'tarde');
+    assert.equal(v1.cambio, true);
+    assert.equal(v1.antes.con_horario, false);
+    // Ausente que pasa a descanso: la ausencia se quitó.
+    const v2 = r.verificacionDia({ empleado, fecha: '2026-11-04', horario: descanso, antes: { estado: 'ausente', horario_asignado_id: 4 }, despues: null });
+    assert.equal(v2.resultado, 'descanso');
+    assert.equal(v2.cambio, true);
+    // Igual que antes: sin cambio.
+    const v3 = r.verificacionDia({ empleado, fecha: '2026-11-05', horario: turno, antes: fin(), despues: fin() });
+    assert.equal(v3.cambio, false);
+
+    const resumen = r.resumenVerificacion([v3, v1, v2]);
+    assert.equal(resumen.dias, 3);
+    assert.equal(resumen.personas, 1);
+    assert.equal(resumen.cambiaron, 2);
+    assert.equal(resumen.tarde, 1);
+    assert.equal(resumen.desde, '2026-11-03');
+    assert.equal(resumen.hasta, '2026-11-05');
+    assert.deepEqual(r.ordenarVerificacion([v3, v2, v1]).map((f) => f.resultado), ['tarde', 'puntual', 'descanso']);
+
+    const novedades = [{ users_company_id: 7, tipo: 'INCAPACIDAD', fecha_inicial: new Date('2026-11-02T00:00:00Z'), fecha_final: '2026-11-04' }];
+    assert.equal(r.novedadDelDia(novedades, 7, '2026-11-03'), 'INCAPACIDAD');
+    assert.equal(r.novedadDelDia(novedades, 7, '2026-11-05'), null);
+    assert.equal(r.novedadDelDia(novedades, 8, '2026-11-03'), null);
+});

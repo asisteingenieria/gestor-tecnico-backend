@@ -7,9 +7,7 @@ const notificacionRepo = require('../../repositories/asistencia/notificacionAsis
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const horarioPlantillaRepo = require('../../repositories/asistencia/horarioPlantillaRepository');
 const equipoRepo = require('../../repositories/asistencia/equipoRepository');
-const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
-const cierreService = require('./cierreService');
-const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
+const recalculoDiaService = require('./recalculoDiaService');
 const notificacionAsistenciaService = require('./notificacionAsistenciaService');
 const { notificarCambioJornada } = require('./notificacionService');
 const {
@@ -422,29 +420,12 @@ async function aplicarAprobacion(solicitud, { aprobadorUsersCompanyId, comentari
 // la malla retroactiva (§76). La ausencia que dejó el cierre se quita y el día se vuelve a cerrar: un libre queda sin
 // ausencia y un turno nuevo sin entrada vuelve a quedar ausente. Una jornada con marcaciones recalcula llegada tarde y
 // tiempo trabajado; una que quedó abierta de un día pasado se cierra. Los días futuros no tienen jornada todavía.
+// La lógica vive en recalculoDiaService (compartida con los horarios de días pasados de Workforce).
 async function recalcularDias(dias, hoy, conn) {
-    const ahora = new Date();
-    const pares = new Map();
-    for (const d of dias) {
-        const fecha = normalizarFecha(d.fecha);
-        if (fecha <= hoy) pares.set(`${d.users_company_id}|${fecha}`, { empleadoId: d.users_company_id, fecha });
-    }
-    for (const { empleadoId, fecha } of pares.values()) {
-        let jornada = await jornadaRepo.findPorFecha(empleadoId, fecha, conn);
-        if (jornada?.estado === 'ausente' && await jornadaRepo.eliminarAusenciaSinEventos(jornada.idjornada, conn)) jornada = null;
-        if (!jornada || ['en_curso', 'en_pausa'].includes(jornada.estado)) {
-            // Hoy sin jornada no se toca: el estado en vivo ya lee el turno nuevo y el cierre de la noche decide.
-            if (fecha < hoy) await cierreService.normalizarJornada(empleadoId, fecha, ahora, conn);
-        } else if (jornada.estado !== 'ausente') {
-            const { estadoCalculado, eventos } = await calcularEstadoConDatos(empleadoId, fecha, jornada.idjornada, ahora, conn);
-            await jornadaRepo.actualizarTotales(jornada.idjornada, construirTotales(estadoCalculado, eventos), conn);
-        }
-        const [despues, horario] = await Promise.all([
-            jornadaRepo.findPorFecha(empleadoId, fecha, conn),
-            horarioAsignadoRepo.findByEmpleadoYFecha(empleadoId, fecha, conn)
-        ]);
-        if (despues && horario) await jornadaRepo.vincularHorario(despues.idjornada, horario.idhorario_asignado, conn);
-    }
+    const pasados = dias
+        .map((d) => ({ empleadoId: d.users_company_id, fecha: normalizarFecha(d.fecha) }))
+        .filter((d) => d.fecha <= hoy);
+    await recalculoDiaService.rehacerDias(pasados, { hoy }, conn);
 }
 
 // El turno de hoy cambia el estado en vivo (tardanza, botón de salida): que las pantallas recarguen.
