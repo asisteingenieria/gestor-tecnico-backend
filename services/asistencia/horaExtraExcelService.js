@@ -5,7 +5,7 @@ const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsigna
 const equipoRepo = require('../../repositories/asistencia/equipoRepository');
 const empleadoRepo = require('../../repositories/asistencia/empleadoRepository');
 const notificacionRepo = require('../../repositories/asistencia/notificacionAsistenciaRepository');
-const { calcularTramos, aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar, creaHorasExtraAprobadas } = require('./horaExtraService');
+const { calcularTramos, aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar, creaHorasExtraAprobadas, equipoHorasExtraDe } = require('./horaExtraService');
 const horaExtraExcel = require('../../domain/asistencia/horaExtraExcel');
 const { homologarPpt } = require('../../domain/asistencia/mallaHorarios');
 const { totalMinutos, claseDominante } = require('../../domain/asistencia/clasificarHoraExtra');
@@ -20,7 +20,8 @@ const { horasComoTexto } = require('../../utils/excelFechas');
 const { NoEncontradoError, ReglaAsistenciaError, ValidacionError } = require('../../errors/AppError');
 
 // Horas extra en Excel (asistencia.md §91): el jefe pide en un solo archivo las horas extra de su equipo directo y le
-// llegan a su director como si las hubiera pedido una por una en la pantalla (§51). Todo o nada.
+// llegan a su director como si las hubiera pedido una por una en la pantalla (§51). Todo o nada. El director —o una
+// cédula autorizada— las pide para todo su árbol y nacen aprobadas (§94, §148).
 
 const MAX_ERRORES_RESPUESTA = 500;
 const claveFecha = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : String(f).slice(0, 10));
@@ -70,7 +71,8 @@ async function plantilla({ jefeUsersCompanyId, desde, hasta }) {
     const error = horaExtraExcel.errorDeRango(inicio, fin, fechas.length);
     if (error) throw new ReglaAsistenciaError(error);
 
-    const equipo = await equipoRepo.listaEmpleadosACargo(jefeUsersCompanyId);
+    // El director trae todo su árbol (§148).
+    const equipo = await equipoHorasExtraDe(jefeUsersCompanyId);
     if (equipo.length === 0) throw new ReglaAsistenciaError('No tienes personal a cargo para armar la plantilla');
     const ids = equipo.map((e) => e.users_company_id);
     const [horarios, yaPedidas, novedades] = await Promise.all([
@@ -133,7 +135,7 @@ function leerArchivo(buffer) {
 async function planDelArchivo(jefeUsersCompanyId, buffer) {
     requireUsersCompanyId(jefeUsersCompanyId);
     const lectura = leerArchivo(buffer);
-    const equipoLista = await equipoRepo.listaEmpleadosACargo(jefeUsersCompanyId);
+    const equipoLista = await equipoHorasExtraDe(jefeUsersCompanyId);
     const equipo = new Map(equipoLista.filter((e) => e.numero_identificacion).map((e) => [String(e.numero_identificacion).trim(), e]));
     // PPT con los 7 dígitos → la ficha con 600 (§69).
     const registros = homologarPpt(lectura.registros, equipo);

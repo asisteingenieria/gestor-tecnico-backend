@@ -248,7 +248,7 @@ async function listaEmpleadosDelArbol(raizUsersCompanyId, conn = db) {
         `SELECT uc.id AS users_company_id, uc.nombre_propio, uc.numero_identificacion, car.nombre AS cargo,
                 cam.nombre AS campania, c.centro_costo_idcentro_costo AS centro_costo_id, cc.nombre AS centro_costo,
                 ${GESTOR} AS gestor_id, g.nombre_propio AS jefe,
-                c.jefe_inmediato_id, ji.nombre_propio AS jefe_inmediato
+                c.jefe_inmediato_id, ji.nombre_propio AS jefe_inmediato, c.fecha_ingreso
          FROM contrato c
          JOIN users_company uc ON uc.id = c.users_company_id
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato

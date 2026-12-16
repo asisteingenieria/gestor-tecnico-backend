@@ -49,7 +49,7 @@ test('planificar: fuera del equipo, antes del ingreso y ya pedida ese día', () 
     const r = planificar({ registros, equipo, cedulasRrhh: new Set(['2']), yaPedidas });
     assert.deepEqual(r.validas.map((v) => v.fila), [2]);
     assert.deepEqual(r.errores.map((e) => e.motivo), [
-        'No es de tu equipo directo', 'Es anterior a su ingreso (05/12/2026)', 'Ya tiene una hora extra pendiente ese día (17:00-18:00)', 'Cédula sin ficha en RRHH'
+        'No es de tu equipo', 'Es anterior a su ingreso (05/12/2026)', 'Ya tiene una hora extra pendiente ese día (17:00-18:00)', 'Cédula sin ficha en RRHH'
     ]);
 });
 

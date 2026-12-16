@@ -6311,3 +6311,23 @@ su centro de costo.
   muestran a la misma gente.
 - Sin migración. Probado en local: CBAT OUTBOUND, 8 horas extra (1 pendiente, 1 por cumplir, 3 cumplidas, 2 no
   cumplidas, 1 rechazada) pedidas por su jefe; CBAT INBOUND, 4 novedades de 2 coordinadores del centro.
+
+## 148. El director pide horas extra para todo su árbol, en el formulario y en el Excel (2026-12-16)
+
+**Caso:** Santiago Nuncira (DIRECTOR DE OPERACIONES) quería subir horas extra aprobadas con el cargue masivo. La
+plantilla no traía todo su centro de costo. El formulario y el Excel (§91, §94) usaban `listaEmpleadosACargo`, que solo
+trae a la gente que él gestiona directamente (`GESTOR`): en local eran 12 personas. El resto de sus centros lo
+gestionan sus jefes (Mayra Barbosa y otros).
+
+- Ahora, quien crea horas extra que **nacen aprobadas** las puede pedir para **todo su árbol**. Eso incluye a los
+  directores por cargo (§94) y a las cédulas de `horas_extra_autoaprobadas_cedulas` (§113.2). El árbol
+  (`listaEmpleadosDelArbol`, §51/§57/§128) es la misma gente que ve en Equipo y cuyas horas extra ya aprueba: en
+  local, 182 personas de 17 centros de costo.
+- Los demás jefes siguen igual: solo su equipo directo, y las aprueba su director.
+- Código: `horaExtraService.equipoHorasExtraDe` sirve al formulario (`equipoParaSolicitar`) y a la plantilla y el
+  cargue del Excel (`horaExtraExcelService`). `assertEquipoDirecto` valida contra `idsDelArbol` para quien
+  autoaprueba. `listaEmpleadosDelArbol` trae además `fecha_ingreso` (el Excel no acepta días antes del ingreso).
+- El error del Excel para una cédula ajena pasó de "No es de tu equipo directo" a "No es de tu equipo".
+- Sin migración. Probado en local con Nuncira: el formulario y la plantilla traen 182 personas (antes 12). Una hora
+  extra de una persona de CBAH WEB CALL BACK que no gestiona directamente pasa la vista previa como autoaprobada. El
+  jefe de prueba sigue con sus 5.
