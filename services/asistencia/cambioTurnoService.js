@@ -13,7 +13,8 @@ const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo')
 const notificacionAsistenciaService = require('./notificacionAsistenciaService');
 const { notificarCambioJornada } = require('./notificacionService');
 const {
-    MAX_DIAS_CAMBIO_TURNO, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre, resumenSolicitud, mensajes
+    MAX_DIAS_CAMBIO_TURNO, MAX_EMPLEADOS_NOVEDAD, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre,
+    resumenSolicitud, resumenVarias, mensajes, formatearNombre
 } = require('../../domain/asistencia/cambioTurno');
 const { assertAprobador, aprobadorDeNovedad } = require('../../domain/asistencia/aprobacionJerarquica');
 const horaExtraService = require('./horaExtraService');
@@ -158,102 +159,201 @@ async function notificar(notificaciones, conn) {
 
 const paraFinanciera = (idsFinanciera, datos) => idsFinanciera.map((userId) => ({ userId, ...datos }));
 
+// Errores de un caso dentro de un envío de varios: llevan el nombre de la persona para saber cuál corregir (§145).
+function conNombre(error, nombre) {
+    if (!nombre || !(error instanceof ReglaAsistenciaError || error instanceof ValidacionError || error instanceof NoEncontradoError)) return error;
+    const Clase = error.constructor;
+    const nuevo = new Clase(`${nombre}: ${error.message}`);
+    if (error.detalles) nuevo.detalles = error.detalles;
+    return nuevo;
+}
+
+// Formato de lo que trae cada caso de `items`: el validador de la ruta solo revisa los campos de primer nivel.
+const esFecha = (v) => {
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+const esHora = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v);
+function assertFormatoCaso(c) {
+    for (const campo of ['fecha', 'desde', 'hasta']) {
+        if (c[campo] != null && c[campo] !== '' && !esFecha(c[campo])) throw new ValidacionError(`Fecha no válida: ${c[campo]}`);
+    }
+    const v = c.valores || {};
+    for (const campo of ['horaEntrada', 'horaSalida']) {
+        if (v[campo] != null && v[campo] !== '' && !esHora(v[campo])) throw new ValidacionError(`Hora no válida: ${v[campo]}`);
+    }
+    if (v.minutosAlmuerzo != null && v.minutosAlmuerzo !== '' && !(Number.isInteger(Number(v.minutosAlmuerzo)) && Number(v.minutosAlmuerzo) >= 0)) {
+        throw new ValidacionError('Los minutos de almuerzo deben ser un número entero');
+    }
+}
+
+// Los casos del envío. Con `items` cada uno trae su persona (o su pareja), sus fechas y su turno (§145); sin `items`,
+// los campos de siempre: una persona, varias con lo mismo (`empleadoIds`, §144) o una pareja.
+function casosDelEnvio(tipo, { items, empleadoId, empleado2Id, empleadoIds, fecha, desde, hasta, plantillaId, valores, esDescanso }) {
+    if (Array.isArray(items) && items.length > 0) return items;
+    if (tipo === 'intercambio') return [{ empleadoId, empleado2Id, fecha }];
+    const lista = Array.isArray(empleadoIds) && empleadoIds.length > 0 ? empleadoIds : [empleadoId];
+    return lista.map((id) => ({ empleadoId: id, desde, hasta, plantillaId, valores, esDescanso }));
+}
+
 async function solicitar({
-    solicitanteUsersCompanyId, tipo, motivo, empleadoId, empleado2Id, fecha, desde, hasta, plantillaId, valores, esDescanso, solicitadoPor
+    solicitanteUsersCompanyId, tipo, motivo, empleadoId, empleado2Id, empleadoIds, items, fecha, desde, hasta, plantillaId, valores, esDescanso, solicitadoPor
 }) {
     requireUsersCompanyId(solicitanteUsersCompanyId);
-    const motivoLimpio = String(motivo || '').trim();
-    if (!motivoLimpio) throw new ValidacionError('El motivo es obligatorio');
+    const motivoGeneral = String(motivo || '').trim();
+    const crudos = casosDelEnvio(tipo, { items, empleadoId, empleado2Id, empleadoIds, fecha, desde, hasta, plantillaId, valores, esDescanso });
+    // Cada caso puede traer su propio motivo (§145.1); el general cubre a los que no.
+    if (crudos.some((c) => !String(c.motivo || '').trim()) && !motivoGeneral) throw new ValidacionError('El motivo es obligatorio');
+    if (crudos.length > MAX_EMPLEADOS_NOVEDAD) throw new ValidacionError(`Se pueden enviar hasta ${MAX_EMPLEADOS_NOVEDAD} casos por novedad`);
 
-    let ids;
-    let fechas;
-    if (tipo === 'intercambio') {
-        if (!empleado2Id || !fecha) throw new ValidacionError('El intercambio necesita los dos empleados y la fecha');
-        ids = [Number(empleadoId), Number(empleado2Id)];
-        fechas = [fecha];
-    } else {
-        if (!desde) throw new ValidacionError('Indique la fecha (desde) del cambio');
-        const fin = hasta || desde;
-        if (fin < desde) throw new ValidacionError('La fecha final no puede ser anterior a la inicial');
-        ids = [Number(empleadoId)];
-        fechas = fechasDelRango(desde, fin);
-    }
+    // Cada caso: sus personas y sus fechas.
+    const casos = crudos.map((c) => {
+        assertFormatoCaso(c);
+        if (tipo === 'intercambio') {
+            const ids = [Number(c.empleadoId), Number(c.empleado2Id)];
+            if (!ids[0] || !ids[1] || !c.fecha) throw new ValidacionError('Cada intercambio necesita los dos empleados y la fecha');
+            if (ids[0] === ids[1]) throw new ReglaAsistenciaError('Para intercambiar turnos elija dos empleados distintos');
+            return { ...c, ids, fechas: [c.fecha] };
+        }
+        const id = Number(c.empleadoId);
+        if (!Number.isInteger(id) || id <= 0) throw new ValidacionError('Elija al menos un empleado');
+        if (!c.desde) throw new ValidacionError('Indique la fecha (desde) del cambio');
+        const fin = c.hasta || c.desde;
+        if (fin < c.desde) throw new ValidacionError('La fecha final no puede ser anterior a la inicial');
+        return { ...c, ids: [id], fechas: fechasDelRango(c.desde, fin) };
+    });
 
-    if (new Set(ids).size !== ids.length) throw new ReglaAsistenciaError('Para intercambiar turnos elija dos empleados distintos');
+    const ids = [...new Set(casos.flatMap((c) => c.ids))];
+    if (ids.length > MAX_EMPLEADOS_NOVEDAD) throw new ValidacionError(`Se pueden elegir hasta ${MAX_EMPLEADOS_NOVEDAD} personas por novedad`);
     const filas = await equipoRepo.solicitablesEntre(solicitanteUsersCompanyId, ids);
     const propios = new Map(filas.map((f) => [f.users_company_id, f]));
-    if (ids.some((id) => !propios.has(id))) throw new NoAutorizadoError('El empleado no está a su cargo');
-    // Aprueba el jefe de operaciones del empleado (§86). Si quien pide es ese jefe —el jefe de área que lo gestiona—, la
-    // novedad nace aprobada por él mismo (§102). Nadie sube días pasados (§103.1).
-    const autoaprobada = ids.every((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId);
+    if (ids.some((id) => !propios.has(id))) {
+        throw new NoAutorizadoError(ids.length > 2 ? 'Alguno de los empleados elegidos no está a su cargo' : 'El empleado no está a su cargo');
+    }
+    const varios = casos.length > 1;
+    const nombreDe = (caso) => (varios ? caso.ids.map((id) => formatearNombre(propios.get(id).nombre)).join(' y ') : null);
+
+    // Una persona no puede estar dos veces el mismo día en el envío.
+    const vistos = new Set();
+    for (const caso of casos) {
+        for (const id of caso.ids) {
+            for (const f of caso.fechas) {
+                const clave = `${id}|${f}`;
+                if (vistos.has(clave)) throw new ReglaAsistenciaError(`${formatearNombre(propios.get(id).nombre)} está dos veces el ${f} en esta novedad`);
+                vistos.add(clave);
+            }
+        }
+    }
+
     const hoy = fechaLaboral(new Date());
-    assertFechasSolicitables(fechas, hoy);
-    let aprobador;
-    if (autoaprobada) {
-        aprobador = solicitanteUsersCompanyId;
-    } else {
-        if (ids.some((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId)) {
+    for (const caso of casos) {
+        try { assertFechasSolicitables(caso.fechas, hoy); } catch (e) { throw conNombre(e, nombreDe(caso)); }
+    }
+
+    // Aprueba el jefe de operaciones de cada persona (§86). Si quien pide es ese jefe —el jefe de área que la
+    // gestiona—, la novedad nace aprobada por él mismo (§102). Un intercambio va entero a un solo aprobador.
+    let aprobadorDe = null;
+    const aprobacionDe = async (grupo) => {
+        if (grupo.every((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId)) {
+            return { autoaprobada: true, aprobador: solicitanteUsersCompanyId };
+        }
+        if (grupo.some((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId)) {
             throw new ReglaAsistenciaError('Para intercambiar turnos, las dos personas deben ser de tu equipo o las dos de otro jefe de operaciones');
         }
-        const aprobadorDe = conAprobador(solicitanteUsersCompanyId, { gestor_id: await equipoRepo.jefeAreaDe(solicitanteUsersCompanyId) });
-        const aprobadores = [...new Set(ids.map((id) => aprobadorDe(propios.get(id)).aprobadorId))];
+        if (!aprobadorDe) aprobadorDe = conAprobador(solicitanteUsersCompanyId, { gestor_id: await equipoRepo.jefeAreaDe(solicitanteUsersCompanyId) });
+        const aprobadores = [...new Set(grupo.map((id) => aprobadorDe(propios.get(id)).aprobadorId))];
         if (aprobadores.length > 1) throw new ReglaAsistenciaError('Los dos empleados deben tener el mismo jefe de operaciones para intercambiar turnos');
-        aprobador = aprobadores[0];
-        assertAprobador(solicitanteUsersCompanyId, aprobador);
-    }
+        assertAprobador(solicitanteUsersCompanyId, aprobadores[0]);
+        return { autoaprobada: false, aprobador: aprobadores[0] };
+    };
 
-    const actuales = porEmpleadoYFecha(await horarioAsignadoRepo.findRangoPorEmpleados(ids, fechas[0], fechas[fechas.length - 1]));
-    let dias;
-    if (tipo === 'intercambio') {
-        dias = diasIntercambio(ids[0], ids[1], fecha, actuales.get(`${ids[0]}|${fecha}`), actuales.get(`${ids[1]}|${fecha}`));
-    } else if (tipo === 'libre') {
-        dias = diasLibre(ids[0], fechas, new Map(fechas.map((f) => [f, actuales.get(`${ids[0]}|${f}`)])));
-    } else {
-        let plantilla = null;
-        if (plantillaId && !esDescanso) {
-            plantilla = await horarioPlantillaRepo.findById(plantillaId);
-            // Solo plantillas de quien pide o del jefe de operaciones del empleado (§86); las de otro responden 404 (§25).
-            const duenos = [solicitanteUsersCompanyId, propios.get(ids[0]).gestor_id];
-            if (!plantilla || !plantilla.activo || !duenos.includes(plantilla.dueno_users_company_id)) throw new NoEncontradoError('Plantilla no encontrada');
+    const todasLasFechas = [...new Set(casos.flatMap((c) => c.fechas))].sort();
+    const actuales = porEmpleadoYFecha(await horarioAsignadoRepo.findRangoPorEmpleados(ids, todasLasFechas[0], todasLasFechas[todasLasFechas.length - 1]));
+    const plantillas = new Map();
+    const plantillaPara = async (caso) => {
+        if (!caso.plantillaId || caso.esDescanso) return null;
+        const pid = Number(caso.plantillaId);
+        if (!plantillas.has(pid)) plantillas.set(pid, await horarioPlantillaRepo.findById(pid));
+        const plantilla = plantillas.get(pid);
+        // Solo plantillas de quien pide o del jefe de operaciones de la persona (§86); las de otro responden 404 (§25).
+        const valida = plantilla && plantilla.activo && (plantilla.dueno_users_company_id === solicitanteUsersCompanyId
+            || caso.ids.every((id) => propios.get(id).gestor_id === plantilla.dueno_users_company_id));
+        if (!valida) throw new NoEncontradoError('Plantilla no encontrada');
+        return plantilla;
+    };
+
+    // Una solicitud por caso: una persona con sus fechas y su turno, o una pareja del intercambio.
+    const porCrear = [];
+    for (const caso of casos) {
+        try {
+            const { autoaprobada, aprobador } = await aprobacionDe(caso.ids);
+            const [a, b] = caso.ids;
+            const delEmpleado = new Map(caso.fechas.map((f) => [f, actuales.get(`${a}|${f}`)]));
+            let dias;
+            if (tipo === 'intercambio') dias = diasIntercambio(a, b, caso.fecha, actuales.get(`${a}|${caso.fecha}`), actuales.get(`${b}|${caso.fecha}`));
+            else if (tipo === 'libre') dias = diasLibre(a, caso.fechas, delEmpleado);
+            else {
+                const nuevo = horarioNuevo({ plantilla: await plantillaPara(caso), valores: caso.valores || {}, esDescanso: caso.esDescanso === true });
+                dias = diasCambioHorario(a, caso.fechas, nuevo, delEmpleado);
+            }
+            porCrear.push({ dias, aprobador, autoaprobada, motivo: String(caso.motivo || '').trim().slice(0, 500) || motivoGeneral });
+        } catch (e) {
+            throw conNombre(e, nombreDe(caso));
         }
-        const nuevo = horarioNuevo({ plantilla, valores, esDescanso });
-        const delEmpleado = new Map(fechas.map((f) => [f, actuales.get(`${ids[0]}|${f}`)]));
-        dias = diasCambioHorario(ids[0], fechas, nuevo, delEmpleado);
     }
 
-    const choques = await solicitudRepo.findPendientesQueChocan(ids, fechas);
-    if (choques.length > 0) {
-        throw new ConflictoJornadaError(`Ya hay una solicitud pendiente (#${choques[0].idsolicitud_cambio_turno}) para ese empleado en esa fecha`);
+    const choques = await solicitudRepo.findPendientesQueChocan(ids, todasLasFechas);
+    const choque = choques.find((c) => vistos.has(`${c.users_company_id}|${c.fecha}`));
+    if (choque) {
+        const quien = varios ? ` para ${formatearNombre(propios.get(choque.users_company_id).nombre)}` : ' para ese empleado';
+        throw new ConflictoJornadaError(`Ya hay una solicitud pendiente (#${choque.idsolicitud_cambio_turno})${quien} el ${choque.fecha}`);
     }
 
     const idsFinanciera = await notificacionRepo.usuariosFinanciera();
     const conn = await db.getConnection();
-    let notificaciones;
-    let id;
+    const notificaciones = [];
+    const creadas = [];
+    const diasAprobados = [];
     try {
         await conn.beginTransaction();
-        id = await solicitudRepo.insertar(
-            { tipo, solicitanteUsersCompanyId, solicitadoPor, aprobadorUsersCompanyId: aprobador, motivo: motivoLimpio },
-            conn
-        );
-        await solicitudRepo.insertarDias(id, dias, conn);
-        const [solicitud] = await conDias([await solicitudRepo.findById(id, conn)], conn);
-        if (autoaprobada) {
-            // El jefe de área (§102): se aplica ya, como si la hubiera aprobado, sin aviso para él mismo.
-            notificaciones = await aplicarAprobacion(solicitud, {
-                aprobadorUsersCompanyId: solicitanteUsersCompanyId,
-                comentario: 'Aprobada al registrarla: la subió el jefe de área',
-                resueltoPor: solicitadoPor,
-                idsFinanciera,
-                avisarSolicitante: false
-            }, conn);
-            await recalcularDias(solicitud.dias, hoy, conn);
-        } else {
-            const mensaje = mensajes.solicitada(solicitud.solicitante, resumenSolicitud(tipo, solicitud.dias));
-            const datos = { tipo: 'cambio_turno_solicitado', solicitudCambioTurnoId: id, mensaje };
-            notificaciones = [{ usersCompanyId: aprobador, ...datos }, ...paraFinanciera(idsFinanciera, datos)];
-            await notificar(notificaciones, conn);
+        const pendientesPorAprobador = new Map();
+        for (const { dias, aprobador, autoaprobada, motivo: motivoCaso } of porCrear) {
+            const id = await solicitudRepo.insertar(
+                { tipo, solicitanteUsersCompanyId, solicitadoPor, aprobadorUsersCompanyId: aprobador, motivo: motivoCaso },
+                conn
+            );
+            await solicitudRepo.insertarDias(id, dias, conn);
+            const [solicitud] = await conDias([await solicitudRepo.findById(id, conn)], conn);
+            creadas.push({ id, autoaprobada });
+            if (autoaprobada) {
+                // El jefe de área (§102): se aplica ya, como si la hubiera aprobado, sin aviso para él mismo.
+                notificaciones.push(...await aplicarAprobacion(solicitud, {
+                    aprobadorUsersCompanyId: solicitanteUsersCompanyId,
+                    comentario: 'Aprobada al registrarla: la subió el jefe de área',
+                    resueltoPor: solicitadoPor,
+                    idsFinanciera,
+                    avisarSolicitante: false
+                }, conn));
+                await recalcularDias(solicitud.dias, hoy, conn);
+                diasAprobados.push(...dias);
+            } else {
+                if (!pendientesPorAprobador.has(aprobador)) pendientesPorAprobador.set(aprobador, []);
+                pendientesPorAprobador.get(aprobador).push(solicitud);
+            }
         }
+        // Un solo aviso por aprobador (y a financiera) aunque sean 20 personas: "… solicita cambio de turno para 20
+        // personas del 18/12 al 20/12". El aviso enlaza la primera solicitud del envío.
+        const avisos = [];
+        for (const [aprobador, solicitudes] of pendientesPorAprobador) {
+            const dias = solicitudes.flatMap((s) => s.dias);
+            const resumen = solicitudes.length === 1 ? resumenSolicitud(tipo, dias) : resumenVarias(tipo, dias);
+            const mensaje = mensajes.solicitada(solicitudes[0].solicitante, resumen);
+            const datos = { tipo: 'cambio_turno_solicitado', solicitudCambioTurnoId: solicitudes[0].idsolicitud_cambio_turno, mensaje };
+            avisos.push({ usersCompanyId: aprobador, ...datos }, ...paraFinanciera(idsFinanciera, datos));
+        }
+        await notificar(avisos, conn);
+        notificaciones.push(...avisos);
         await conn.commit();
     } catch (e) {
         await conn.rollback();
@@ -262,8 +362,16 @@ async function solicitar({
         conn.release();
     }
     notificacionAsistenciaService.avisarEnVivo(notificaciones);
-    if (autoaprobada) await avisarTurnoDeHoy(dias, hoy);
-    return { success: true, idsolicitud_cambio_turno: id, autoaprobada };
+    if (diasAprobados.length > 0) await avisarTurnoDeHoy(diasAprobados, hoy);
+    const autoaprobadas = creadas.filter((c) => c.autoaprobada).length;
+    return {
+        success: true,
+        idsolicitud_cambio_turno: creadas[0].id,
+        ids: creadas.map((c) => c.id),
+        creadas: creadas.length,
+        autoaprobadas,
+        autoaprobada: autoaprobadas === creadas.length
+    };
 }
 
 // Reemplaza los horarios de los días de la solicitud, la marca aprobada y deja los avisos (al que pidió, a los empleados
@@ -423,6 +531,32 @@ async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) 
     return { success: true };
 }
 
+const MAX_APROBAR_TODAS = 300;
+
+/**
+ * "Aprobar todas" de la bandeja del jefe (§144): aprueba cada solicitud como `aprobar`, una por una y cada una en su
+ * transacción, para que una que ya no se pueda aprobar (otro la resolvió, la persona cambió de equipo) no frene a las
+ * demás. Devuelve cuántas se aprobaron y las omitidas con su motivo.
+ */
+async function aprobarVarias({ directorUsersCompanyId, ids, comentario, resueltoPor }) {
+    requireUsersCompanyId(directorUsersCompanyId);
+    const unicos = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (unicos.length === 0) throw new ValidacionError('No hay solicitudes para aprobar');
+    if (unicos.length > MAX_APROBAR_TODAS) throw new ValidacionError(`Se pueden aprobar hasta ${MAX_APROBAR_TODAS} solicitudes a la vez`);
+    let aprobadas = 0;
+    const omitidas = [];
+    for (const id of unicos) {
+        try {
+            await aprobar({ directorUsersCompanyId, id, comentario, resueltoPor });
+            aprobadas += 1;
+        } catch (e) {
+            if (e instanceof NoEncontradoError || e instanceof ConflictoJornadaError || e instanceof NoAutorizadoError) omitidas.push({ id, motivo: e.message });
+            else throw e;
+        }
+    }
+    return { success: true, aprobadas, omitidas };
+}
+
 async function rechazar({ directorUsersCompanyId, id, motivoRechazo, resueltoPor }) {
     requireUsersCompanyId(directorUsersCompanyId);
     const motivoLimpio = String(motivoRechazo || '').trim();
@@ -456,4 +590,4 @@ async function rechazar({ directorUsersCompanyId, id, motivoRechazo, resueltoPor
 
 module.exports = {
     puedeSolicitar, permisos, empleadosSolicitables, plantillasPara, horariosDe,
-    solicitar, misSolicitudes, bandeja, todas, aprobar, rechazar, excelTodas };
+    solicitar, misSolicitudes, bandeja, todas, aprobar, aprobarVarias, rechazar, excelTodas };

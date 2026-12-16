@@ -370,7 +370,8 @@ async function solicitablesDe(usersCompanyId, conn = db) {
 async function solicitablesEntre(usersCompanyId, empleadoIds, conn = db) {
     if (empleadoIds.length === 0) return [];
     const [filas] = await conn.query(
-        `SELECT c.users_company_id, ${GESTOR} AS gestor_id
+        `SELECT c.users_company_id, ${GESTOR} AS gestor_id,
+                (SELECT TRIM(CONCAT_WS(' ', u.primer_nombre, u.primer_apellido)) FROM users_company u WHERE u.id = c.users_company_id) AS nombre
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          WHERE ${SOLICITABLES_WHERE} AND c.users_company_id IN (?)`,

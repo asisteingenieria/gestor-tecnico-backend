@@ -130,12 +130,27 @@ function textoFechas(fechas) {
 // "cambio de turno de Ana Pérez el 30/10" / "intercambio de turnos entre Ana Pérez y Luis Gil el 30/10" /
 // "libre de Ana Pérez el 30/10".
 // `dias` trae `empleado` (nombre) y `fecha` ('YYYY-MM-DD').
+// Personas por novedad de asistencia en un mismo envío (selección múltiple, §144).
+const MAX_EMPLEADOS_NOVEDAD = 100;
+
 function resumenSolicitud(tipo, dias) {
     const nombres = [...new Set(dias.map((d) => formatearNombre(d.empleado)))];
     const fechas = textoFechas(dias.map((d) => d.fecha));
     if (tipo === 'intercambio') return `intercambio de turnos entre ${nombres.join(' y ')} ${fechas}`;
     if (tipo === 'libre') return `libre de ${nombres[0]} ${fechas}`;
     return `cambio de turno de ${nombres[0]} ${fechas}`;
+}
+
+/**
+ * Resumen de varias solicitudes iguales enviadas juntas (selección múltiple, §144): "cambio de turno para 20 personas
+ * del 18/12 al 20/12". Con una sola persona, el resumen de siempre.
+ */
+function resumenVarias(tipo, dias) {
+    const personas = new Set(dias.map((d) => d.users_company_id ?? d.empleado)).size;
+    if (personas <= 1) return resumenSolicitud(tipo, dias);
+    const fechas = textoFechas(dias.map((d) => d.fecha));
+    const que = tipo === 'libre' ? 'libre' : tipo === 'intercambio' ? 'intercambio de turnos' : 'cambio de turno';
+    return `${que} para ${personas} personas ${fechas}`;
 }
 
 const recortar = (texto) => (texto.length > LARGO_MENSAJE ? `${texto.slice(0, LARGO_MENSAJE - 1)}…` : texto);
@@ -163,6 +178,8 @@ function novedadDelHorario(notas) {
 
 module.exports = {
     MAX_DIAS_CAMBIO_TURNO,
+    MAX_EMPLEADOS_NOVEDAD,
+    resumenVarias,
     novedadDelHorario,
     assertFechasSolicitables,
     horarioNuevo,

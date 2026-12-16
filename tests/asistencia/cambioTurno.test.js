@@ -129,3 +129,21 @@ test('los nombres en mayúsculas salen con mayúscula inicial', () => {
     );
     assert.equal(mensajes.solicitada('NICOLE VALERIA CORREDOR', 'x'), 'Nicole Valeria Corredor solicita x');
 });
+
+test('resumenVarias: varias personas en un solo aviso, una sola persona como siempre (§144)', () => {
+    const { resumenVarias, resumenSolicitud } = require('../../domain/asistencia/cambioTurno');
+    const dias = [
+        { users_company_id: 1, empleado: 'ANA PEREZ', fecha: '2026-12-21' },
+        { users_company_id: 2, empleado: 'LUIS GOMEZ', fecha: '2026-12-21' },
+        { users_company_id: 2, empleado: 'LUIS GOMEZ', fecha: '2026-12-22' }
+    ];
+    assert.match(resumenVarias('cambio_horario', dias), /^cambio de turno para 2 personas /);
+    assert.match(resumenVarias('libre', dias), /^libre para 2 personas /);
+    assert.equal(resumenVarias('libre', [dias[0]]), resumenSolicitud('libre', [dias[0]]));
+});
+
+test('resumenVarias nombra el intercambio de varias parejas (§145)', () => {
+    const { resumenVarias } = require('../../domain/asistencia/cambioTurno');
+    const dias = [1, 2, 3, 4].map((id) => ({ users_company_id: id, fecha: '2026-12-28' }));
+    assert.match(resumenVarias('intercambio', dias), /^intercambio de turnos para 4 personas/);
+});

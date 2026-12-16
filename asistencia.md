@@ -6225,3 +6225,52 @@ una semana abierta la veía y financiera/Workforce (grilla dentro del detalle de
 semanas abiertas no. Ahora, más angosta, va el estado y debajo la hora HH:MM (`estadoVisual().hora`, `lineasDia`),
 para todos los que ven el histórico (`GrillaHistorico`). Solo en días trabajados (puntual, tarde, en turno); la pastilla
 compacta pasa de 30 a 36 px de alto. Solo frontend.
+
+## 144. Novedades de asistencia para varias personas a la vez y "Aprobar todas" (2026-12-16)
+
+**Pedido:** que un coordinador pueda hacer, por ejemplo, el mismo cambio de turno a 20 personas sin crearlo uno por uno.
+
+- **Formulario (`CambiosTurno.jsx`, `SelectorVarios`):** en Cambio de turno y Libre el empleado se elige con casillas; el
+  buscador filtra por nombre, cédula, cargo o centro de costo, y "Seleccionar todos los N" / "Seleccionar los N" marca de
+  una vez lo que muestra la búsqueda. Dice a quién le llega cada una, cuáles quedan aprobadas (las que gestiona quien pide,
+  §102) y quiénes no tienen jefe que apruebe. La vista previa muestra el turno actual de cada persona y día. El
+  intercambio sigue siendo entre dos.
+- **API:** `POST /cambios-turno` acepta `empleado_ids` (además de `empleado_id`), hasta 100 (`MAX_EMPLEADOS_NOVEDAD`).
+  `cambioTurnoService.solicitar` valida todo antes de escribir (todas solicitables, fechas, plantilla, sin pendientes que
+  choquen) y crea **una solicitud por persona** en una sola transacción: todo o nada. Cada una va a su aprobador; las
+  propias del jefe de área nacen aprobadas. **Un solo aviso por aprobador** (y a financiera): "… solicita cambio de turno
+  para 28 personas del 21/12 al 22/12" (`resumenVarias`), enlazado a la primera.
+- **Aprobar todas:** `PUT /cambios-turno/aprobar-varias` (`canDirigirEquipo`, `{ ids }`, hasta 300): aprueba como
+  `aprobar`, una por una y cada una en su transacción; las que ya no se pueden aprobar se devuelven en `omitidas` con su
+  motivo sin frenar a las demás. En "Por aprobar" sale "Aprobar todas (N)" con confirmación cuando hay 2 o más pendientes
+  en pantalla (respeta los filtros).
+- Sin migración. 647 tests. Prueba local: la coordinadora de MOVIL eligió las 28 personas de CBAM WHATSAPP con un clic,
+  cambio a 10:00–17:00 el 21 y 22-dic → 28 solicitudes y un aviso a su jefe; "Aprobar todas" las aprobó (56 días con el
+  turno nuevo). Datos de prueba borrados después.
+
+## 145. Novedades de varias personas, cada una con lo suyo (2026-12-16)
+
+Sobre §144: al marcar a varias personas, el turno y las fechas de arriba son **los generales** y cada fila de "Así
+quedaría" tiene **Personalizar**, que le da a esa persona sus propias fechas y su propio turno (plantilla, horas o
+descanso). En **libre**, lo mismo con los días: uno general para todos o uno distinto por persona. En **intercambio**,
+"Agregar otra pareja" arma una lista de parejas, cada una con su fecha. Todo sale en un solo envío.
+
+- API: `POST /api/asistencia/cambios-turno` acepta `items: [{ empleado_id, desde, hasta, plantilla_id | hora_entrada +
+  hora_salida + minutos_almuerzo | es_descanso }]` y, para intercambio, `items: [{ empleado_id, empleado2_id, fecha }]`.
+  Sin `items` sigue funcionando como antes (`empleado_id`, `empleado_ids` de §144 o la pareja). El servicio valida el
+  formato de cada caso (el validador de la ruta solo mira el primer nivel), que nadie esté dos veces el mismo día en el
+  envío y todo lo de siempre, caso por caso, antes de escribir nada.
+- Errores con nombre: en un envío de varios, el mensaje dice de quién es ("Alexander Bossa y Andrea Cipriano: Los dos
+  empleados deben tener turno asignado ese día…"), para saber qué fila corregir.
+- Una solicitud por caso, un solo aviso por aprobador ("… solicita intercambio de turnos para 4 personas …").
+- Sin migración. Backend y frontend van juntos (el formulario manda `items`).
+- Probado en local: 3 personas con 08:00–15:00, 10:00–17:00 y descanso; 2 libres en días distintos; choque con una
+  pendiente y pareja sin turno rechazados con el nombre. Datos de prueba borrados.
+
+### 145.1 Motivo por persona
+
+El motivo de abajo es el general. En **Personalizar** cada persona puede llevar el suyo, y en intercambio, cada pareja
+de la lista. Quien no lo tiene usa el general, que solo es obligatorio si queda alguien sin motivo propio. La API acepta
+`items[].motivo` (hasta 500 caracteres, el tamaño de la columna) y `motivo` deja de ser requerido en el validador: el
+servicio exige que cada caso termine con uno. Probado en local: tres libres con "cita médica", el general y "calamidad",
+cada solicitud con el suyo; sin general y con una persona sin motivo, lo rechaza. Datos de prueba borrados.

@@ -33,6 +33,19 @@ async function solicitar(req, res) {
         motivo: b.motivo,
         empleadoId: b.empleado_id,
         empleado2Id: b.empleado2_id,
+        empleadoIds: b.empleado_ids,
+        // Casos con su propia persona, fechas y turno (§145).
+        items: Array.isArray(b.items) ? b.items.map((i) => ({
+            empleadoId: i?.empleado_id,
+            empleado2Id: i?.empleado2_id,
+            fecha: i?.fecha,
+            desde: i?.desde,
+            hasta: i?.hasta,
+            plantillaId: i?.plantilla_id,
+            valores: { horaEntrada: i?.hora_entrada, horaSalida: i?.hora_salida, minutosAlmuerzo: i?.minutos_almuerzo },
+            esDescanso: i?.es_descanso === true,
+            motivo: typeof i?.motivo === 'string' ? i.motivo : undefined
+        })) : undefined,
         fecha: b.fecha,
         desde: b.desde,
         hasta: b.hasta,
@@ -50,6 +63,15 @@ async function misSolicitudes(req, res) {
 
 async function bandeja(req, res) {
     res.json(await cambioTurnoService.bandeja({ directorUsersCompanyId: req.user.users_company_id, estado: req.query.estado }));
+}
+
+async function aprobarVarias(req, res) {
+    res.json(await cambioTurnoService.aprobarVarias({
+        directorUsersCompanyId: req.user.users_company_id,
+        ids: req.body.ids,
+        comentario: req.body.comentario,
+        resueltoPor: autorDe(req)
+    }));
 }
 
 async function aprobar(req, res) {
@@ -81,4 +103,4 @@ async function todasExcel(req, res) {
     enviarExcel(res, nombre, buffer);
 }
 
-module.exports = { permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, rechazar, todas, todasExcel };
+module.exports = { permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, todas, todasExcel };

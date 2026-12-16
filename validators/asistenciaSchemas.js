@@ -287,8 +287,13 @@ const solicitarCambioTurnoSchema = {
     body: {
         // 'libre' = días libres completos, novedad de asistencia del coordinador (§86).
         tipo: { requerido: true, enum: ['cambio_horario', 'intercambio', 'libre'] },
-        motivo: { requerido: true, tipo: 'texto' },
-        empleado_id: { requerido: true, tipo: 'entero' },
+        // El general; con `items` cada caso puede traer el suyo (§145.1). El servicio exige que todos queden con uno.
+        motivo: { tipo: 'texto' },
+        // Uno (empleado_id) o varios (empleado_ids, cambio de turno y libre, §144); el servicio exige al menos uno.
+        empleado_id: { tipo: 'entero' },
+        empleado_ids: { tipo: 'array' },
+        // Casos con su propia persona (o pareja), fechas y turno (§145); el servicio valida cada uno.
+        items: { tipo: 'array' },
         empleado2_id: { tipo: 'entero' },
         fecha: { tipo: 'fecha' },
         desde: { tipo: 'fecha' },
@@ -298,6 +303,13 @@ const solicitarCambioTurnoSchema = {
         hora_salida: { tipo: 'hora' },
         minutos_almuerzo: { tipo: 'entero' },
         es_descanso: { tipo: 'booleano' }
+    }
+};
+
+const aprobarVariasCambioTurnoSchema = {
+    body: {
+        ids: { requerido: true, tipo: 'array', minimo: 1 },
+        comentario: { tipo: 'texto' }
     }
 };
 
@@ -365,6 +377,7 @@ module.exports = {
     miAjustePrimeraMarcacionSchema,
     plantillaMallaQuerySchema,
     solicitarCambioTurnoSchema,
+    aprobarVariasCambioTurnoSchema,
     estadoCambioTurnoQuerySchema,
     financieraCambiosTurnoQuerySchema,
     plantillasCambioTurnoQuerySchema,
