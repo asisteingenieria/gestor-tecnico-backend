@@ -63,6 +63,7 @@ const {
     equipoQuerySchema,
     jornadasEmpleadoSchema,
     solicitarCambioTurnoSchema,
+    aprobarVariasCambioTurnoSchema,
     estadoCambioTurnoQuerySchema,
     financieraCambiosTurnoQuerySchema,
     plantillasCambioTurnoQuerySchema,
@@ -111,6 +112,8 @@ router.get('/cambios-turno/horarios', canSolicitarCambioTurno, validar(horariosC
 router.get('/cambios-turno/mias', canSolicitarCambioTurno, asyncHandler(cambioTurnoController.misSolicitudes));
 router.post('/cambios-turno', canSolicitarCambioTurno, validar(solicitarCambioTurnoSchema), asyncHandler(cambioTurnoController.solicitar));
 router.get('/cambios-turno/bandeja', canDirigirEquipo, validar(estadoCambioTurnoQuerySchema), asyncHandler(cambioTurnoController.bandeja));
+// Aprobar todas las pendientes que el jefe tiene en pantalla (§144). Va antes de /:id.
+router.put('/cambios-turno/aprobar-varias', canDirigirEquipo, validar(aprobarVariasCambioTurnoSchema), asyncHandler(cambioTurnoController.aprobarVarias));
 router.put('/cambios-turno/:id/aprobar', canDirigirEquipo, validar(aprobarCambioTurnoSchema), asyncHandler(cambioTurnoController.aprobar));
 router.put('/cambios-turno/:id/rechazar', canDirigirEquipo, validar(rechazarCambioTurnoSchema), asyncHandler(cambioTurnoController.rechazar));
 
