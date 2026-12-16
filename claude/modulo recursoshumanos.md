@@ -4305,3 +4305,53 @@ traspasos y Contratación Hydra.
   de campaña + cargo.
 - En local: 42 personas en las listas, 0 retiradas (antes había 6 jefes inmediatos retirados). Omar aparece en
   HOGAR. Sin migración. Back y front en `sebas-branch`.
+
+## 78. Workforce: horarios y mallas de días pasados, con recálculo y verificación (2026-12-16)
+
+Pedido del usuario: que Workforce, y solo Workforce, pueda cargar horarios de días que ya pasaron para dejar la
+asistencia al día: mallas de todos, por campaña o centro de costo, de varias personas o de una sola. Al cargarlos se
+recalculan las jornadas de esos días y Workforce verifica cómo quedó cada uno.
+
+- **Hasta 62 días atrás** (`horarioWorkforce.MAX_DIAS_ATRAS`) en las tres vías de Workforce: asignar (`POST
+  /api/asistencia/workforce/horarios`), editar una celda (`PUT .../:id`) y la malla en Excel (plantilla, vista previa y
+  aplicar). Los jefes y coordinadores siguen sin tocar días pasados (§55 de asistencia): sus rutas no cambiaron.
+- **Recálculo en la misma transacción.** Cada día pasado que se asigna, edita o trae la malla pasa por
+  `services/asistencia/recalculoDiaService.rehacerDia`, la misma lógica de las novedades aprobadas tarde (§103 de
+  asistencia, sacada de `cambioTurnoService`):
+  - la ausencia sin eventos que dejó el cierre se quita, y el día se vuelve a cerrar contra el horario nuevo: un
+    descanso queda sin ausencia y un turno sin entrada vuelve a quedar ausente;
+  - una jornada con marcaciones recalcula la llegada y el retraso;
+  - una jornada que quedó abierta se cierra como en el cierre nocturno;
+  - la jornada queda enlazada a su horario.
+- **Malla:** también se recalculan los días pasados que ya estaban **iguales**, porque un horario cargado después del
+  día pudo quedar sin su jornada calculada (los cuadritos en blanco de §139.1 de asistencia). Así, volver a subir la
+  malla de un periodo lo pone al día aunque no cambie ningún turno.
+- **Regla de las 42 h (§90):** no se exige en las semanas que ya terminaron, solo desde el lunes de esta semana.
+- **Días antes del ingreso:** al asignar a mano ya no se crean, porque dejarían una ausencia de cuando la persona aún no
+  trabajaba. La respuesta trae `dias_antes_ingreso`; la malla ya los omitía.
+- **Verificación** (`verificacion: { resumen, detalle, truncado }` en la respuesta): por día da la jornada **antes** y
+  **después** y el resultado. Los resultados posibles son puntual, tarde, ausente, novedad (ausente con novedad de RRHH
+  ese día), descanso, trabajo en descanso y sin horario, y además si cambió. Lo puro está en
+  `domain/asistencia/horarioWorkforce.js` (`verificacionDia`, `resumenVerificacion`, `ordenarVerificacion`).
+  - El detalle viaja ordenado con lo que hay que revisar primero, hasta 5.000 filas; el resumen cuenta todos los días.
+  - **Vista previa de la malla:** guarda y recalcula los días pasados en una transacción que **se deshace** al final.
+    Muestra exactamente lo que quedaría al aplicar, sin escribir nada.
+- **Tope por cargue:** 8.000 días pasados (`MAX_DIAS_PASADOS_POR_CARGUE`). Cada día toma unos 5 ms (en local, 3.579
+  días en 19 s), así que el tope son unos 40 s. Una malla más grande se divide por campaña, centro de costo o fechas.
+- **Frontend:**
+  - `HorariosWorkforce.jsx`: las celdas de hasta 62 días atrás se editan, con aviso de recálculo y botón "Asignar y
+    recalcular"; "Asignar horario" acepta fechas pasadas.
+  - `CargarMallaModal.jsx` recibe `desdeMinimo` y suma la pestaña "Verificación días pasados" y el botón "Aplicar N
+    horarios y recalcular M días pasados".
+  - `workforce/VerificacionDias.jsx` (tabla con filtros por resultado, "solo los que cambian", búsqueda y Excel) y
+    `ModalVerificacion`, que se abre después de guardar.
+- **Pruebas en local:**
+  - 650 tests en total, con los nuevos de `tests/rrhh/workforce.test.js`.
+  - Vista previa de T&T del 16-nov al 13-dic: 129 personas, 3.579 días, 2.585 cambian.
+  - Por HTTP: plantilla pasada 200, más de 62 días 422, jefe en la ruta de Workforce 403 y su propia malla sigue
+    rechazando días pasados.
+  - En el navegador: una celda del 14-dic pasó de "Abierta" a "Puntual". El horario de prueba se quitó y la jornada
+    quedó cerrada.
+- Sin migración.
+- **Pendiente de decidir:** los retirados no aparecen en la malla de Workforce (solo vigentes), así que sus días
+  anteriores al retiro no se pueden poner al día por aquí.

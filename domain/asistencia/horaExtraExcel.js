@@ -8,7 +8,7 @@
  *   - Fechas pasadas y futuras: sirve para legalizar lo ya trabajado y para programar.
  *   - Una sola hora extra por persona y día: el cálculo de la jornada toma una aprobada por día. Si ya tiene una pendiente
  *     o aprobada ese día, o el Excel trae dos filas para el mismo día, es error.
- *   - Solo el equipo directo de quien sube el archivo, y no antes de su fecha de ingreso.
+ *   - Solo el equipo de quien sube el archivo (el directo; todo su árbol si es director, §148), y no antes de su fecha de ingreso.
  *   - Novedades (§91.2): un día con novedad de RRHH registrada (vacaciones, incapacidad, licencia, suspensión; pasada o
  *     programada) o con un cambio de turno o libre pendiente no admite hora extra. Solo "Horas de votación" no bloquea:
  *     es parcial. La plantilla las muestra en la columna Novedad.
@@ -182,7 +182,7 @@ function leerSolicitudes(filas) {
  * Cruza las solicitudes con el equipo y con las horas extra que ya existen. Devuelve las que se pueden enviar y las
  * que no, con el motivo.
  * @param {Array} registros   de leerSolicitudes
- * @param {Map}   equipo      cédula → { users_company_id, nombre_propio, fecha_ingreso } (equipo directo)
+ * @param {Map}   equipo      cédula → { users_company_id, nombre_propio, fecha_ingreso } (su equipo: el directo, o el árbol del director, §148)
  * @param {Set}   cedulasRrhh cédulas que existen en RRHH
  * @param {Map}   yaPedidas   `${users_company_id}|${fecha}` → hora_extra pendiente o aprobada
  * @param {Map}   novedades   de novedadesPorDia
@@ -194,7 +194,7 @@ function planificar({ registros, equipo, cedulasRrhh = new Set(), yaPedidas = ne
         const empleado = equipo.get(r.cedula);
         const error = (motivo) => errores.push({ fila: r.fila, cedula: r.cedula, nombre: empleado?.nombre_propio ?? r.nombre, fecha: r.fecha, motivo });
         if (!empleado) {
-            error(cedulasRrhh.has(r.cedula) ? 'No es de tu equipo directo' : 'Cédula sin ficha en RRHH');
+            error(cedulasRrhh.has(r.cedula) ? 'No es de tu equipo' : 'Cédula sin ficha en RRHH');
             continue;
         }
         const ingreso = empleado.fecha_ingreso ? claveFecha(empleado.fecha_ingreso) : null;

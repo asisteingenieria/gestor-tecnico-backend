@@ -93,9 +93,24 @@ function cumplimientoDe(f, jornada, ahora) {
 async function assertEquipoDirecto(jefeUsersCompanyId, empleados, conn = db) {
     const ids = [...new Set(empleados.map(Number))];
     if (ids.length === 0) throw new ValidacionError('Elija al menos un empleado');
-    const aCargo = new Set(await equipoRepo.subordinadosDe(jefeUsersCompanyId, ids, conn));
+    // Director o cédula autorizada (§148): todo su árbol. Los demás, solo la gente que gestionan.
+    const aCargo = new Set(await creaHorasExtraAprobadas(jefeUsersCompanyId, conn)
+        ? await equipoRepo.idsDelArbol(jefeUsersCompanyId, conn)
+        : await equipoRepo.subordinadosDe(jefeUsersCompanyId, ids, conn));
     if (ids.some((id) => !aCargo.has(id))) throw new NoAutorizadoError('El empleado no está a su cargo');
     return ids;
+}
+
+/**
+ * A quién le puede pedir horas extra esta ficha (formulario y Excel, §148). Un jefe: la gente que gestiona; su director
+ * las aprueba. Quien crea horas extra que nacen aprobadas —director por cargo o cédula autorizada (§94, §113.2)—: todo
+ * su árbol, la misma gente que ve en Equipo y cuyas horas extra ya aprueba (caso Santiago Nuncira, que en el cargue
+ * masivo solo veía a los 12 que gestiona directamente y no al resto de sus centros de costo).
+ */
+async function equipoHorasExtraDe(jefeUsersCompanyId, conn = db) {
+    return (await creaHorasExtraAprobadas(jefeUsersCompanyId, conn))
+        ? equipoRepo.listaEmpleadosDelArbol(jefeUsersCompanyId, conn)
+        : equipoRepo.listaEmpleadosACargo(jefeUsersCompanyId, conn);
 }
 
 // Quién aprueba lo que pide este jefe (§94): si es director (por cargo), él mismo y la solicitud nace
@@ -143,7 +158,7 @@ function avisarDespuesDeSolicitar(notificaciones, autoaprobada, empleadosIds) {
 async function equipoParaSolicitar({ jefeUsersCompanyId }) {
     requireUsersCompanyId(jefeUsersCompanyId);
     const [empleados, gestor, autoaprobada] = await Promise.all([
-        equipoRepo.listaEmpleadosACargo(jefeUsersCompanyId),
+        equipoHorasExtraDe(jefeUsersCompanyId),
         equipoRepo.gestorConNombreDe(jefeUsersCompanyId),
         creaHorasExtraAprobadas(jefeUsersCompanyId)
     ]);
@@ -419,6 +434,7 @@ async function rechazar({ directorUsersCompanyId, idhoraExtra, comentario, aprob
 
 module.exports = {
     creaHorasExtraAprobadas,
+    equipoHorasExtraDe,
     vistaEquipo,
     solicitar, previsualizar, misHorasExtra, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, calcularTramos,
     aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar, equipoParaSolicitar
