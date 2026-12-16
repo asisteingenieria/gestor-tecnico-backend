@@ -39,8 +39,9 @@ async function agregarHojas(libro, usersCompanyIds, desde, hasta) {
     const { agentes, biometrico } = reporteDiario.filas({
         fichas, horarios, jornadas, novedades, molinete, asislock, desde, hasta, hoy, combinar: combinarFechaHora
     });
-    hoja(libro, agentes, reporteDiario.ENCABEZADOS_AGENTES, 'Agentes');
-    hoja(libro, biometrico, reporteDiario.ENCABEZADOS_BIOMETRICO, 'Biométrico');
+    // Una hoja sin filas no se agrega (p. ej. Tecnología no tiene agentes); si las dos quedan vacías, va Biométrico vacía.
+    if (agentes.length) hoja(libro, agentes, reporteDiario.ENCABEZADOS_AGENTES, 'Agentes');
+    if (biometrico.length || !agentes.length) hoja(libro, biometrico, reporteDiario.ENCABEZADOS_BIOMETRICO, 'Biométrico');
     const personas = (filas) => new Set(filas.map((f) => f['Cédula'])).size;
     return { agentes: { filas: agentes.length, personas: personas(agentes) }, biometrico: { filas: biometrico.length, personas: personas(biometrico) } };
 }
