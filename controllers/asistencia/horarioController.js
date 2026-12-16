@@ -52,6 +52,15 @@ async function marcasHorarios(req, res) {
     }));
 }
 
+// Horarios del equipo en solo consulta, para el coordinador (§146).
+async function horariosVistaEquipo(req, res) {
+    res.json(await horarioService.horariosVistaEquipo({ usersCompanyId: req.user.users_company_id, desde: req.query.desde, hasta: req.query.hasta }));
+}
+
+async function marcasVistaEquipo(req, res) {
+    res.json(await horarioService.marcasVistaEquipo({ usersCompanyId: req.user.users_company_id, desde: req.query.desde, hasta: req.query.hasta }));
+}
+
 async function consultarHorarios(req, res) {
     const resultado = await horarioService.consultarHorarios({
         directorUsersCompanyId: req.user.users_company_id,
@@ -226,6 +235,8 @@ async function aplicarMallaWorkforce(req, res) {
 }
 
 module.exports = {
+    horariosVistaEquipo,
+    marcasVistaEquipo,
     horariosWorkforce,
     sinHorarioWorkforce,
     sinHorarioTodasCampanias,

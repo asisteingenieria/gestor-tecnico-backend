@@ -6274,3 +6274,40 @@ de la lista. Quien no lo tiene usa el general, que solo es obligatorio si queda 
 `items[].motivo` (hasta 500 caracteres, el tamaño de la columna) y `motivo` deja de ser requerido en el validador: el
 servicio exige que cada caso termine con uno. Probado en local: tres libres con "cita médica", el general y "calamidad",
 cada solicitud con el suyo; sin general y con una persona sin motivo, lo rechaza. Datos de prueba borrados.
+
+## 146. El coordinador ve los horarios de su equipo, solo consulta (2026-12-16)
+
+En Equipo, el coordinador tiene una pestaña nueva, **Horarios**, junto a Hoy, Histórico, Novedades y Vacaciones. Muestra
+la grilla semanal de las mismas personas que ve en Hoy: su equipo y el resto de su centro de costo (§101.1). Trae los
+turnos, los descansos, las marcas de novedades (cambio de turno, intercambio, libre, pendiente) y las horas extra, los
+filtros por centro de costo, búsqueda y "solo personas sin horario", y se navega semana a semana. **No modifica nada**:
+no ve plantillas, no tiene Asignar horario ni Cargar malla, y las celdas no se abren.
+
+- API: `GET /api/asistencia/equipo/horarios?desde=&hasta=` y `/equipo/horarios/marcas` con `canVerEquipo`. Hasta 62 días
+  por consulta. Las personas salen de `equipoService.personasVistaEquipo`, la misma lista de Equipo hoy (se sacó de
+  `equipo()` para que las dos no se separen). No hay ruta de escritura con este alcance; las de escritura siguen con
+  `canDirigirEquipo` + `assertEmpleadoACargo`.
+- Frontend: `GestionHorarios` con `vistaEquipo` (ruta `/asistencia/equipo/horarios`), pestaña en `SelectorVistaEquipo`
+  solo bajo `/asistencia` (el jefe ya tiene Horarios en el menú).
+- Sin migración. Probado en local con la coordinadora de MOVIL: 35 personas, 196 turnos y 40 descansos en la semana del
+  30-nov; un rango de más de 62 días se rechaza.
+
+## 147. El coordinador ve las horas extra y las novedades de su centro de costo, solo consulta (2026-12-16)
+
+Las horas extra las piden los jefes y las aprueba su director; el coordinador no las pide, pero necesita saber cuáles
+tiene su gente para organizar la operación. Igual con las novedades de asistencia de los otros coordinadores que comparten
+su centro de costo.
+
+- **Equipo → Horas extra** (pestaña nueva, solo coordinador): las horas extra de las mismas personas de Hoy (su equipo y
+  el resto de su centro de costo, §101.1), con los mosaicos de siempre —pendientes, por cumplir, cumplidas, no cumplidas,
+  rechazadas, con sus horas— y, en cada una, el empleado, el día, la franja, quién la **pidió** y quién la **aprueba**, el
+  cumplimiento y el motivo del rechazo. Búsqueda por empleado y filtro "Pedida por" (el jefe). Sin aprobar, rechazar ni
+  solicitar. API `GET /api/asistencia/equipo/horas-extra` (`canVerEquipo`), hasta 1000, pendientes primero.
+- **Turnos y libres → Mi centro de costo** (pestaña nueva junto a "Mis solicitudes"): las novedades que pidió él o un
+  coordinador que comparte su centro de costo, o que tocan a alguien de su equipo o su centro. Filtro **por coordinador**
+  (quien la pidió), además de estado, tipo y búsqueda. Solo consulta: aprobar sigue siendo del jefe. API
+  `GET /api/asistencia/cambios-turno/centro` (`canVerEquipo`); la pestaña aparece si `equipo/permisos` trae `ver_campania`.
+- Las personas salen de `equipoService.personasVistaEquipo` (§146), así Hoy, Horarios, Horas extra y Turnos y libres
+  muestran a la misma gente.
+- Sin migración. Probado en local: CBAT OUTBOUND, 8 horas extra (1 pendiente, 1 por cumplir, 3 cumplidas, 2 no
+  cumplidas, 1 rechazada) pedidas por su jefe; CBAT INBOUND, 4 novedades de 2 coordinadores del centro.

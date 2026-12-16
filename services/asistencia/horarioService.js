@@ -178,7 +178,10 @@ async function marcasDeHorarios({ directorUsersCompanyId, desde, hasta, alcance,
     const personas = consulta.tipo !== 'equipo'
         ? await equipoService.rosterDeConsulta(directorUsersCompanyId, consulta)
         : await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
-    const ids = personas.map((e) => e.users_company_id);
+    return marcasDe(personas.map((e) => e.users_company_id), desde, hasta);
+}
+
+async function marcasDe(ids, desde, hasta) {
     if (ids.length === 0) return { cambios: [], horas_extra: [] };
     const [diasSolicitud, horasExtra] = await Promise.all([
         solicitudCambioTurnoRepo.findDiasEntre(ids, desde, hasta),
@@ -190,6 +193,31 @@ async function marcasDeHorarios({ directorUsersCompanyId, desde, hasta, alcance,
         horaExtraRepo.findTramosPorHorasExtra(horasExtra.map((h) => h.idhora_extra))
     ]);
     return marcasHorario({ diasSolicitud, diasContraparte, horasExtra, tramos });
+}
+
+// --- Horarios del equipo en solo consulta (§146) ------------------------------------------------
+// El coordinador ve los horarios de las mismas personas que en "Equipo hoy": su equipo y el resto de su centro de
+// costo. Solo lectura: no hay ruta de escritura con este alcance.
+const MAX_DIAS_CONSULTA_HORARIOS = 62;
+
+async function idsVistaEquipo(usersCompanyId, desde, hasta) {
+    requireUsersCompanyId(usersCompanyId);
+    if (!desde || !hasta || hasta < desde) throw new ValidacionError('Indique el rango de fechas (desde y hasta)');
+    if (sumarDias(desde, MAX_DIAS_CONSULTA_HORARIOS) < hasta) {
+        throw new ReglaAsistenciaError(`Se consultan hasta ${MAX_DIAS_CONSULTA_HORARIOS} días de horarios a la vez`);
+    }
+    const personas = await equipoService.personasVistaEquipo(usersCompanyId);
+    return [...new Set(personas.map((e) => Number(e.users_company_id)))];
+}
+
+async function horariosVistaEquipo({ usersCompanyId, desde, hasta }) {
+    const ids = await idsVistaEquipo(usersCompanyId, desde, hasta);
+    if (ids.length === 0) return [];
+    return horarioAsignadoRepo.findRangoPorEmpleados(ids, desde, hasta);
+}
+
+async function marcasVistaEquipo({ usersCompanyId, desde, hasta }) {
+    return marcasDe(await idsVistaEquipo(usersCompanyId, desde, hasta), desde, hasta);
 }
 
 async function actualizarAsignacion({ directorUsersCompanyId, idhorarioAsignado, campos, modificadoPor = null }) {
@@ -834,6 +862,8 @@ async function aplicarMallaWorkforce({ buffer, creadoPor }) {
 }
 
 module.exports = {
+    horariosVistaEquipo,
+    marcasVistaEquipo,
     marcasDeHorarios,
     horariosWorkforce,
     sinHorarioWorkforce,

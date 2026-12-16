@@ -37,9 +37,16 @@ async function findByIdParaActualizar(id, conn = db) {
 
 // Listado con los nombres de quien la pidió, quien la aprueba y quien la resolvió. Filtros opcionales:
 // aprobador (bandeja del jefe), solicitante (las mías), estado y rango de creación (financiera).
-async function findListado({ aprobadorUsersCompanyId, solicitanteUsersCompanyId, estado, desde, hasta } = {}, conn = db) {
+// `personas` (§147): las que pidió alguna de esas fichas o que tocan a alguna de ellas (coordinador por su centro de costo).
+async function findListado({ aprobadorUsersCompanyId, solicitanteUsersCompanyId, estado, desde, hasta, personas } = {}, conn = db) {
     const condiciones = [];
     const parametros = [];
+    if (personas) {
+        if (personas.length === 0) return [];
+        condiciones.push(`(s.solicitante_users_company_id IN (?)
+            OR EXISTS (SELECT 1 FROM solicitud_cambio_turno_dia d WHERE d.solicitud_id = s.idsolicitud_cambio_turno AND d.users_company_id IN (?)))`);
+        parametros.push(personas, personas);
+    }
     if (aprobadorUsersCompanyId) { condiciones.push('s.aprobador_users_company_id = ?'); parametros.push(aprobadorUsersCompanyId); }
     if (solicitanteUsersCompanyId) { condiciones.push('s.solicitante_users_company_id = ?'); parametros.push(solicitanteUsersCompanyId); }
     if (estado) { condiciones.push('s.estado = ?'); parametros.push(estado); }

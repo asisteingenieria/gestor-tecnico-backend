@@ -45,6 +45,7 @@ const {
     asignarHorarioSchema,
     actualizarAsignacionSchema,
     horariosWorkforceQuerySchema,
+    horariosVistaEquipoQuerySchema,
     entradasBiometricoQuerySchema,
     centrosWorkforceQuerySchema,
     plantillaMallaWorkforceQuerySchema,
@@ -110,6 +111,8 @@ router.get('/cambios-turno/empleados', canSolicitarCambioTurno, asyncHandler(cam
 router.get('/cambios-turno/plantillas', canSolicitarCambioTurno, validar(plantillasCambioTurnoQuerySchema), asyncHandler(cambioTurnoController.plantillas));
 router.get('/cambios-turno/horarios', canSolicitarCambioTurno, validar(horariosCambioTurnoQuerySchema), asyncHandler(cambioTurnoController.horarios));
 router.get('/cambios-turno/mias', canSolicitarCambioTurno, asyncHandler(cambioTurnoController.misSolicitudes));
+// Las de su centro de costo, solo consulta (§147): las pidió él o un coordinador de su centro, o tocan a su gente.
+router.get('/cambios-turno/centro', canVerEquipo, asyncHandler(cambioTurnoController.delCentro));
 router.post('/cambios-turno', canSolicitarCambioTurno, validar(solicitarCambioTurnoSchema), asyncHandler(cambioTurnoController.solicitar));
 router.get('/cambios-turno/bandeja', canDirigirEquipo, validar(estadoCambioTurnoQuerySchema), asyncHandler(cambioTurnoController.bandeja));
 // Aprobar todas las pendientes que el jefe tiene en pantalla (§144). Va antes de /:id.
@@ -141,6 +144,12 @@ router.post('/coordinadores-equipo/previsualizar', canDirigirEquipo, validar(cam
 router.post('/coordinadores-equipo/cambiar', canDirigirEquipo, validar(cambioCoordinadorSchema), asyncHandler(cambioCoordinadorController.cambiar));
 router.post('/coordinadores-equipo/programados/cancelar', canDirigirEquipo, validar(cancelarCambioCoordinadorSchema), asyncHandler(cambioCoordinadorController.cancelar));
 
+// Horarios del equipo en solo consulta (§146): el coordinador ve los de su equipo y su centro de costo, como en Hoy.
+// Van antes de /equipo/:empleadoId. No hay escritura con este alcance.
+router.get('/equipo/horarios', canVerEquipo, validar(horariosVistaEquipoQuerySchema), asyncHandler(horarioController.horariosVistaEquipo));
+// Horas extra de su equipo y su centro de costo con su cumplimiento, solo consulta (§147).
+router.get('/equipo/horas-extra', canVerEquipo, validar(misHorasExtraQuerySchema), asyncHandler(horaExtraController.vistaEquipo));
+router.get('/equipo/horarios/marcas', canVerEquipo, validar(horariosVistaEquipoQuerySchema), asyncHandler(horarioController.marcasVistaEquipo));
 // El Director de Tecnología (§68) además consulta todas las campañas: `alcance=todas` o `campania_id`.
 router.get('/equipo', canVerEquipo, validar(equipoQuerySchema), asyncHandler(equipoController.equipo));
 router.get('/equipo/campanias', canVerEquipo, asyncHandler(equipoController.campanias));

@@ -160,17 +160,22 @@ async function cargoDe(usersCompanyId) {
 async function equipo(directorUsersCompanyId, { alcance, campaniaId } = {}) {
     requireUsersCompanyId(directorUsersCompanyId);
     const consulta = alcanceDeConsulta({ alcance, campaniaId });
-    if (consulta.tipo === 'equipo') {
-        const arbol = await empleadosDelArbol(directorUsersCompanyId);
-        const delCentro = (await restoDeSuCentro(directorUsersCompanyId, arbol)).map((e) => ({
-            ...e,
-            jefe_inmediato: e.jefe_inmediato_id === directorUsersCompanyId ? null : e.jefe_inmediato,
-            ...coordinadorDe(e),
-            directo: null
-        }));
-        return estadoEnVivo([...arbol, ...delCentro]);
-    }
+    if (consulta.tipo === 'equipo') return estadoEnVivo(await personasVistaEquipo(directorUsersCompanyId));
     return estadoEnVivo(await empleadosDeConsulta(directorUsersCompanyId, consulta));
+}
+
+// La gente de "Equipo hoy" sin alcance: su árbol y, para el coordinador, el resto de su centro de costo (§101.1).
+// La usan Hoy y los Horarios de consulta del coordinador (§146), para que las dos muestren a las mismas personas.
+async function personasVistaEquipo(usersCompanyId) {
+    requireUsersCompanyId(usersCompanyId);
+    const arbol = await empleadosDelArbol(usersCompanyId);
+    const delCentro = (await restoDeSuCentro(usersCompanyId, arbol)).map((e) => ({
+        ...e,
+        jefe_inmediato: e.jefe_inmediato_id === usersCompanyId ? null : e.jefe_inmediato,
+        ...coordinadorDe(e),
+        directo: null
+    }));
+    return [...arbol, ...delCentro];
 }
 
 // Coordinador (§101.1): su vista de Equipo es, sin desplegable, su equipo más el resto de su centro de costo (los de
@@ -504,6 +509,7 @@ async function excelMensualEquipo({ directorUsersCompanyId, periodo, campaniaId 
 }
 
 module.exports = {
+    personasVistaEquipo,
     excelMensualEquipo,
     estadoEnVivo,
     assertEmpleadoACargo,

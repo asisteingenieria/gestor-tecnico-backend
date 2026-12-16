@@ -164,6 +164,23 @@ async function findPorSolicitante(solicitanteUsersCompanyId, { estado, equipo = 
     return filas;
 }
 
+// Las de unas personas, con quién las pidió y quién las aprueba: la consulta del coordinador por su equipo y su
+// centro de costo (§147). Pendientes primero y luego de la más reciente.
+async function findPorEmpleados(usersCompanyIds, { estado } = {}, conn = db) {
+    if (usersCompanyIds.length === 0) return [];
+    const condiciones = ['he.users_company_id IN (?)'];
+    const parametros = [usersCompanyIds];
+    if (estado) {
+        condiciones.push('he.estado = ?');
+        parametros.push(estado);
+    }
+    const [filas] = await conn.query(
+        `${CON_NOMBRES} WHERE ${condiciones.join(' AND ')} ORDER BY he.estado = 'pendiente' DESC, he.fecha DESC LIMIT 1000`,
+        parametros
+    );
+    return filas;
+}
+
 async function findDetalle(id, conn = db) {
     const [filas] = await conn.query(`${CON_NOMBRES} WHERE he.idhora_extra = ?`, [id]);
     return filas[0] ?? null;
@@ -198,6 +215,7 @@ async function findActivasPorEmpleadosEntre(usersCompanyIds, desde, hasta, conn 
 }
 
 module.exports = {
+    findPorEmpleados,
     jornadasDe, jornadaComoCumplimiento,
     findActivasPorEmpleadosEntre,
     findAprobadasPorEmpleadoYFecha,
