@@ -6164,3 +6164,13 @@ lo ya registrado sale `duplicado`.
 - **El 4-dic** quedó con la entrada a media jornada y cerrado. `molinete.decidirMarcacion` ahora acepta una marcación
   anterior a la entrada registrada como `entrada` aunque la jornada esté cerrada (el cálculo toma la más temprana; los
   totales salen iguales con cualquier `ahora`). Test en `molinete.test.js`. Va desplegado ANTES de la recuperación.
+
+## 140. Histórico: resaltar los días de un estado al pulsar su KPI (2026-12-16)
+
+En el histórico de asistencia (jefes, directores y coordinadores en `EquipoMensual`; financiera y Workforce en
+`AsistenciaMensual`), los KPI de días son botones: Puntualidad → días puntuales, Días trabajados, Ausencias, Días con
+novedad, Días de descanso (y libres), Días tarde y Horas extra (días con extra). Al pulsar uno, la grilla resalta esos
+días y atenúa el resto, sobre lo que ya esté filtrado (búsqueda, centro, cargo o una sola persona); las semanas cerradas
+se resaltan si tienen días de ese estado y muestran cuántos. La barra dice "Resaltando: … · N días" con "Quitar"; otro
+clic en el mismo KPI también lo quita. Hoy en turno cuenta como puntual o tarde según cómo llegó; los días que vienen
+no cuentan. Solo frontend (`coincideResaltado` en `utils/historicoVisual.js`), sin cambios en el backend.
