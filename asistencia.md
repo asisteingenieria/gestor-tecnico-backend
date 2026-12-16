@@ -6217,3 +6217,11 @@ En financiera y Workforce, el botón del detalle de una campaña ("Exportar empl
 navegador) pasa a "Exportar Excel" y baja el mismo libro de §141 solo de esa campaña
 (`/financiera/resumen-mensual/excel?campania_id=`). Una hoja sin filas no se agrega: Tecnología, sin agentes, trae
 solo Biométrico. Con esto todos los botones de exportar del histórico, para todos los roles, bajan la plantilla.
+
+## 143. Hora de llegada en los cuadritos del histórico, también en la columna angosta (2026-12-16)
+
+La pastilla del día mostraba la hora de llegada ("Entró 07:58") solo con columnas de 110 px o más: el coordinador con
+una semana abierta la veía y financiera/Workforce (grilla dentro del detalle de la campaña) o cualquiera con varias
+semanas abiertas no. Ahora, más angosta, va el estado y debajo la hora HH:MM (`estadoVisual().hora`, `lineasDia`),
+para todos los que ven el histórico (`GrillaHistorico`). Solo en días trabajados (puntual, tarde, en turno); la pastilla
+compacta pasa de 30 a 36 px de alto. Solo frontend.
