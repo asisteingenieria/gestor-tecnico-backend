@@ -6174,3 +6174,39 @@ días y atenúa el resto, sobre lo que ya esté filtrado (búsqueda, centro, car
 se resaltan si tienen días de ese estado y muestran cuántos. La barra dice "Resaltando: … · N días" con "Quitar"; otro
 clic en el mismo KPI también lo quita. Hoy en turno cuenta como puntual o tarde según cómo llegó; los días que vienen
 no cuentan. Solo frontend (`coincideResaltado` en `utils/historicoVisual.js`), sin cambios en el backend.
+
+## 141. Excel del histórico día a día por empleado, con la forma de la plantilla de Workforce (2026-12-16)
+
+El "Exportar" del histórico de jefes, directores y coordinadores (`GET /equipo/resumen-mensual/excel`, `canVerEquipo`,
+mismas personas que ve en el histórico: `personasDelMes`) y el "Descargar Excel" de financiera y Workforce
+(`/financiera/resumen-mensual/excel`) traen ahora el día a día por empleado con la forma de la plantilla de Workforce
+("Potter", `tab_reporte_asistencia`), solo con los campos que el Gestor tiene. Antes el de jefes era un CSV de totales
+armado en el navegador y el de financiera tenía una hoja "Días"; esa hoja se reemplaza (Campañas y Empleados siguen).
+
+- **Hoja Agentes** (marcan por AsisLock, `usaAsislock`): Cédula, Nombre, Cargo, Campaña, Centro de costo, Jefe directo,
+  Ciudad, Modelo de trabajo, Marcaje, Fecha, Día, Entrada/Salida turno, Novedad, Biométrico llegada y salida (primera y
+  última marcación del día, sin los cruces), AsisLock primer login y último registro, Hora llegada, Hora salida, Fuente,
+  Diferencia, Estado tiempo (Cumplió/Retardo), Resultado final (Cumplió, el retardo hh:mm:ss, Injustificada, la
+  novedad de RRHH, Libre, Descanso, Sin cerrar, Sin registro, Sin horario), Validador, almuerzo del turno y real y horas
+  trabajadas.
+- **Hoja Biométrico** (staff, backoffice, Pymes): lo mismo sin las columnas de AsisLock ni el Validador.
+- **Validador** (propio del Gestor): "Validar" si el agente pasó por el molinete antes de su hora y se conectó tarde, o
+  pasó por el molinete y no se conectó.
+- Fuera de la plantilla, porque el Gestor no los tiene: Login, Código, Aware, CMS, SMCC, Intranet, Entrada_Final/Salida_Final
+  (el turno ya es el final tras un cambio aprobado: va en Novedad) y ventas.
+- Un día por persona desde el 1 del mes hasta hoy, solo si ese día tiene turno, jornada, novedad o marcaciones.
+- Código: `domain/asistencia/reporteDiario.js` (puro, tests en `reporteDiario.test.js`), `repositories/asistencia/reporteDiarioRepository.js`,
+  `services/asistencia/reporteDiarioService.agregarHojas`. Sin migración.
+
+## 142. Filtro por coordinador en Equipo Hoy e Histórico del coordinador (2026-12-16)
+
+El coordinador ve su equipo más el resto de su centro de costo (§101.1), solo de su centro de costo. Ahora, en Hoy
+(`MonitorEquipo`/`EquipoAsistencia`) y en el Histórico (`EquipoMensual`), un desplegable "Coordinador" deja ver solo
+el equipo de uno de los coordinadores que comparten su centro: "Mi equipo", los demás coordinadores por nombre y "Sin
+coordinador", con cuántas personas tiene cada uno. Filtra mosaicos/KPIs, tabla y calendario, y se combina con los
+demás filtros. Solo aparece al coordinador (`centroCoordinador`) y si hay más de un coordinador en la vista.
+
+- Backend: `GET /equipo` y `/equipo/resumen-mensual` traen en cada persona `coordinador_id` y `coordinador` (su jefe
+  inmediato, sin ocultar a quien consulta; `coordinadorDe` en `equipoService`). Sin migración.
+- Frontend: `utils/coordinadoresEquipo.js` y `FiltroCoordinador.jsx`.
+- El "Exportar" del histórico (§141) sigue bajando a todas las personas que ve, sin aplicar el filtro.

@@ -13,6 +13,7 @@ const asislockRegistroRepo = require('../../repositories/asistencia/asislockRegi
 const molineteMarcacionRepo = require('../../repositories/asistencia/molineteMarcacionRepository');
 const { asislock: reglasAsislock } = require('../../domain/asistencia');
 const XLSX = require('xlsx');
+const reporteDiarioService = require('./reporteDiarioService');
 
 // Asistencia vista por financiera (asistencia.md §32): la trazabilidad de cualquier empleado
 // activo, buscándolo por campaña. Solo lectura; el permiso lo da el rol (isFinanciera).
@@ -256,10 +257,9 @@ async function excelMensual({ periodo, campaniaId = null }) {
     const resumen = await resumenMensual({ periodo, campaniaId: null });
     const { desde, hasta } = resumen;
     const hoy = fechaLaboral(new Date());
-    const [roster, aggMes, jornadas] = await Promise.all([
+    const [roster, aggMes] = await Promise.all([
         empleadoRepo.findActivosPorCampania(campaniaId),
-        resumenMensualRepo.agregadosPorEmpleado({ campaniaId, desde, hasta }),
-        resumenMensualRepo.jornadasDelRango({ campaniaId, desde, hasta })
+        resumenMensualRepo.agregadosPorEmpleado({ campaniaId, desde, hasta })
     ]);
     const { agregados } = await conNovedades(aggMes, desde, hasta, hoy);
     const aggPorEmp = new Map(agregados.map((a) => [a.users_company_id, a]));
@@ -278,16 +278,20 @@ async function excelMensual({ periodo, campaniaId = null }) {
         if (filas.length) ws['!autofilter'] = { ref: ws['!ref'] };
         XLSX.utils.book_append_sheet(libro, ws, nombre);
     };
+    // Primero el día a día por empleado con la forma de la plantilla de Workforce (§141); después los resúmenes.
+    const conteo = await reporteDiarioService.agregarHojas(libro, roster.map((r) => r.users_company_id), desde, hasta);
     hoja(reportesExcel.filasAsistenciaCampanias(porCampania), reportesExcel.ENCABEZADOS_ASISTENCIA_CAMPANIAS, 'Campañas', { 'Campaña': 30 });
     hoja(reportesExcel.filasAsistenciaEmpleados(empleadosMes), reportesExcel.ENCABEZADOS_ASISTENCIA_EMPLEADOS, 'Empleados', { Nombre: 36, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26 });
-    hoja(reportesExcel.filasAsistenciaDias(jornadas), reportesExcel.ENCABEZADOS_ASISTENCIA_DIAS, 'Días', { Nombre: 36, 'Campaña': 22, 'Centro de costo': 24, Cargo: 26, 'Entrada real': 17, 'Salida real': 17, 'Primer registro molinete': 17, Turno: 14 });
     const nombreCampania = campaniaId != null ? (porCampania[0]?.campania || roster[0]?.campania || String(campaniaId)) : null;
     const filtros = XLSX.utils.aoa_to_sheet([
         ['Periodo', periodo], ['Desde', desde], ['Hasta', hasta], ['Campaña', nombreCampania || 'Todas'],
-        ['Empleados', empleadosMes.length], ['Jornadas', jornadas.length],
-        ['Nota', 'Ausencias corregidas con las novedades de RRHH (días con novedad). Solo tiempos, sin salario ni pesos.']
+        ['Empleados', empleadosMes.length],
+        ['Agentes', `${conteo.agentes.personas} personas · ${conteo.agentes.filas} días`],
+        ['Biométrico', `${conteo.biometrico.personas} personas · ${conteo.biometrico.filas} días`],
+        ['Nota', 'Ausencias corregidas con las novedades de RRHH (días con novedad). Solo tiempos, sin salario ni pesos.'],
+        ...reporteDiarioService.NOTAS
     ]);
-    filtros['!cols'] = [{ wch: 14 }, { wch: 90 }];
+    filtros['!cols'] = [{ wch: 16 }, { wch: 130 }];
     XLSX.utils.book_append_sheet(libro, filtros, 'Filtros');
     const sufijo = nombreCampania ? `_${String(nombreCampania).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()}` : '';
     return {

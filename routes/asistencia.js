@@ -145,6 +145,7 @@ router.get('/equipo/:empleadoId/jornadas', canVerEquipo, validar(empleadoIdParam
 router.get('/equipo/:empleadoId/jornada/:fecha/trazabilidad', canVerEquipo, validar(trazabilidadEquipoParamsSchema), asyncHandler(equipoController.trazabilidadDe));
 router.get('/equipo/estadisticas', canVerEquipo, validar(rangoQuerySchema), asyncHandler(equipoController.estadisticasEquipo));
 router.get('/equipo/resumen-mensual', canVerEquipo, validar(reporteFinancieraQuerySchema),asyncHandler(equipoController.resumenMensual));
+router.get('/equipo/resumen-mensual/excel', canVerEquipo, validar(reporteFinancieraQuerySchema), asyncHandler(equipoController.resumenMensualExcel));
 router.post('/equipo/jornada/:id/evento', canDirigirEquipo, validar(eventoManualSchema), asyncHandler(equipoController.registrarEventoManual));
 
 router.get('/horarios/plantillas', canDirigirEquipo, asyncHandler(horarioController.listarPlantillas));
