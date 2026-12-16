@@ -103,4 +103,9 @@ async function todasExcel(req, res) {
     enviarExcel(res, nombre, buffer);
 }
 
-module.exports = { permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, todas, todasExcel };
+// Novedades del centro de costo del coordinador, solo consulta (§147).
+async function delCentro(req, res) {
+    res.json(await cambioTurnoService.delCentro({ usersCompanyId: req.user.users_company_id }));
+}
+
+module.exports = { delCentro, permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, todas, todasExcel };

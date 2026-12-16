@@ -108,7 +108,13 @@ async function enviarExcel(req, res) {
     }));
 }
 
+// Horas extra del equipo y el centro de costo del coordinador, solo consulta (§147).
+async function vistaEquipo(req, res) {
+    res.json(await horaExtraService.vistaEquipo({ usersCompanyId: req.user.users_company_id, estado: req.query.estado }));
+}
+
 module.exports = {
+    vistaEquipo,
     plantillaExcel,
     previsualizarExcel,
     enviarExcel, solicitar, previsualizar, misHorasExtra, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, equipoParaSolicitar };

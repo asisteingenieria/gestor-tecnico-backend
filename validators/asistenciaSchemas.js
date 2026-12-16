@@ -88,6 +88,14 @@ const actualizarPlantillaSchema = {
     }
 };
 
+// Horarios del equipo en solo consulta (§146): siempre con rango.
+const horariosVistaEquipoQuerySchema = {
+    query: {
+        desde: { requerido: true, tipo: 'fecha' },
+        hasta: { requerido: true, tipo: 'fecha' }
+    }
+};
+
 const consultarHorariosQuerySchema = {
     query: {
         empleadoId: { tipo: 'entero' },
@@ -372,6 +380,7 @@ const cancelarCambioCoordinadorSchema = {
 };
 
 module.exports = {
+    horariosVistaEquipoQuerySchema,
     cambioCoordinadorSchema,
     cancelarCambioCoordinadorSchema,
     miAjustePrimeraMarcacionSchema,

@@ -458,6 +458,15 @@ async function misSolicitudes({ usersCompanyId }) {
     return conDias(await solicitudRepo.findListado({ solicitanteUsersCompanyId: usersCompanyId }));
 }
 
+// El coordinador (§147): las novedades de su centro de costo —las que pidió él o un coordinador que comparte su centro, o
+// que tocan a alguien de su equipo o su centro—, en solo consulta. Las personas son las de Equipo hoy.
+async function delCentro({ usersCompanyId }) {
+    requireUsersCompanyId(usersCompanyId);
+    const personas = await require('./equipoService').personasVistaEquipo(usersCompanyId);
+    const ids = [...new Set([Number(usersCompanyId), ...personas.map((e) => Number(e.users_company_id))])];
+    return conDias(await solicitudRepo.findListado({ personas: ids }));
+}
+
 async function bandeja({ directorUsersCompanyId, estado }) {
     requireUsersCompanyId(directorUsersCompanyId);
     return conDias(await solicitudRepo.findListado({ aprobadorUsersCompanyId: directorUsersCompanyId, estado }));
@@ -590,4 +599,4 @@ async function rechazar({ directorUsersCompanyId, id, motivoRechazo, resueltoPor
 
 module.exports = {
     puedeSolicitar, permisos, empleadosSolicitables, plantillasPara, horariosDe,
-    solicitar, misSolicitudes, bandeja, todas, aprobar, aprobarVarias, rechazar, excelTodas };
+    solicitar, misSolicitudes, delCentro, bandeja, todas, aprobar, aprobarVarias, rechazar, excelTodas };

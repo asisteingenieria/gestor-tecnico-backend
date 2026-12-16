@@ -236,6 +236,15 @@ async function misSolicitudes({ jefeUsersCompanyId, estado }) {
     return adjuntarTramos(await horaExtraRepo.findPorSolicitante(jefeUsersCompanyId, { estado, equipo }));
 }
 
+// El coordinador (§147): las horas extra de su equipo y su centro de costo, las mismas personas de Equipo hoy, en solo
+// consulta, con quién las pidió, quién las aprueba y su cumplimiento.
+async function vistaEquipo({ usersCompanyId, estado }) {
+    requireUsersCompanyId(usersCompanyId);
+    const personas = await require('./equipoService').personasVistaEquipo(usersCompanyId);
+    const ids = [...new Set(personas.map((e) => Number(e.users_company_id)))];
+    return adjuntarTramos(await horaExtraRepo.findPorEmpleados(ids, { estado }));
+}
+
 async function bandeja({ directorUsersCompanyId, estado }) {
     requireUsersCompanyId(directorUsersCompanyId);
     const directos = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
@@ -410,6 +419,7 @@ async function rechazar({ directorUsersCompanyId, idhoraExtra, comentario, aprob
 
 module.exports = {
     creaHorasExtraAprobadas,
+    vistaEquipo,
     solicitar, previsualizar, misHorasExtra, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, calcularTramos,
     aprobadorDeSolicitud, aprobarAlSolicitar, avisarDespuesDeSolicitar, equipoParaSolicitar
 };
