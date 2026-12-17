@@ -226,8 +226,27 @@ test('estado biométrico: último departamento, otros, días y sin marcaciones (
         { users_company_id: 2, departamento: 'AGENTES CLARO', fecha: '2026-12-16', ocurrido_en: t(16, '12:00') }
     ];
     const [a, b, c] = estadoBiometrico([1, 2, 3], marcaciones, ['VISITANTES']);
-    assert.deepEqual(a, { users_company_id: 1, estado: 'errado', departamento: 'VISITANTES', otros_departamentos: ['FORMACION'], marcaciones: 3, dias: 2, ultima: t(16, '23:00') });
+    const { usuarios, duplicado, ...resto } = a;
+    assert.deepEqual(resto, { users_company_id: 1, estado: 'errado', departamento: 'VISITANTES', otros_departamentos: ['FORMACION'], marcaciones: 3, dias: 2, ultima: t(16, '23:00') });
+    assert.equal(duplicado, false);
+    assert.equal(usuarios.length, 1);
     assert.equal(b.estado, 'ok');
     assert.equal(b.departamento, 'AGENTES CLARO');
     assert.equal(c.estado, 'sin_marcaciones');
+});
+
+test('estado biométrico: dos usuarios (pin) en ZKBio = duplicado, el más reciente primero (§153)', () => {
+    const { estadoBiometrico } = require('../../domain/asistencia/molinete');
+    const t = (d, h) => new Date(`2026-12-${d}T${h}:00Z`);
+    const [a] = estadoBiometrico([1], [
+        { users_company_id: 1, pin: '21786', departamento: 'VISITANTES', fecha: '2026-12-16', ocurrido_en: t(16, '13:54') },
+        { users_company_id: 1, pin: '21786', departamento: 'VISITANTES', fecha: '2026-12-16', ocurrido_en: t(16, '23:25') },
+        { users_company_id: 1, pin: '21878', departamento: 'FORMACION', fecha: '2026-12-17', ocurrido_en: t(17, '13:52') }
+    ], ['VISITANTES']);
+    assert.equal(a.duplicado, true);
+    assert.deepEqual(a.usuarios, [
+        { pin: '21878', departamento: 'FORMACION', marcaciones: 1, ultima: t(17, '13:52') },
+        { pin: '21786', departamento: 'VISITANTES', marcaciones: 2, ultima: t(16, '23:25') }
+    ]);
+    assert.equal(a.estado, 'ok'); // su última marcación fue en FORMACION
 });

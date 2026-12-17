@@ -6422,3 +6422,17 @@ coordinador (su jefe inmediato): "Mi gente directa" o "Equipo de …" (en local 
   `equipoRepo.listaEmpleadosPorIds`). Frontend: `DescargarMallaEquipoModal.jsx` desde `GestionHorarios` con `vistaEquipo`.
 - Sin migración. 653 tests. Probado en local con la coordinadora de prueba (CBAM WHATSAPP): 35 personas, 24 directas y
   las de otros tres jefes inmediatos; antes de 62 días, más de 62 días o un coordinador ajeno se rechazan.
+
+## 153. Estado biométrico: usuarios duplicados de ZKBio (2026-12-17)
+
+La consulta en ZKBio mostró 16 cédulas con dos usuarios (pin), entre ellas Ana Trejos (21786 en VISITANTES y 21878 en
+FORMACION) y 12 con un segundo usuario en el departamento ASISTE (pines largos 11487xxxx, por confirmar con el área del
+biométrico si es un acceso a propósito). Para la asistencia no importa (el Gestor cruza por cédula y lee todas esas
+áreas), pero Workforce debe verlo para reportarlo.
+
+- La pestaña Estado biométrico (§151) trae por persona sus **usuarios**: pin, departamento de su última marcación con ese
+  pin, marcaciones y última, del más reciente al más antiguo. Dos o más = **Usuario duplicado**: mosaico rojo que filtra,
+  etiqueta en la fila, y en el Excel "Usuarios en el biométrico", "Usuario duplicado" y el detalle.
+- Sale de `molinete_marcacion.pin` (ya se guardaba), dominio `molinete.estadoBiometrico` con test. Solo cuenta lo que el
+  Gestor leyó: desde §150 todas las áreas que tiene ZKBio. Sin migración. 654 tests. En local, 31 días: 3 duplicados, los
+  mismos que la consulta de ZKBio (p. ej. 2 en TECNOLOGIA y 1719 en ASISTE).

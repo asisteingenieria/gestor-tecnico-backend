@@ -214,11 +214,11 @@ async function findConFichaEnAreas(departamentos, desde, conn = db) {
     return filas;
 }
 
-/** Marcaciones con ficha desde un instante, de todas las áreas (estado biométrico, §151). */
+/** Marcaciones con ficha desde un instante, de todas las áreas (estado biométrico, §151; pin para duplicados, §153). */
 async function findConFichaDesde(desde, usersCompanyIds = null, conn = db) {
     if (usersCompanyIds && usersCompanyIds.length === 0) return [];
     const [filas] = await conn.query(
-        `SELECT users_company_id, departamento, ocurrido_en
+        `SELECT users_company_id, pin, departamento, ocurrido_en
            FROM molinete_marcacion
           WHERE users_company_id IS NOT NULL
             AND ocurrido_en >= ?

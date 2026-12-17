@@ -222,18 +222,27 @@ function alertasDeArea(enAlerta, ultimas, areasAlerta) {
 function estadoBiometrico(usersCompanyIds, marcaciones, areasAlerta) {
     const porPersona = new Map();
     for (const m of marcaciones) {
-        const a = porPersona.get(m.users_company_id) ?? { marcaciones: 0, fechas: new Set(), areas: new Set(), ultima: null, departamento: null };
+        const a = porPersona.get(m.users_company_id) ?? { marcaciones: 0, fechas: new Set(), areas: new Set(), ultima: null, departamento: null, pines: new Map() };
         a.marcaciones += 1;
         a.fechas.add(m.fecha);
         const area = normalizarArea(m.departamento);
         if (area) a.areas.add(area);
         if (!a.ultima || m.ocurrido_en > a.ultima) { a.ultima = m.ocurrido_en; a.departamento = area || null; }
+        // Usuario de ZKBio (pin) con que marcó (§153): dos o más = usuario duplicado en el biométrico.
+        const pin = String(m.pin ?? '').trim() || '(sin pin)';
+        const u = a.pines.get(pin) ?? { pin, departamento: null, marcaciones: 0, ultima: null };
+        u.marcaciones += 1;
+        if (!u.ultima || m.ocurrido_en > u.ultima) { u.ultima = m.ocurrido_en; u.departamento = area || null; }
+        a.pines.set(pin, u);
         porPersona.set(m.users_company_id, a);
     }
     return usersCompanyIds.map((id) => {
         const a = porPersona.get(id);
-        if (!a) return { users_company_id: id, estado: 'sin_marcaciones', departamento: null, otros_departamentos: [], marcaciones: 0, dias: 0, ultima: null };
+        if (!a) return { users_company_id: id, estado: 'sin_marcaciones', departamento: null, otros_departamentos: [], marcaciones: 0, dias: 0, ultima: null, usuarios: [], duplicado: false };
+        const usuarios = [...a.pines.values()].sort((x, y) => y.ultima - x.ultima);
         return {
+            usuarios,
+            duplicado: usuarios.length > 1,
             users_company_id: id,
             estado: a.departamento && areasAlerta.includes(a.departamento) ? 'errado' : 'ok',
             departamento: a.departamento,
