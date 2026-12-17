@@ -250,3 +250,31 @@ test('estado biométrico: dos usuarios (pin) en ZKBio = duplicado, el más recie
     ]);
     assert.equal(a.estado, 'ok'); // su última marcación fue en FORMACION
 });
+
+test('biométrico de días pasados: cédulas en ZKBio, lecturas por grupos y filtro por día (§155)', () => {
+    const { cedulasEnZkbio, lecturasDeDias, marcacionesDeLosDias } = require('../../domain/asistencia/molinete');
+    assert.deepEqual(cedulasEnZkbio('1007278583'), ['1007278583']);
+    assert.deepEqual(cedulasEnZkbio('6006776237'), ['6006776237', '6776237']);
+    assert.deepEqual(cedulasEnZkbio(null), []);
+
+    const cedulaDe = new Map([[1, '111'], [2, '6006776237'], [3, '333'], [4, null]]);
+    const dias = [
+        { empleadoId: 1, fecha: '2026-12-02' }, { empleadoId: 1, fecha: '2026-12-05' },
+        { empleadoId: 2, fecha: '2026-11-20' }, { empleadoId: 3, fecha: '2026-12-10' },
+        { empleadoId: 4, fecha: '2026-12-01' }
+    ];
+    assert.deepEqual(lecturasDeDias(dias, cedulaDe, 2), [
+        { cedulas: ['6006776237', '6776237', '111'], desde: '2026-11-20 00:00:00', hasta: '2026-12-06 00:00:00', personas: 2 },
+        { cedulas: ['333'], desde: '2026-12-10 00:00:00', hasta: '2026-12-11 00:00:00', personas: 1 }
+    ]);
+    assert.deepEqual(lecturasDeDias([{ empleadoId: 1, fecha: '2026-12-31' }], cedulaDe)[0].hasta, '2027-01-01 00:00:00');
+
+    const filas = [
+        { cedula: '111', event_time: '2026-12-02 08:00:00' },
+        { cedula: '111', event_time: '2026-12-03 08:00:00' },
+        { cedula: '6776237', event_time: '2026-11-20 07:00:00' },
+        { cedula: '999', event_time: '2026-12-02 08:00:00' }
+    ];
+    const diasPorCedula = new Map([['111', new Set(['2026-12-02'])], ['6776237', new Set(['2026-11-20'])]]);
+    assert.deepEqual(marcacionesDeLosDias(filas, diasPorCedula).map((f) => `${f.cedula} ${f.event_time.slice(0, 10)}`), ['111 2026-12-02', '6776237 2026-11-20']);
+});

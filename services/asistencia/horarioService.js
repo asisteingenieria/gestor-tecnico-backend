@@ -19,6 +19,8 @@ const festivoRepo = require('../../repositories/asistencia/festivoRepository');
 const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
 const cierreService = require('./cierreService');
 const recalculoDiaService = require('./recalculoDiaService');
+// Después de guardar días pasados, trae su biométrico de ZKBio en segundo plano (§155).
+const biometricoDiasPasadosService = require('./biometricoDiasPasadosService');
 const { calcularEstadoConDatos, construirTotales } = require('./jornadaCalculo');
 const { agregarListas } = require('../../utils/excelListas');
 const { horasComoTexto } = require('../../utils/excelFechas');
@@ -905,7 +907,7 @@ async function asignarWorkforce({ empleados, desde, hasta, diasSemana, turno, mo
     for (const id of avisar) notificacionService.notificarCambioJornada(id, 'horario');
     return {
         success: true, horarios_asignados: filas.length, personas: ids.length, dias: fechas.length,
-        dias_antes_ingreso: antesIngreso, verificacion
+        dias_antes_ingreso: antesIngreso, verificacion, biometrico: biometricoDiasPasadosService.iniciar(pasados)
     };
 }
 
@@ -942,7 +944,7 @@ async function actualizarWorkforce({ idhorarioAsignado, turno, modalidad, notas,
         conn.release();
     }
     notificacionService.notificarCambioJornada(empleadoId, 'horario');
-    return { success: true, verificacion };
+    return { success: true, verificacion, biometrico: biometricoDiasPasadosService.iniciar([{ empleadoId, fecha }]) };
 }
 
 const equipoWorkforce = (campaniaId, centroCostoId) => () =>
@@ -1022,7 +1024,10 @@ async function aplicarMallaWorkforce({ buffer, creadoPor }) {
     for (const id of new Set(aAplicar.filter((f) => f.fecha === hoy).map((f) => f.users_company_id))) {
         notificacionService.notificarCambioJornada(id, 'horario');
     }
-    return { success: true, horarios_aplicados: aAplicar.length, plantillas_creadas: [], resumen: plan.resumen, verificacion };
+    return {
+        success: true, horarios_aplicados: aAplicar.length, plantillas_creadas: [], resumen: plan.resumen, verificacion,
+        biometrico: biometricoDiasPasadosService.iniciar(pasados)
+    };
 }
 
 module.exports = {

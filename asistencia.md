@@ -6436,3 +6436,63 @@ biométrico si es un acceso a propósito). Para la asistencia no importa (el Ges
 - Sale de `molinete_marcacion.pin` (ya se guardaba), dominio `molinete.estadoBiometrico` con test. Solo cuenta lo que el
   Gestor leyó: desde §150 todas las áreas que tiene ZKBio. Sin migración. 654 tests. En local, 31 días: 3 duplicados, los
   mismos que la consulta de ZKBio (p. ej. 2 en TECNOLOGIA y 1719 en ASISTE).
+
+## 154. La recuperación del molinete ya no le abre la jornada a un agente (2026-12-17)
+
+**Caso:** Angie Patricia Díaz (AGENTE CALL CENTER, CBAH OUTBOUND), 2-dic. Para ver su paso por el molinete (el Gestor
+guarda el de los agentes desde el 4-dic, §137) se corrió `recuperarMarcacionesMolinete.js --retroactivo` con su CSV de
+ZKBio. El script pasaba cada fila directo por `procesar()`, sin el filtro de área ni la ficha que aplica la lectura en
+vivo (`filtrarPorArea` → `aceptarPorFicha`): la marcación de las 8:45 a. m. quedó como **entrada** de su jornada y la
+llegada tarde bajó de 8 h 6 min a 3 h 45 min. Para un agente la entrada es la de AsisLock; el molinete es informativo.
+
+- `molineteService.recuperarMarcaciones`: quien según su ficha marca por AsisLock (`!aceptarPorFicha`) se guarda como
+  `ignorado / no_staff` con su ficha y sin jornada, igual que en vivo; nunca pasa por `procesar()`. La simulación lo
+  muestra como "informativa en la ficha N (usa AsisLock: no toca su jornada)". Probado en local con un agente.
+- Reparación del 2-dic en producción: `Descargas/154_revertir_molinete_angie_2dic.sql` (con cédula, no se versiona):
+  borra de esa jornada solo los eventos de `origen = 'molinete'` y deja sus 8 marcaciones `ignorado / no_staff`; después
+  `node scripts/recalcularJornadas.js --desde=2026-12-02 --hasta=2026-12-02`.
+- Ojo: el turno que Workforce le cargó ese día es 05:00–13:00 y entró a AsisLock a la 1:06 p. m.; queda 8 h tarde
+  hasta que se revise la malla.
+
+## 155. Workforce: al guardar días pasados se trae su biométrico de ZKBio (2026-12-17)
+
+**Pedido:** cuando Workforce carga mallas (o asigna o edita horarios) de días pasados, además de recalcular las
+jornadas, traer los registros del biométrico de esas personas y días: para el staff y quien se mide por biométrico
+cuentan para la asistencia; para los agentes son informativos (§137, §154).
+
+**Por qué hacía falta:** el recálculo de §78 (RRHH) solo usa lo que el Gestor ya tiene, y el Gestor guarda el molinete
+de los agentes desde el 4-dic y el de VISITANTES/INFRAESTRUCTURA desde el 17-dic. El servidor no alcanza ZKBio (§80).
+
+**Cómo funciona** (misma cola en memoria que el ajuste de §117):
+1. `horarioService.asignarWorkforce`, `actualizarWorkforce` (día pasado) y `aplicarMallaWorkforce`, después del commit,
+   llaman `biometricoDiasPasadosService.iniciar(pasados)` y devuelven `biometrico: <id>` junto a la verificación.
+2. El trabajo corre en segundo plano: agrupa a las personas de a 20 (`molinete.lecturasDeDias`, con el PPT también en
+   7 dígitos, `cedulasEnZkbio`) y por cada grupo pide al intermediario, con `cola.pedirMarcaciones` (tipo
+   `marcaciones_rango`, en `ajustes_pendientes` del `GET /estado`), páginas de hasta 1.000 marcaciones de esas cédulas en
+   el rango del grupo y en las áreas de lectura. El intermediario responde en `POST /api/integraciones/molinete/v1/lecturas/:id`
+   `{ marcaciones, siguiente }` (validador `validarRespuestaLectura`).
+3. De cada página quedan solo los días pedidos de cada persona (`molinete.marcacionesDeLosDias`) y pasan por
+   `molineteService.recuperarMarcaciones` en retroactivo: staff → registrada y el día pasado se cierra; agente →
+   informativa (§154); lo ya guardado → duplicado.
+4. `GET /api/asistencia/workforce/horarios/biometrico/:id` (solo `workforce`) da el avance y el resultado: marcaciones de
+   esos días, cuántas cuentan, cuántas informativas, cuántas ya estaban, días cerrados y el detalle (hasta 2.000 filas).
+   Vive en memoria 2 h; si se reinicia el backend, basta con volver a guardar.
+
+**Frontend:** el modal "Asistencia recalculada" de Workforce muestra arriba "Registros del biométrico" con el avance
+(cada 2 s), el resumen, la tabla y el Excel (`BiometricoDiasPasados.jsx`). La verificación de abajo es la de antes del
+biométrico: si el staff cambió, se ve actualizado en la trazabilidad o el histórico.
+
+**Intermediario (`gestor-molinete`):** `molinete.marcacionesDe` (página por `event_time, unique_key`) y
+`sincronizador.atenderLectura`; responde en `POST /lecturas/:id`. Un intermediario sin esta versión ignora el pedido y el
+trabajo termina a los 30 s con "El intermediario del molinete no respondió" (los horarios quedan guardados).
+
+**Probado en local** con un intermediario simulado: staff (DESARROLLADOR FULLSTACK) toma entrada 07:58 y el día se
+cierra; el agente queda `ignorado / no_staff` con su ficha; el día que no se pidió se filtra. 655 tests (dominio
+`molinete` con test de las lecturas). Sin migración.
+
+**Despliegue:** backend (pull + `pm2 restart gestor-backend`) y frontend (pull + build) primero; luego en HADES copiar
+`src/molinete.js`, `src/gestor.js` y `src/sincronizador.js` del intermediario a `C:\gestor-molinete\src` y reiniciar la
+tarea. El orden inverso también funciona: el Gestor viejo nunca pide esta lectura.
+
+**A vigilar en producción:** la consulta a ZKBio por cédulas y rango de fechas tiene `statement_timeout` de 20 s en el
+intermediario; si un grupo de 20 personas con 62 días tarda más, bajar `POR_LECTURA`.

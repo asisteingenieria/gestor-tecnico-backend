@@ -345,11 +345,29 @@ async function recuperarMarcaciones({ marcaciones, aplicar = false, retroactivo 
         if (!copia) return false;
         return !(retroactivo && copia.resultado === 'ignorado' && copia.motivo === 'no_staff');
     };
+    // Quien marca por AsisLock (agente, asesor, coordinador) no toma su asistencia del molinete: su marcación solo se
+    // guarda informativa, con su ficha, como en la lectura en vivo (§137). Sin esto, recuperar el día de un agente le
+    // abría la jornada con el molinete (caso Angie Díaz, §154).
+    const usaAsislockPorFicha = new Map();
+    const esAgente = async (usersCompanyId) => {
+        if (!usaAsislockPorFicha.has(usersCompanyId)) {
+            const ficha = await empleadoRepo.findActivo(usersCompanyId);
+            usaAsislockPorFicha.set(usersCompanyId, Boolean(ficha) && !molinete.aceptarPorFicha(ficha));
+        }
+        return usaAsislockPorFicha.get(usersCompanyId);
+    };
     for (const fila of filas) {
         const cedula = asislock.normalizarCedula(fila.cedula);
         const fichas = cedula ? await empleadoRepo.findPorNumeroIdentificacion(cedula) : [];
+        const agente = fichas.length === 1 && await esAgente(fichas[0]);
         if (!aplicar) {
-            salida.push({ fila, ya_copiada: await yaCopiada(fila.unique_key), fichas });
+            salida.push({ fila, ya_copiada: agente ? Boolean(await marcacionRepo.findCopiaPorUniqueKey(fila.unique_key)) : await yaCopiada(fila.unique_key), fichas, agente });
+            continue;
+        }
+        if (agente) {
+            const copia = copiaIgnorada(fila);
+            const nuevas = copia ? await marcacionRepo.guardarIgnoradas([{ ...copia, usersCompanyId: fichas[0] }]) : 0;
+            salida.push({ fila, resultado: nuevas ? 'ignorado' : 'duplicado', motivo: 'no_staff · usa AsisLock, informativa' });
             continue;
         }
         try {
