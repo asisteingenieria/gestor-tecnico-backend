@@ -6388,3 +6388,20 @@ su ficha si está contratada, y que Workforce vea una alerta para reportar al á
   lista mide 115 caracteres. `Descargas/123_molinete_areas_visitantes.sql` ahora amplía la columna a `VARCHAR(500)`
   antes del `INSERT` (también da espacio a las listas de cédulas). Aplicada en local; idempotente. Una lista de más de
   60 caracteres en cualquier parámetro necesita esta migración.
+
+## 151. Pestaña "Estado biométrico" de Workforce (2026-12-17)
+
+Workforce no tenía dónde ver el departamento de ZKBio de cada empleado (solo el aviso de §150, para los de VISITANTES).
+Nueva pestaña **Estado biométrico** en su menú (`/workforce/biometrico`, `EstadoBiometrico.jsx`):
+
+- Cada empleado activo (todas las campañas o una) con el **departamento de su última marcación** del periodo (último día,
+  7, 15 o 31 días), los otros departamentos en que marcó, cuántas marcaciones en cuántos días, la última y si se mide
+  por biométrico o por AsisLock.
+- Mosaicos que filtran: empleados activos, marcan en su departamento, **departamento errado** (VISITANTES,
+  `molinete_departamentos_alerta`) y sin marcaciones. Filtros por departamento, por "se mide por" y búsqueda por nombre,
+  cédula o centro de costo. Excel con lo filtrado. Los de departamento errado van primero.
+- `GET /api/asistencia/workforce/biometrico/estado?campania_id=&dias=` (`isFinancieraOWorkforce`,
+  `molineteAuditoriaService.estadoBiometrico`, dominio `molinete.estadoBiometrico` con test). Lee `molinete_marcacion`
+  (todas las copias guardan la ficha desde §137, también las de los agentes).
+- "Sin marcaciones" en un agente es normal si nunca pasa por la sede (teletrabajo) o si su área no se lee. Sin migración.
+  653 tests. Probado en local con Workforce: 389 activos, 326 marcan, 63 sin marcaciones.

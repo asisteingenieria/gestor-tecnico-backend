@@ -154,6 +154,10 @@ const entradasBiometricoQuerySchema = {
     }
 };
 
+const estadoBiometricoQuerySchema = {
+    query: { campania_id: { tipo: 'entero' }, dias: { tipo: 'entero' } }
+};
+
 const centrosWorkforceQuerySchema = {
     query: { campania_id: { tipo: 'entero' } }
 };
@@ -418,6 +422,7 @@ module.exports = {
     actualizarAsignacionSchema,
     horariosWorkforceQuerySchema,
     entradasBiometricoQuerySchema,
+    estadoBiometricoQuerySchema,
     centrosWorkforceQuerySchema,
     plantillaMallaWorkforceQuerySchema,
     asignarHorarioWorkforceSchema,

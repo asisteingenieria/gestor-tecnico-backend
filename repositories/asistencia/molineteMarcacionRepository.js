@@ -214,6 +214,20 @@ async function findConFichaEnAreas(departamentos, desde, conn = db) {
     return filas;
 }
 
+/** Marcaciones con ficha desde un instante, de todas las áreas (estado biométrico, §151). */
+async function findConFichaDesde(desde, usersCompanyIds = null, conn = db) {
+    if (usersCompanyIds && usersCompanyIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT users_company_id, departamento, ocurrido_en
+           FROM molinete_marcacion
+          WHERE users_company_id IS NOT NULL
+            AND ocurrido_en >= ?
+            AND resultado <> 'rechazado'${usersCompanyIds ? ' AND users_company_id IN (?)' : ''}`,
+        usersCompanyIds ? [desde, usersCompanyIds] : [desde]
+    );
+    return filas;
+}
+
 /** Última marcación desde un instante de cada ficha (cualquier área), §150. */
 async function ultimasPorEmpleado(usersCompanyIds, desde, conn = db) {
     if (usersCompanyIds.length === 0) return [];
@@ -232,7 +246,7 @@ async function ultimasPorEmpleado(usersCompanyIds, desde, conn = db) {
 }
 
 module.exports = {
-    findConFichaEnAreas, ultimasPorEmpleado,
+    findConFichaEnAreas, findConFichaDesde, ultimasPorEmpleado,
     primerasDelDia, resumenPorDia, findIgnoradasDeBackoffice,
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,

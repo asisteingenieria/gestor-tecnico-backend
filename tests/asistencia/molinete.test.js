@@ -215,3 +215,19 @@ test('alerta de área: solo quien sigue marcando en el área de alerta (§150)',
     assert.equal(r.length, 1);
     assert.deepEqual(r[0], { users_company_id: 1, departamento: 'VISITANTES', marcaciones: 2, dias: 2, primera: t('13:00'), ultima: t('14:00') });
 });
+
+test('estado biométrico: último departamento, otros, días y sin marcaciones (§151)', () => {
+    const { estadoBiometrico } = require('../../domain/asistencia/molinete');
+    const t = (d, h) => new Date(`2026-12-${d}T${h}:00Z`);
+    const marcaciones = [
+        { users_company_id: 1, departamento: 'FORMACION', fecha: '2026-12-15', ocurrido_en: t(15, '13:00') },
+        { users_company_id: 1, departamento: 'VISITANTES', fecha: '2026-12-16', ocurrido_en: t(16, '13:00') },
+        { users_company_id: 1, departamento: 'visitantes', fecha: '2026-12-16', ocurrido_en: t(16, '23:00') },
+        { users_company_id: 2, departamento: 'AGENTES CLARO', fecha: '2026-12-16', ocurrido_en: t(16, '12:00') }
+    ];
+    const [a, b, c] = estadoBiometrico([1, 2, 3], marcaciones, ['VISITANTES']);
+    assert.deepEqual(a, { users_company_id: 1, estado: 'errado', departamento: 'VISITANTES', otros_departamentos: ['FORMACION'], marcaciones: 3, dias: 2, ultima: t(16, '23:00') });
+    assert.equal(b.estado, 'ok');
+    assert.equal(b.departamento, 'AGENTES CLARO');
+    assert.equal(c.estado, 'sin_marcaciones');
+});
