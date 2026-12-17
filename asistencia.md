@@ -6405,3 +6405,20 @@ Nueva pestaña **Estado biométrico** en su menú (`/workforce/biometrico`, `Est
   (todas las copias guardan la ficha desde §137, también las de los agentes).
 - "Sin marcaciones" en un agente es normal si nunca pasa por la sede (teletrabajo) o si su área no se lee. Sin migración.
   653 tests. Probado en local con Workforce: 389 activos, 326 marcan, 63 sin marcaciones.
+
+## 152. El coordinador descarga la malla de su equipo y su centro de costo, sin cargarla (2026-12-17)
+
+En Equipo → Horarios (§146), el coordinador tiene **Descargar malla**: la misma plantilla de los jefes (§75, con los
+turnos que ya tienen y las listas de Novedad y Modelo Trabajo), con la gente que ve en esa pestaña —su equipo y el resto
+de su centro de costo—. Si tres coordinadores comparten centro, los tres bajan la misma gente (en local, CBAT OUTBOUND:
+84, 85 y 84; el de 85 tiene además gente en otro centro). El selector **Personas** filtra por la gente directa de un
+coordinador (su jefe inmediato): "Mi gente directa" o "Equipo de …" (en local 11, 15 y 7 en ese centro).
+
+- Fechas pasadas hasta 62 días atrás y futuras, hasta 62 días por plantilla (como Workforce, §78).
+- **Solo descarga**: no hay ruta para que el coordinador previsualice ni aplique una malla; las mallas las sigue cargando
+  quien gestiona al equipo (`canDirigirEquipo`).
+- API: `GET /api/asistencia/equipo/horarios/malla/plantilla?desde=&hasta=&coordinador_id=` (`canVerEquipo`,
+  `horarioService.plantillaMallaVistaEquipo`: personas de `equipoService.personasVistaEquipo`, columnas de
+  `equipoRepo.listaEmpleadosPorIds`). Frontend: `DescargarMallaEquipoModal.jsx` desde `GestionHorarios` con `vistaEquipo`.
+- Sin migración. 653 tests. Probado en local con la coordinadora de prueba (CBAM WHATSAPP): 35 personas, 24 directas y
+  las de otros tres jefes inmediatos; antes de 62 días, más de 62 días o un coordinador ajeno se rechazan.

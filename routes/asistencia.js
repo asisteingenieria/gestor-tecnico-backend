@@ -48,6 +48,7 @@ const {
     horariosVistaEquipoQuerySchema,
     entradasBiometricoQuerySchema,
     estadoBiometricoQuerySchema,
+    plantillaMallaVistaEquipoQuerySchema,
     centrosWorkforceQuerySchema,
     plantillaMallaWorkforceQuerySchema,
     asignarHorarioWorkforceSchema,
@@ -150,6 +151,8 @@ router.post('/coordinadores-equipo/programados/cancelar', canDirigirEquipo, vali
 router.get('/equipo/horarios', canVerEquipo, validar(horariosVistaEquipoQuerySchema), asyncHandler(horarioController.horariosVistaEquipo));
 // Horas extra de su equipo y su centro de costo con su cumplimiento, solo consulta (§147).
 router.get('/equipo/horas-extra', canVerEquipo, validar(misHorasExtraQuerySchema), asyncHandler(horaExtraController.vistaEquipo));
+// Plantilla de la malla del coordinador, solo descarga (§152): su equipo y su centro de costo, o la gente de un coordinador.
+router.get('/equipo/horarios/malla/plantilla', canVerEquipo, validar(plantillaMallaVistaEquipoQuerySchema), asyncHandler(horarioController.plantillaMallaVistaEquipo));
 router.get('/equipo/horarios/marcas', canVerEquipo, validar(horariosVistaEquipoQuerySchema), asyncHandler(horarioController.marcasVistaEquipo));
 // El Director de Tecnología (§68) además consulta todas las campañas: `alcance=todas` o `campania_id`.
 router.get('/equipo', canVerEquipo, validar(equipoQuerySchema), asyncHandler(equipoController.equipo));
