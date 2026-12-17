@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const aplicarTraspaso = require('../utils/aplicarTraspaso');
 
 const SELECT_TRASPASO = `
     SELECT
@@ -80,6 +81,13 @@ function valoresDe(data) {
 }
 
 const TIPOS_CON_EVALUACION = ['RATIFICACION', 'NO_RATIFICACION'];
+
+// Un traspaso ya pasado a la ficha no se edita ni se borra (§79): se corrige con otro traspaso o editando la ficha.
+function errorYaAplicado() {
+    const error = new Error('Este traspaso ya se aplicó a la ficha del empleado: no se puede editar ni eliminar. Para corregirlo registra otro traspaso o edita la ficha.');
+    error.status = 409;
+    return error;
+}
 const DIAS_AVISO_RETORNO = 7; // hoja TRASPASOS: "una semana antes de que el trabajador retorne"
 
 const fechaCorta = (f) => {
@@ -133,8 +141,9 @@ class Traspaso {
                 valoresDe(data)
             );
             await Traspaso.sincronizarAlertas(result.insertId, { hoy, userId }, conn);
+            const ficha = await Traspaso.aplicarPendiente(result.insertId, { hoy, userId }, conn);
             await conn.commit();
-            return { id: result.insertId, ...data };
+            return { id: result.insertId, ...data, ficha };
         } catch (error) {
             await conn.rollback();
             throw error;
@@ -147,12 +156,17 @@ class Traspaso {
         const conn = await db.getConnection();
         try {
             await conn.beginTransaction();
+            const [actual] = await conn.query('SELECT aplica_ficha, aplicado_en FROM traspaso WHERE idtraspaso = ? FOR UPDATE', [id]);
+            if (actual[0]?.aplica_ficha && actual[0].aplicado_en) throw errorYaAplicado();
             const sets = CAMPOS.map(campo => `${campo} = ?`).join(', ');
             const [result] = await conn.query(
                 `UPDATE traspaso SET ${sets}, updated_at = CURRENT_TIMESTAMP WHERE idtraspaso = ?`,
                 [...valoresDe(data), id]
             );
-            if (result.affectedRows > 0) await Traspaso.sincronizarAlertas(id, { hoy, userId }, conn);
+            if (result.affectedRows > 0) {
+                await Traspaso.sincronizarAlertas(id, { hoy, userId }, conn);
+                await Traspaso.aplicarPendiente(id, { hoy, userId }, conn);
+            }
             await conn.commit();
             return result.affectedRows > 0;
         } catch (error) {
@@ -164,8 +178,121 @@ class Traspaso {
     }
 
     static async delete(id) {
+        const [actual] = await db.query('SELECT aplica_ficha, aplicado_en FROM traspaso WHERE idtraspaso = ?', [id]);
+        if (actual[0]?.aplica_ficha && actual[0].aplicado_en) throw errorYaAplicado();
         const [result] = await db.query('DELETE FROM traspaso WHERE idtraspaso = ?', [id]);
         return result.affectedRows > 0;
+    }
+
+    // ---- Paso a la ficha (§79, migración 124) ----
+
+    /**
+     * Aplica o revierte el traspaso si hoy le toca (utils/aplicarTraspaso.accionPendiente), dentro de `conn`. Un traspaso
+     * cuyo periodo ya pasó entero (p. ej. un encargo registrado tarde) se aplica y se revierte en la misma llamada.
+     * Devuelve lo que hizo: { aplicado, revertido } o null si no le tocaba nada.
+     */
+    static async aplicarPendiente(id, { hoy, userId } = {}, conn) {
+        const hecho = { aplicado: false, revertido: false };
+        for (let paso = 0; paso < 2; paso++) {
+            const [filas] = await conn.query(
+                `SELECT t.*, tt.codigo AS tipo_codigo, c.users_company_id, c.jefe_area_id AS jefe_area_actual
+                   FROM traspaso t
+                   JOIN contrato c ON c.idcontrato = t.contrato_idcontrato
+                   LEFT JOIN tipo_traspaso tt ON tt.idtipo_traspaso = t.tipo_traspaso_id
+                  WHERE t.idtraspaso = ?
+                  FOR UPDATE`,
+                [id]
+            );
+            const t = filas[0];
+            const accion = t ? aplicarTraspaso.accionPendiente(t, hoy) : null;
+            if (!accion) break;
+            const fecha = accion === 'aplicar' ? aplicarTraspaso.fechaAplicacion(t) : aplicarTraspaso.fechaReversion(t);
+            await Traspaso._pasarAFicha(t, aplicarTraspaso.cambiosDe(t, accion), fecha, conn);
+            if (accion === 'aplicar') {
+                await conn.query('UPDATE traspaso SET aplicado_en = NOW(), aplicado_por_user_id = ? WHERE idtraspaso = ?', [userId ?? null, id]);
+                hecho.aplicado = true;
+            } else {
+                await conn.query('UPDATE traspaso SET revertido_en = NOW() WHERE idtraspaso = ?', [id]);
+                hecho.revertido = true;
+            }
+        }
+        return hecho.aplicado || hecho.revertido ? hecho : null;
+    }
+
+    // Escribe los cambios en el contrato, el usuario SSFF y el historial salarial. Las columnas salen de la lista fija
+    // de utils/aplicarTraspaso (CAMPOS_CONTRATO), nunca del cliente.
+    static async _pasarAFicha(t, { contrato, usuarioSsff, salario }, fecha, conn) {
+        const permitidas = new Set(aplicarTraspaso.CAMPOS_CONTRATO.map(([, , columna]) => columna));
+        const columnas = Object.keys(contrato).filter((c) => permitidas.has(c));
+        if (columnas.length) {
+            const sets = columnas.map((c) => `${c} = ?`);
+            const valores = columnas.map((c) => contrato[c]);
+            if ('campania_idcampania' in contrato) {
+                const [camp] = await conn.query('SELECT Cliente_idCliente FROM campania WHERE idcampania = ?', [contrato.campania_idcampania]);
+                if (camp[0]) { sets.push('Cliente_idCliente = ?'); valores.push(camp[0].Cliente_idCliente); }
+            }
+            // Cambiar el jefe de área le quita el gestor de asistencia: la gestiona su jefe de área nuevo.
+            if (aplicarTraspaso.quitaGestor(t.jefe_area_actual, contrato)) sets.push('gestor_asistencia_id = NULL');
+            await conn.query(
+                `UPDATE contrato SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE idcontrato = ?`,
+                [...valores, t.contrato_idcontrato]
+            );
+        }
+        if (usuarioSsff !== undefined) {
+            await conn.query('UPDATE users_company SET usuario_ssff = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioSsff, t.users_company_id]);
+        }
+        if (salario) {
+            const [vigentes] = await conn.query(
+                'SELECT * FROM historial_salarial WHERE contrato_idcontrato = ? AND fecha_vigencia_fin IS NULL ORDER BY idhistorial_salarial DESC LIMIT 1 FOR UPDATE',
+                [t.contrato_idcontrato]
+            );
+            const actual = vigentes[0];
+            const nuevo = {
+                salario: salario.salario ?? Number(actual?.salario ?? 0),
+                bono_no_prestacional: salario.bono_no_prestacional ?? Number(actual?.bono_no_prestacional ?? 0),
+                bono_cafeteria: salario.bono_cafeteria ?? Number(actual?.bono_cafeteria ?? 0)
+            };
+            if (actual) {
+                await conn.query('UPDATE historial_salarial SET fecha_vigencia_fin = ? WHERE idhistorial_salarial = ?', [fecha, actual.idhistorial_salarial]);
+            }
+            await conn.query(
+                `INSERT INTO historial_salarial (salario, bono_no_prestacional, bono_cafeteria, fecha_vigencia_inicio, contrato_idcontrato)
+                 VALUES (?, ?, ?, ?, ?)`,
+                [nuevo.salario, nuevo.bono_no_prestacional, nuevo.bono_cafeteria, fecha, t.contrato_idcontrato]
+            );
+        }
+    }
+
+    /**
+     * Proceso nocturno (scripts/aplicarTraspasos.js): aplica los traspasos cuya fecha de inicio llegó y revierte los
+     * encargos y trabajos en casa que terminaron. Uno por transacción; uno que falle no detiene a los demás.
+     */
+    static async aplicarPendientes(hoy) {
+        const [candidatos] = await db.query(
+            `SELECT t.idtraspaso
+               FROM traspaso t
+              WHERE t.aplica_ficha = 1
+                AND (t.aplicado_en IS NULL OR (t.revertido_en IS NULL AND t.tipo_traspaso_id IN
+                     (SELECT idtipo_traspaso FROM tipo_traspaso WHERE codigo IN ('ENCARGO', 'TRABAJO_CASA'))))
+              ORDER BY t.fecha_inicio, t.idtraspaso`
+        );
+        const resultado = { aplicados: 0, revertidos: 0, errores: [] };
+        for (const { idtraspaso } of candidatos) {
+            const conn = await db.getConnection();
+            try {
+                await conn.beginTransaction();
+                const hecho = await Traspaso.aplicarPendiente(idtraspaso, { hoy, userId: null }, conn);
+                await conn.commit();
+                if (hecho?.aplicado) resultado.aplicados++;
+                if (hecho?.revertido) resultado.revertidos++;
+            } catch (error) {
+                await conn.rollback();
+                resultado.errores.push({ idtraspaso, error: error.message });
+            } finally {
+                conn.release();
+            }
+        }
+        return resultado;
     }
 
     // ---- Alertas (migración 070) ----

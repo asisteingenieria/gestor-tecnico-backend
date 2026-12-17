@@ -949,8 +949,10 @@ const userCompanyController = {
             const { error, datos } = await prepararPayloadTraspaso(req.body);
             if (error) return res.status(400).json({ success: false, message: error });
             const traspaso = await Traspaso.create(datos, { hoy: fechaLaboral(new Date()), userId: req.user?.id });
-            res.status(201).json({ success: true, message: 'Traspaso creado exitosamente', traspaso });
+            const aplicado = traspaso.ficha?.aplicado ? ' y aplicado a la ficha del empleado' : '';
+            res.status(201).json({ success: true, message: `Traspaso creado exitosamente${aplicado}`, traspaso });
         } catch (error) {
+            if (error.status === 409) return res.status(409).json({ success: false, message: error.message });
             console.error('Error al crear traspaso:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
         }
@@ -966,6 +968,7 @@ const userCompanyController = {
             }
             res.json({ success: true, message: 'Traspaso actualizado exitosamente' });
         } catch (error) {
+            if (error.status === 409) return res.status(409).json({ success: false, message: error.message });
             console.error('Error al actualizar traspaso:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
         }
@@ -981,6 +984,7 @@ const userCompanyController = {
             archivos.forEach(soportesTraspaso.borrar);
             res.json({ success: true, message: 'Traspaso eliminado exitosamente' });
         } catch (error) {
+            if (error.status === 409) return res.status(409).json({ success: false, message: error.message });
             console.error('Error al eliminar traspaso:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
         }

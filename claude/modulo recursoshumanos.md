@@ -4355,3 +4355,46 @@ recalculan las jornadas de esos días y Workforce verifica cómo quedó cada uno
 - Sin migración.
 - **Pendiente de decidir:** los retirados no aparecen en la malla de Workforce (solo vigentes), así que sus días
   anteriores al retiro no se pueden poner al día por aquí.
+
+## 79. Los traspasos cambian la ficha y el jefe de área nuevo recibe la malla (2026-12-17)
+
+**Caso:** a Karen Camacho le cambiaron la campaña y el jefe de área, pero su `contrato.gestor_asistencia_id` seguía en
+Andrés Nuncira: la plantilla de malla de Mayra Barbosa no la traía. Se arregló a mano con
+`UPDATE contrato SET gestor_asistencia_id = NULL WHERE idcontrato = 11`. Además, un traspaso solo quedaba registrado:
+la ficha había que editarla aparte.
+
+**Regla 1, ficha:** cuando RRHH o financiera cambian el **jefe de área** en la ficha (`UserCompany.update`), el contrato
+pierde su gestor de asistencia (`gestor_asistencia_id = NULL`) en la misma transacción. Así gestiona la asistencia, la
+malla, las horas extra y las novedades el jefe de área nuevo (`COALESCE(gestor_asistencia_id, jefe_area_id)`). Si el jefe
+de área no cambia, un gestor puesto a propósito (German Arias §44, SQL 099 de Geraldin) se respeta. Las reglas por
+cargo (Formación, Backoffice, `gestorDe`) siguen mandando sobre esto.
+
+**Regla 2, traspasos (migración 124):** un traspaso pasa a la ficha lo que cambia (lo "nuevo" distinto de lo
+"anterior"): área, campaña (y su cliente), centro de costo, cargo, cargo y usuario SSFF, salario y bonos (cierra la
+vigencia en `historial_salarial` y abre una nueva desde la fecha), jefe de área, jefe inmediato y modalidad. Si cambia el
+jefe de área, también quita el gestor (regla 1).
+
+| Decisión | Cómo |
+|---|---|
+| Cuándo | En la fecha de inicio (Trabajo en casa: su fecha de inicio de trabajo en casa). Si ya llegó, al guardar; si es futura, `scripts/aplicarTraspasos.js` ese día |
+| Encargo y Trabajo en casa | Vuelven a lo anterior (solo lo que se cambió) al día siguiente de la fecha fin. Un encargo registrado tarde, con el periodo ya pasado, se aplica y se revierte al guardarlo |
+| Editar o borrar uno aplicado | Bloqueado, 409. Se corrige con otro traspaso o en la ficha. La pantalla oculta editar/eliminar y muestra "Se aplica en su fecha" / "Aplicado a la ficha" / "Volvió a lo anterior" |
+| Traspasos anteriores a la 124 | `aplica_ficha = 0`: no tocan la ficha (ya se editó a mano) |
+
+Las reglas son puras en `utils/aplicarTraspaso.js` (tests en `tests/aplicarTraspaso.test.js`); la escritura está en
+`Traspaso.aplicarPendiente` / `_pasarAFicha` / `aplicarPendientes`, siempre en transacción. Las columnas que se escriben
+salen de la lista fija `CAMPOS_CONTRATO`, nunca del cliente.
+
+**Despliegue:**
+1. Migración `124_traspaso_aplica_ficha.sql`, **ANTES del código**, idempotente.
+2. Backend y frontend juntos.
+3. Cron en el crontab de `root`, 00:10 Bogotá:
+   `10 5 * * * cd /root/gestor-tecnico-backend && node scripts/aplicarTraspasos.js >> /root/logs/traspasos.log 2>&1`
+
+Probado en local con la ficha 8:
+- un encargo pasado se aplicó y revirtió;
+- un cambio de cargo de hoy cambió el centro de costo, el jefe de área y el salario, y quitó el gestor;
+- uno futuro lo aplicó el proceso del día;
+- editar o borrar uno aplicado dio 409.
+
+Después se restauró la ficha.
