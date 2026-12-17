@@ -24,6 +24,14 @@ const plantillaMallaQuerySchema = {
     }
 };
 
+const plantillaMallaVistaEquipoQuerySchema = {
+    query: {
+        desde: { tipo: 'fecha' },
+        hasta: { tipo: 'fecha' },
+        coordinador_id: { tipo: 'entero' }
+    }
+};
+
 const solicitarHoraExtraSchema = {
     body: {
         empleados: { requerido: true, tipo: 'array', minimo: 1 },
@@ -423,6 +431,7 @@ module.exports = {
     horariosWorkforceQuerySchema,
     entradasBiometricoQuerySchema,
     estadoBiometricoQuerySchema,
+    plantillaMallaVistaEquipoQuerySchema,
     centrosWorkforceQuerySchema,
     plantillaMallaWorkforceQuerySchema,
     asignarHorarioWorkforceSchema,

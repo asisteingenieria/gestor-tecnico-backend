@@ -217,6 +217,29 @@ async function horariosVistaEquipo({ usersCompanyId, desde, hasta }) {
     return horarioAsignadoRepo.findRangoPorEmpleados(ids, desde, hasta);
 }
 
+/**
+ * Plantilla de la malla para el coordinador (§152), solo descarga: la misma de los jefes (§75) con la gente que ve en
+ * Equipo —su equipo y el resto de su centro de costo—, o solo la gente directa de un coordinador (`coordinadorId`, su
+ * jefe inmediato). Días pasados hasta 62 atrás y futuros; hasta 62 días por plantilla. No hay ruta para cargarla.
+ */
+async function plantillaMallaVistaEquipo({ usersCompanyId, desde, hasta, coordinadorId = null }) {
+    requireUsersCompanyId(usersCompanyId);
+    const coordinador = coordinadorId ? Number(coordinadorId) : null;
+    const equipoDe = async () => {
+        const personas = await equipoService.personasVistaEquipo(usersCompanyId);
+        const ids = personas
+            .filter((p) => coordinador == null || Number(p.coordinador_id) === coordinador)
+            .map((p) => Number(p.users_company_id));
+        return equipoRepo.listaEmpleadosPorIds([...new Set(ids)]);
+    };
+    return plantillaMallaDe({
+        desde, hasta, equipoDe,
+        sinPersonal: coordinador == null ? 'No hay personas en tu equipo ni en tu centro de costo' : 'Ese coordinador no tiene personas a cargo en tu centro de costo',
+        prefijo: coordinador == null ? 'plantilla_malla_equipo' : `plantilla_malla_coordinador_${coordinador}`,
+        desdeMinimo: desdeMinimoWorkforce(fechaLaboral(new Date()))
+    });
+}
+
 async function marcasVistaEquipo({ usersCompanyId, desde, hasta }) {
     return marcasDe(await idsVistaEquipo(usersCompanyId, desde, hasta), desde, hasta);
 }
@@ -1003,6 +1026,7 @@ async function aplicarMallaWorkforce({ buffer, creadoPor }) {
 }
 
 module.exports = {
+    plantillaMallaVistaEquipo,
     horariosVistaEquipo,
     marcasVistaEquipo,
     marcasDeHorarios,

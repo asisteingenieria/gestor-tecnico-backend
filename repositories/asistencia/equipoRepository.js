@@ -163,6 +163,28 @@ async function listaEmpleadosACargo(directorUsersCompanyId, conn = db) {
     return filas;
 }
 
+/** Las mismas columnas de listaEmpleadosACargo para una lista de fichas vigentes (plantilla del coordinador, §152). */
+async function listaEmpleadosPorIds(usersCompanyIds, conn = db) {
+    if (usersCompanyIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT DISTINCT uc.id AS users_company_id, uc.nombre_propio, uc.numero_identificacion, car.nombre AS cargo,
+                cam.nombre AS campania, c.centro_costo_idcentro_costo AS centro_costo_id, cc.nombre AS centro_costo,
+                moda.nombre AS modalidad_contrato, c.fecha_ingreso
+         FROM users_company uc
+         JOIN contrato c ON c.users_company_id = uc.id
+         JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+         LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
+         LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
+         LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
+         LEFT JOIN modalidad moda ON moda.idmodalidad = c.modalidad_idmodalidad
+         WHERE uc.id IN (?) AND ec.nombre IN (?, ?)
+           AND ${CONTRATO_VIGENTE('c')}
+         ORDER BY uc.nombre_propio`,
+        [usersCompanyIds, ...ESTADOS_CONTRATO_ACTIVOS]
+    );
+    return filas;
+}
+
 // --- Árbol del director (§51) ---
 // El director ve la asistencia de toda la gente que cuelga de él: sus subordinados directos, los de
 // ellos y así hacia abajo, siguiendo quién gestiona a quién (GESTOR). Una CTE recursiva; con UNION
@@ -450,6 +472,7 @@ async function listaEmpleadosVigentes({ campaniaId = null, centroCostoId = null 
 
 module.exports = {
     listaEmpleadosVigentes,
+    listaEmpleadosPorIds,
     gestorDe,
     CONTRATO_VIGENTE, ESTADOS_CONTRATO_ACTIVOS,
     DEL_ARBOL_SQL,
