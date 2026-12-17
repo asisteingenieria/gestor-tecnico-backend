@@ -45,4 +45,22 @@ function validarRespuestaAjuste(body) {
     return body.marcacion === null ? [] : validarMarcacion(body.marcacion, 0).map((e) => e.replace('marcaciones[0]', 'marcacion'));
 }
 
-module.exports = { validarEnvioMolinete, validarRespuestaAjuste };
+// Página de marcaciones de unas cédulas y días que pidió el Gestor (§155): { marcaciones: [...], siguiente } o un error.
+// Hasta MAX_POR_LECTURA por página para que quepa en el límite del cuerpo.
+const MAX_POR_LECTURA = 1000;
+function validarRespuestaLectura(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return ['El cuerpo debe ser { "marcaciones": [...], "siguiente": {...} | null } o { "error": "..." }'];
+    if (body.error !== undefined) {
+        return typeof body.error === 'string' && body.error.length > 0 && body.error.length <= 500 ? [] : ['error debe ser texto de hasta 500 caracteres'];
+    }
+    if (!Array.isArray(body.marcaciones)) return ['Falta marcaciones (lista, vacía si no hay)'];
+    if (body.marcaciones.length > MAX_POR_LECTURA) return [`marcaciones admite como máximo ${MAX_POR_LECTURA} por página`];
+    const s = body.siguiente;
+    if (s !== undefined && s !== null
+        && (typeof s !== 'object' || typeof s.evento !== 'string' || s.evento.length > 40 || !esTextoONumero(s.llave, 100))) {
+        return ['siguiente debe ser null o { "evento": "...", "llave": "..." }'];
+    }
+    return body.marcaciones.flatMap(validarMarcacion).slice(0, 50);
+}
+
+module.exports = { validarEnvioMolinete, validarRespuestaAjuste, validarRespuestaLectura, MAX_POR_LECTURA };

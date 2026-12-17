@@ -21,6 +21,18 @@ function crearCola({ esperaMs = ESPERA_MS, maxPendientes = MAX_PENDIENTES, nuevo
      * Resuelve con la fila de ZKBio (o null si no hay) cuando responde el intermediario.
      */
     function pedirPrimeraDelDia({ cedula, desde, hasta, departamentos }) {
+        return pedir({ tipo: 'primera_del_dia', cedula, desde, hasta, departamentos });
+    }
+
+    /**
+     * Una página de marcaciones de unas cédulas en [desde, hasta) de hora de Bogotá (§155: Workforce cargó horarios de
+     * días pasados). Resuelve con { marcaciones, siguiente }; `siguiente` es el cursor de la página que sigue o null.
+     */
+    function pedirMarcaciones({ cedulas, desde, hasta, departamentos, despues = null, limite }) {
+        return pedir({ tipo: 'marcaciones_rango', cedulas, desde, hasta, departamentos, despues, limite });
+    }
+
+    function pedir(datos) {
         if (pendientes.size >= maxPendientes) {
             return Promise.reject(new AppError('Hay demasiadas lecturas del molinete en espera; intenta en un momento', 429, 'MOLINETE_OCUPADO'));
         }
@@ -35,8 +47,8 @@ function crearCola({ esperaMs = ESPERA_MS, maxPendientes = MAX_PENDIENTES, nuevo
             }, esperaMs);
             temporizador.unref?.();
             pendientes.set(id, {
-                solicitud: { id, tipo: 'primera_del_dia', cedula, desde, hasta, departamentos },
-                resolve: (fila) => { clearTimeout(temporizador); resolve(fila); },
+                solicitud: { id, ...datos },
+                resolve: (valor) => { clearTimeout(temporizador); resolve(valor); },
                 reject: (error) => { clearTimeout(temporizador); reject(error); }
             });
         });
@@ -45,17 +57,21 @@ function crearCola({ esperaMs = ESPERA_MS, maxPendientes = MAX_PENDIENTES, nuevo
     /** Lo que el intermediario debe leer (va en GET /estado). Se repite hasta que responda o venza. */
     const listar = () => [...pendientes.values()].map((p) => p.solicitud);
 
-    /** Respuesta del intermediario. false si ya no se espera (venció o el id no existe). */
-    function responder(id, { fila = null, error = null } = {}) {
+    /**
+     * Respuesta del intermediario. false si ya no se espera (venció o el id no existe). La primera del día resuelve con
+     * `fila`; una lectura de marcaciones (§155), con `{ marcaciones, siguiente }`.
+     */
+    function responder(id, { fila = null, marcaciones, siguiente = null, error = null } = {}) {
         const pendiente = pendientes.get(id);
         if (!pendiente) return false;
         pendientes.delete(id);
         if (error) pendiente.reject(new AppError(`El intermediario no pudo leer el molinete: ${error}`, 502, 'MOLINETE_ERROR_LECTURA'));
+        else if (pendiente.solicitud.tipo === 'marcaciones_rango') pendiente.resolve({ marcaciones: marcaciones ?? [], siguiente });
         else pendiente.resolve(fila);
         return true;
     }
 
-    return { pedirPrimeraDelDia, listar, responder, get tamano() { return pendientes.size; } };
+    return { pedirPrimeraDelDia, pedirMarcaciones, listar, responder, get tamano() { return pendientes.size; } };
 }
 
 module.exports = { crearCola, ESPERA_MS, cola: crearCola() };

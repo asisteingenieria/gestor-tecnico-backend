@@ -1,4 +1,5 @@
 const horarioService = require('../../services/asistencia/horarioService');
+const biometricoDiasPasadosService = require('../../services/asistencia/biometricoDiasPasadosService');
 const { autorDe } = require('./autor');
 const { enviarExcel } = require('./excel');
 
@@ -249,7 +250,13 @@ async function aplicarMallaWorkforce(req, res) {
     res.json(await horarioService.aplicarMallaWorkforce({ buffer: req.file?.buffer, creadoPor: autorDe(req) }));
 }
 
-module.exports = { plantillaMallaVistaEquipo,
+// Avance de la consulta al biométrico de los días pasados que guardó Workforce (§155).
+async function biometricoDiasPasados(req, res) {
+    res.json({ success: true, ...biometricoDiasPasadosService.estado(req.params.id) });
+}
+
+module.exports = {
+    biometricoDiasPasados, plantillaMallaVistaEquipo,
     horariosVistaEquipo,
     marcasVistaEquipo,
     horariosWorkforce,

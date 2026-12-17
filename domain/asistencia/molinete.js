@@ -93,6 +93,64 @@ function tratamientoPorArea(departamento, params) {
 }
 
 /** En un área por persona, se acepta quien según su ficha no marca por AsisLock. Sin ficha activa, no. */
+// --- Biométrico de los días pasados que carga Workforce (§155) ---
+
+const PPT_RRHH = /^600(\d{7})$/;
+/** Cédulas con que buscar a alguien en ZKBio: la de RRHH y, si es un PPT con el 600, también sus 7 dígitos (§69). */
+function cedulasEnZkbio(cedula) {
+    const c = String(cedula ?? '').trim();
+    if (!c) return [];
+    const ppt = PPT_RRHH.exec(c);
+    return ppt ? [c, ppt[1]] : [c];
+}
+
+const diaSiguiente = (fecha) => {
+    const d = new Date(`${fecha}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Agrupa los días pasados ({ empleadoId, fecha }) en lecturas a ZKBio de hasta `porLectura` personas, cada una con el
+ * rango de hora de Bogotá [primer día, día siguiente al último) de esas personas. Las personas van ordenadas por su
+ * primer día, para que los rangos de cada lectura queden cortos. `cedulaDe`: Map users_company_id → cédula de RRHH;
+ * quien no tiene cédula se omite.
+ * @returns {Array<{ cedulas: string[], desde: string, hasta: string, personas: number }>}
+ */
+function lecturasDeDias(dias, cedulaDe, porLectura = 20) {
+    const porPersona = new Map();
+    for (const { empleadoId, fecha } of dias) {
+        const id = Number(empleadoId);
+        if (!cedulasEnZkbio(cedulaDe.get(id)).length) continue;
+        const p = porPersona.get(id) ?? { id, min: fecha, max: fecha };
+        if (fecha < p.min) p.min = fecha;
+        if (fecha > p.max) p.max = fecha;
+        porPersona.set(id, p);
+    }
+    const personas = [...porPersona.values()].sort((a, b) => a.min.localeCompare(b.min) || a.id - b.id);
+    const lecturas = [];
+    for (let i = 0; i < personas.length; i += porLectura) {
+        const grupo = personas.slice(i, i + porLectura);
+        const min = grupo.reduce((m, p) => (p.min < m ? p.min : m), grupo[0].min);
+        const max = grupo.reduce((m, p) => (p.max > m ? p.max : m), grupo[0].max);
+        lecturas.push({
+            cedulas: grupo.flatMap((p) => cedulasEnZkbio(cedulaDe.get(p.id))),
+            desde: `${min} 00:00:00`,
+            hasta: `${diaSiguiente(max)} 00:00:00`,
+            personas: grupo.length
+        });
+    }
+    return lecturas;
+}
+
+/**
+ * Deja solo las marcaciones de los días pedidos de cada persona: la lectura trae el rango completo del grupo.
+ * `diasPorCedula`: Map cédula (como en ZKBio) → Set de fechas 'YYYY-MM-DD'. La fecha es la de la hora del evento.
+ */
+function marcacionesDeLosDias(filas, diasPorCedula) {
+    return filas.filter((f) => diasPorCedula.get(String(f.cedula ?? '').trim())?.has(String(f.event_time).slice(0, 10)));
+}
+
 function aceptarPorFicha(ficha) {
     if (!ficha) return false;
     return !usaAsislock({ cargo: ficha.cargo, centroCosto: ficha.centro_costo });
@@ -268,6 +326,9 @@ module.exports = {
     areasDeLectura,
     tratamientoPorArea,
     aceptarPorFicha,
+    cedulasEnZkbio,
+    lecturasDeDias,
+    marcacionesDeLosDias,
     decidirMarcacion,
     salidaDeCierre,
     resumenDelDia

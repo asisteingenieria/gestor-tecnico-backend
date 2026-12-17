@@ -191,6 +191,8 @@ router.post('/workforce/horarios/malla/previsualizar', isWorkforce, subirMalla, 
 router.post('/workforce/horarios/malla/aplicar', isWorkforce, subirMalla, asyncHandler(horarioController.aplicarMallaWorkforce));
 router.post('/workforce/horarios', isWorkforce, validar(asignarHorarioWorkforceSchema), asyncHandler(horarioController.asignarWorkforce));
 router.put('/workforce/horarios/:id', isWorkforce, validar(actualizarHorarioWorkforceSchema), asyncHandler(horarioController.actualizarWorkforce));
+// Avance de la consulta al biométrico (ZKBio) de los días pasados que se acaban de guardar (§155).
+router.get('/workforce/horarios/biometrico/:id', isWorkforce, asyncHandler(horarioController.biometricoDiasPasados));
 // Quién no tiene horario en todas las campañas, para quien las consulta todas (Director de Tecnología, §123): la
 // misma consulta de Workforce (§70), en solo lectura. El permiso por cargo lo valida el servicio.
 router.get('/horarios/sin-horario', canDirigirEquipo, validar(horariosWorkforceQuerySchema), asyncHandler(horarioController.sinHorarioTodasCampanias));

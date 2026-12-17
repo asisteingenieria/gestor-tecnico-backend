@@ -27,6 +27,9 @@
  * ya marca por molinete según su ficha (staff o centro de costo de Pymes):
  *   node scripts/recuperarMarcacionesMolinete.js --archivo=pymes.csv --retroactivo [--aplicar]
  *
+ * Agentes (§154): quien según su ficha marca por AsisLock (agente, asesor, coordinador) solo queda con la marcación
+ * informativa, con su ficha y sin jornada, como en la lectura en vivo (§137); nunca le abre ni le cierra la jornada.
+ *
  * Backoffice (§139): pasó a medirse solo por el biométrico. Sus marcaciones que quedaron guardadas como de agente
  * (desde el 2026-12-04, cuando se empezaron a copiar las áreas de agentes) se rehacen sin archivo, en retroactivo:
  *   node scripts/recuperarMarcacionesMolinete.js --backoffice-guardadas [--aplicar]
@@ -84,6 +87,9 @@ async function main() {
             clave = estado;
         } else if (r.ya_copiada) {
             estado = clave = 'ya copiada';
+        } else if (r.agente) {
+            estado = `informativa en la ficha ${r.fichas[0]} (usa AsisLock: no toca su jornada)`;
+            clave = 'informativa (agente)';
         } else if (r.fichas.length === 1) {
             estado = `por registrar en la ficha ${r.fichas[0]}`;
             clave = 'por registrar';

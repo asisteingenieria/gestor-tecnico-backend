@@ -1,5 +1,6 @@
 const molineteService = require('../../services/asistencia/molineteService');
 const molineteAjusteService = require('../../services/asistencia/molineteAjusteService');
+const biometricoDiasPasadosService = require('../../services/asistencia/biometricoDiasPasadosService');
 
 // API del intermediario del molinete (asistencia.md §80).
 
@@ -21,4 +22,9 @@ async function recibirLecturaAjuste(req, res) {
     res.json({ success: true, ...molineteAjusteService.recibirLectura(req.params.id, req.body) });
 }
 
-module.exports = { salud, estadoLectura, recibirMarcaciones, recibirLecturaAjuste };
+// Página de marcaciones de unas cédulas y días que pidió el Gestor (§155).
+async function recibirLecturaMarcaciones(req, res) {
+    res.json({ success: true, ...biometricoDiasPasadosService.recibirLectura(req.params.id, req.body) });
+}
+
+module.exports = { salud, estadoLectura, recibirMarcaciones, recibirLecturaAjuste, recibirLecturaMarcaciones };
