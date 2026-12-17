@@ -6384,3 +6384,7 @@ su ficha si está contratada, y que Workforce vea una alerta para reportar al á
 - Sin migración. Dominio `departamentosAlertaDe`, `alertasDeArea` con tests (652). Probado en local con un lote del
   intermediario: la jefe de prueba en VISITANTES quedó con su entrada; el agente, informativo; una cédula sin ficha, nada.
   El aviso mostró a los dos contratados; datos de prueba borrados.
+- **123 (2026-12-17):** en producción el `INSERT` dio el error 1406: `asistencia_parametro.valor` era `VARCHAR(60)` y la
+  lista mide 115 caracteres. `Descargas/123_molinete_areas_visitantes.sql` ahora amplía la columna a `VARCHAR(500)`
+  antes del `INSERT` (también da espacio a las listas de cédulas). Aplicada en local; idempotente. Una lista de más de
+  60 caracteres en cualquier parámetro necesita esta migración.
