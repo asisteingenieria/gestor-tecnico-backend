@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const aplicarTraspaso = require('../utils/aplicarTraspaso');
 const CuentaEmpleado = require('./CuentaEmpleado');
 const pantallaGrisService = require('../services/asistencia/pantallaGrisService');
 const { carpetaExpediente } = require('../utils/expedientes');
@@ -768,12 +769,17 @@ class UserCompany {
 
             // Contrato: actualizar el vigente o crearlo si no existe
             const [contratos] = await conn.query(
-                'SELECT idcontrato FROM contrato WHERE users_company_id = ? ORDER BY idcontrato DESC LIMIT 1',
+                'SELECT idcontrato, jefe_area_id FROM contrato WHERE users_company_id = ? ORDER BY idcontrato DESC LIMIT 1',
                 [id]
             );
             let contratoId;
             if (contratos.length > 0) {
                 contratoId = contratos[0].idcontrato;
+                // Cambiar el jefe de área le quita el gestor de asistencia: pasa a gestionarla su jefe de área nuevo
+                // (claude/modulo recursoshumanos.md §79, caso Karen Camacho). Va antes del UPDATE del contrato.
+                if (aplicarTraspaso.quitaGestor(contratos[0].jefe_area_id, { jefe_area_id: val(data.contrato.jefe_area_id) })) {
+                    await conn.query('UPDATE contrato SET gestor_asistencia_id = NULL WHERE idcontrato = ?', [contratoId]);
+                }
                 const clienteId = await clienteDeCampania(conn, data.contrato.campania_id);
                 const estadoId = val(data.contrato.estado_contrato_id) || await estadoContratoActivo(conn);
                 await conn.query(
