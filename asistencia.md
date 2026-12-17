@@ -6331,3 +6331,60 @@ gestionan sus jefes (Mayra Barbosa y otros).
 - Sin migración. Probado en local con Nuncira: el formulario y la plantilla traen 182 personas (antes 12). Una hora
   extra de una persona de CBAH WEB CALL BACK que no gestiona directamente pasa la vista previa como autoaprobada. El
   jefe de prueba sigue con sus 5.
+
+## 149. El molinete también lee VISITANTES, por persona (2026-12-17)
+
+**Caso:** Ana María Trejos (Pymes, CBAP, marca por biométrico desde §134) está en ZKBio en el área VISITANTES. Esa área
+no se leía (§112: "VISITANTES no, no tienen ficha"), así que cada día su jefe Sergio Cipagauta la veía "No ha llegado"
+aunque pasó el molinete (16-dic, 08:54 con turno de 09:00). Mientras ZKBio no la mueva, el problema se repite a diario.
+
+- VISITANTES pasa a la lista de áreas **por persona** (`molinete_departamentos_por_persona`): se acepta solo a quien
+  tiene ficha activa y no marca por AsisLock (staff, Pymes, backoffice; `aceptarPorFicha`). Un visitante sin ficha o
+  un agente de AsisLock se guarda como `ignorado`/`no_staff` y no crea jornada.
+- Sin código: es el parámetro. `Descargas/123_molinete_areas_visitantes.sql` lo crea con las áreas por defecto del código
+  más VISITANTES (en local la fila no existía: se usaba el defecto). Luego `pm2 restart gestor-backend`. El
+  intermediario toma las áreas del Gestor (`estadoLectura`), así que no se toca HADES.
+- Lo marcado antes del cambio no se vuelve a leer: se recupera con `Descargas/ana_trejos_consulta_zkbio.sql` en
+  ZKBio (30-nov → hoy), exportado a TSV y
+  `node scripts/recuperarMarcacionesMolinete.js --archivo=... --retroactivo [--aplicar]`. Los días pasados se
+  cierran; el de hoy lo cierra el cierre de la noche. Las filas ya recuperadas dan `duplicado`.
+- Igual conviene que ZKBio la pase a AGENTES CLARO, como el resto de Pymes.
+
+### 149.1 Auditoría: quién más está en un área que no se lee
+
+`scripts/auditarAreasMolinete.js` (solo lee, `molineteAuditoriaService.auditarAreas`). Recibe la exportación de una
+consulta agregada de ZKBio (cédula, área, marcaciones, días y última de los últimos 30 días; está en el encabezado del
+script) y lista a quien tiene ficha activa, marca por biométrico (`aceptarPorFicha`: staff, Pymes, backoffice, jefes) y
+tiene marcaciones en un área que el Gestor no lee (`tratamientoPorArea` = descartar). Los agentes de AsisLock y las
+cédulas sin ficha activa (visitantes) solo se cuentan. Probado en local: una ficha de ADMINISTRATIVO en VISITANTES sale;
+un agente en VISITANTES y una cédula sin ficha no; la misma persona en STAFF no cuenta. Sin migración.
+
+## 150. Asistencia por la cédula en cualquier área del biométrico, y alerta de departamento errado para Workforce (2026-12-17)
+
+**Pedido:** que la asistencia se lea aunque ZKBio tenga a la persona en VISITANTES u otra área, cruzando la cédula con
+su ficha si está contratada, y que Workforce vea una alerta para reportar al área encargada del biométrico.
+
+- **Lectura:** VISITANTES e INFRAESTRUCTURA pasan a las áreas por persona por defecto
+  (`DEPARTAMENTOS_POR_PERSONA_DEFECTO`). Con eso se leen todas las áreas que ZKBio tuvo en los últimos 30 días (auditoría
+  del 2026-12-17: AGENTES CLARO, FORMACION, STAFF, ADMINISTRATIVO, ASISTE, CLIENTESCLARO, TECNOLOGIA, AGENTE OBAMA,
+  SERVGENERALES, PUSHER, VISITANTES, CAFETERIA, INFRAESTRUCTURA). La regla sigue siendo `aceptarPorFicha`: entra quien
+  tiene ficha activa y se mide por biométrico; un agente de AsisLock queda como copia informativa (§137) y un visitante
+  sin ficha no crea nada. El intermediario lee una lista de áreas (`= ANY`), no "todas": un área nueva en ZKBio hay que
+  sumarla (la encuentra `auditarAreasMolinete.js`, §149.1). Si en producción ya se corrió
+  `Descargas/123_molinete_areas_visitantes.sql`, el parámetro manda sobre el defecto y ya trae las dos.
+- **Alerta:** `GET /api/asistencia/workforce/biometrico/areas` (`isFinancieraOWorkforce`,
+  `molineteAuditoriaService.alertasDeArea`). Lee `molinete_marcacion` (las copias ya guardan la ficha, también las de
+  agentes) y lista a los contratados cuya **última** marcación de los últimos 7 días (`molinete_dias_alerta_area`) viene de
+  un área de alerta (`molinete_departamentos_alerta`, por defecto VISITANTES; `'-'` = ninguna). Cuando ZKBio la corrige,
+  la siguiente marcación llega de otra área y la alerta se va sola. Trae cédula, nombre, cargo, campaña, centro, jefe
+  inmediato, marcaciones, días, última y si se mide por biométrico (afecta su asistencia) o por AsisLock (informativo).
+- **Pantalla:** en Asistencia de Workforce (`AsistenciaMensual.jsx`), un aviso amarillo arriba de los indicadores con el
+  número de personas, "Ver quiénes" (tabla) y Excel para mandarlo al área encargada (`AlertaAreaBiometrico.jsx`). Sin
+  personas no se muestra.
+- Sin migración. Dominio `departamentosAlertaDe`, `alertasDeArea` con tests (652). Probado en local con un lote del
+  intermediario: la jefe de prueba en VISITANTES quedó con su entrada; el agente, informativo; una cédula sin ficha, nada.
+  El aviso mostró a los dos contratados; datos de prueba borrados.
+- **123 (2026-12-17):** en producción el `INSERT` dio el error 1406: `asistencia_parametro.valor` era `VARCHAR(60)` y la
+  lista mide 115 caracteres. `Descargas/123_molinete_areas_visitantes.sql` ahora amplía la columna a `VARCHAR(500)`
+  antes del `INSERT` (también da espacio a las listas de cédulas). Aplicada en local; idempotente. Una lista de más de
+  60 caracteres en cualquier parámetro necesita esta migración.

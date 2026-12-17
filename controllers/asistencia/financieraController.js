@@ -1,4 +1,5 @@
 const financieraService = require('../../services/asistencia/financieraService');
+const molineteAuditoriaService = require('../../services/asistencia/molineteAuditoriaService');
 const reporteService = require('../../services/asistencia/reporteHorasExtraService');
 const homeService = require('../../services/asistencia/homeFinancieraService');
 const { esWorkforce } = require('../../utils/workforce');
@@ -92,4 +93,9 @@ async function home(req, res) {
     res.json(await homeService.resumen({ periodo: req.query.periodo }));
 }
 
-module.exports = { reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, conexionesAgentesExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };
+// Empleados contratados que en ZKBio están en un área que no les corresponde (Workforce, §150).
+async function alertasAreaBiometrico(req, res) {
+    res.json({ success: true, ...(await molineteAuditoriaService.alertasDeArea()) });
+}
+
+module.exports = { alertasAreaBiometrico, reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, conexionesAgentesExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };

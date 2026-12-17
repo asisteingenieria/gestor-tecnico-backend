@@ -82,7 +82,7 @@ function findActivosPorCentroCosto(centroCostoId, conn = db) {
     return findActivosDonde({ centroCostoId }, conn);
 }
 
-async function findActivosDonde({ campaniaId = null, centroCostoId = null }, conn = db) {
+async function findActivosDonde({ campaniaId = null, centroCostoId = null, usersCompanyIds = null }, conn = db) {
     const condiciones = ['ec.nombre IN (?, ?)', CONTRATO_ACTIVO];
     const parametros = [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS];
     if (campaniaId) {
@@ -92,6 +92,11 @@ async function findActivosDonde({ campaniaId = null, centroCostoId = null }, con
     if (centroCostoId) {
         condiciones.push('c.centro_costo_idcentro_costo = ?');
         parametros.push(centroCostoId);
+    }
+    if (usersCompanyIds) {
+        if (usersCompanyIds.length === 0) return [];
+        condiciones.push('uc.id IN (?)');
+        parametros.push(usersCompanyIds);
     }
     const [filas] = await conn.query(
         `SELECT uc.id AS users_company_id, uc.numero_identificacion AS cedula, ${NOMBRE} AS nombre,
@@ -160,4 +165,4 @@ async function findNumerosRetirados(numeros, conn = db) {
     return filas.map((f) => f.numero);
 }
 
-module.exports = { findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };
+module.exports = { findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };

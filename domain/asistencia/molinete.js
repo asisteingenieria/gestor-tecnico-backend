@@ -39,8 +39,15 @@ function sentidoDeLector(lector) {
  * fuera. VISITANTES no va: no tienen ficha.
  */
 const DEPARTAMENTOS_POR_PERSONA_DEFECTO = [
-    'SERVGENERALES', 'AGENTES CLARO', 'FORMACION', 'AGENTE OBAMA', 'CAFETERIA', 'ASISTE', 'CLIENTESCLARO', 'PUSHER'
+    'SERVGENERALES', 'AGENTES CLARO', 'FORMACION', 'AGENTE OBAMA', 'CAFETERIA', 'ASISTE', 'CLIENTESCLARO', 'PUSHER',
+    // §150: la persona contratada que ZKBio dejó en un área que no es la suya se lee igual, por su cédula.
+    'VISITANTES', 'INFRAESTRUCTURA'
 ];
+
+// Áreas de ZKBio que no le corresponden a un empleado contratado (§150): si su última marcación viene de una de
+// ellas, Workforce ve la alerta para que el área encargada lo pase a su departamento.
+const DEPARTAMENTOS_ALERTA_DEFECTO = ['VISITANTES'];
+const DIAS_ALERTA_AREA_DEFECTO = 7;
 
 const lista = (valor) => String(valor ?? '').split(',').map((d) => d.trim().toUpperCase()).filter(Boolean);
 
@@ -55,6 +62,13 @@ function departamentosPorPersonaDe(valor) {
     if (String(valor ?? '').trim() === '-') return [];
     const areas = lista(valor);
     return areas.length > 0 ? areas : [...DEPARTAMENTOS_POR_PERSONA_DEFECTO];
+}
+
+/** Áreas que disparan la alerta; sin parámetro → las de defecto; '-' → ninguna. */
+function departamentosAlertaDe(valor) {
+    if (String(valor ?? '').trim() === '-') return [];
+    const areas = lista(valor);
+    return areas.length > 0 ? areas : [...DEPARTAMENTOS_ALERTA_DEFECTO];
 }
 
 const normalizarArea = (departamento) => String(departamento ?? '').trim().toUpperCase();
@@ -171,8 +185,38 @@ function resumenDelDia(marcaciones) {
     };
 }
 
+/**
+ * Alertas de área (§150): empleados contratados cuya última marcación del periodo viene de un área de alerta. Si ya
+ * marcan en otra área (lo corrigieron en ZKBio), la alerta desaparece sola.
+ * @param {Array<{users_company_id, departamento, fecha, ocurrido_en}>} enAlerta  marcaciones en áreas de alerta
+ * @param {Map<number, {departamento}>} ultimas  última marcación del periodo de cada persona (cualquier área)
+ * @param {string[]} areasAlerta
+ * @returns {Array<{users_company_id, departamento, marcaciones, dias, primera, ultima}>}
+ */
+function alertasDeArea(enAlerta, ultimas, areasAlerta) {
+    const porPersona = new Map();
+    for (const m of enAlerta) {
+        const ultima = ultimas.get(m.users_company_id);
+        if (!ultima || !areasAlerta.includes(normalizarArea(ultima.departamento))) continue;
+        const area = normalizarArea(m.departamento);
+        if (area !== normalizarArea(ultima.departamento)) continue;
+        const a = porPersona.get(m.users_company_id) ?? { users_company_id: m.users_company_id, departamento: area,
+            marcaciones: 0, fechas: new Set(), primera: m.ocurrido_en, ultima: m.ocurrido_en };
+        a.marcaciones += 1;
+        a.fechas.add(m.fecha);
+        if (m.ocurrido_en < a.primera) a.primera = m.ocurrido_en;
+        if (m.ocurrido_en > a.ultima) a.ultima = m.ocurrido_en;
+        porPersona.set(m.users_company_id, a);
+    }
+    return [...porPersona.values()].map(({ fechas, ...a }) => ({ ...a, dias: fechas.size }));
+}
+
 module.exports = {
     DEPARTAMENTOS_DEFECTO,
+    DEPARTAMENTOS_ALERTA_DEFECTO,
+    DIAS_ALERTA_AREA_DEFECTO,
+    departamentosAlertaDe,
+    alertasDeArea,
     DEPARTAMENTOS_POR_PERSONA_DEFECTO,
     sentidoDeLector,
     departamentosDe,
