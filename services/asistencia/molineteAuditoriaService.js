@@ -72,4 +72,30 @@ async function alertasDeArea({ ahora = new Date() } = {}) {
     return { areas, dias, personas };
 }
 
-module.exports = { auditarAreas, alertasDeArea };
+const DIAS_ESTADO = { defecto: 7, maximo: 31 };
+
+/**
+ * Estado biométrico (§151, Workforce): cada empleado activo —de una campaña o de todas— con el departamento de ZKBio
+ * de su última marcación en los últimos `dias`, cuántas marcaciones, en cuántos días, otros departamentos y si se mide
+ * por biométrico o por AsisLock. 'errado' = su último departamento es un área de alerta (VISITANTES).
+ */
+async function estadoBiometrico({ campaniaId = null, dias = DIAS_ESTADO.defecto, ahora = new Date() } = {}) {
+    const periodo = Math.min(Math.max(Number(dias) || DIAS_ESTADO.defecto, 1), DIAS_ESTADO.maximo);
+    const params = await parametroRepo.obtener();
+    const areas = molinete.departamentosAlertaDe(params.molinete_departamentos_alerta);
+    const desde = new Date(ahora.getTime() - periodo * 24 * 3600 * 1000);
+    const empleados = await empleadoRepo.findActivosDonde({ campaniaId });
+    const ids = empleados.map((e) => e.users_company_id);
+    const marcaciones = (await marcacionRepo.findConFichaDesde(desde, campaniaId ? ids : null))
+        .map((m) => ({ ...m, fecha: fechaLaboral(m.ocurrido_en) }));
+    const estados = new Map(molinete.estadoBiometrico(ids, marcaciones, areas).map((e) => [e.users_company_id, e]));
+    const personas = empleados.map((e) => ({
+        users_company_id: e.users_company_id, cedula: e.cedula, nombre: e.nombre, cargo: e.cargo, campania: e.campania,
+        centro_costo: e.centro_costo, jefe_inmediato: e.jefe_inmediato,
+        se_mide_por: usaAsislock({ cargo: e.cargo, centroCosto: e.centro_costo }) ? 'asislock' : 'biometrico',
+        ...estados.get(e.users_company_id)
+    }));
+    return { dias: periodo, areas_alerta: areas, personas };
+}
+
+module.exports = { auditarAreas, alertasDeArea, estadoBiometrico };

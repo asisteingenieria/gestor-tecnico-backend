@@ -211,7 +211,42 @@ function alertasDeArea(enAlerta, ultimas, areasAlerta) {
     return [...porPersona.values()].map(({ fechas, ...a }) => ({ ...a, dias: fechas.size }));
 }
 
+/**
+ * Estado biométrico de cada empleado (§151): en qué departamento de ZKBio marcó por última vez en el periodo, cuántas
+ * veces, en cuántos días y en qué otros departamentos. estado: 'errado' (el último es un área de alerta), 'ok' o
+ * 'sin_marcaciones'.
+ * @param {number[]} usersCompanyIds
+ * @param {Array<{users_company_id, departamento, fecha, ocurrido_en}>} marcaciones  del periodo
+ * @param {string[]} areasAlerta
+ */
+function estadoBiometrico(usersCompanyIds, marcaciones, areasAlerta) {
+    const porPersona = new Map();
+    for (const m of marcaciones) {
+        const a = porPersona.get(m.users_company_id) ?? { marcaciones: 0, fechas: new Set(), areas: new Set(), ultima: null, departamento: null };
+        a.marcaciones += 1;
+        a.fechas.add(m.fecha);
+        const area = normalizarArea(m.departamento);
+        if (area) a.areas.add(area);
+        if (!a.ultima || m.ocurrido_en > a.ultima) { a.ultima = m.ocurrido_en; a.departamento = area || null; }
+        porPersona.set(m.users_company_id, a);
+    }
+    return usersCompanyIds.map((id) => {
+        const a = porPersona.get(id);
+        if (!a) return { users_company_id: id, estado: 'sin_marcaciones', departamento: null, otros_departamentos: [], marcaciones: 0, dias: 0, ultima: null };
+        return {
+            users_company_id: id,
+            estado: a.departamento && areasAlerta.includes(a.departamento) ? 'errado' : 'ok',
+            departamento: a.departamento,
+            otros_departamentos: [...a.areas].filter((d) => d !== a.departamento).sort(),
+            marcaciones: a.marcaciones,
+            dias: a.fechas.size,
+            ultima: a.ultima
+        };
+    });
+}
+
 module.exports = {
+    estadoBiometrico,
     DEPARTAMENTOS_DEFECTO,
     DEPARTAMENTOS_ALERTA_DEFECTO,
     DIAS_ALERTA_AREA_DEFECTO,

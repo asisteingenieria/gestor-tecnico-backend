@@ -98,4 +98,12 @@ async function alertasAreaBiometrico(req, res) {
     res.json({ success: true, ...(await molineteAuditoriaService.alertasDeArea()) });
 }
 
-module.exports = { alertasAreaBiometrico, reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, conexionesAgentesExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };
+// Estado biométrico: departamento de ZKBio de cada empleado (Workforce, §151).
+async function estadoBiometrico(req, res) {
+    res.json({ success: true, ...(await molineteAuditoriaService.estadoBiometrico({
+        campaniaId: req.query.campania_id ? Number(req.query.campania_id) : null,
+        dias: req.query.dias ? Number(req.query.dias) : undefined
+    })) });
+}
+
+module.exports = { estadoBiometrico, alertasAreaBiometrico, reporte, reporteExcel, resumenMensual, resumenMensualExcel, entradasBiometricoExcel, conexionesAgentesExcel, home, campanias, empleados, enVivo, jornadasDe, trazabilidadDe };

@@ -47,6 +47,7 @@ const {
     horariosWorkforceQuerySchema,
     horariosVistaEquipoQuerySchema,
     entradasBiometricoQuerySchema,
+    estadoBiometricoQuerySchema,
     centrosWorkforceQuerySchema,
     plantillaMallaWorkforceQuerySchema,
     asignarHorarioWorkforceSchema,
@@ -177,6 +178,7 @@ router.get('/workforce/horarios/excel', isWorkforce, validar(horariosWorkforceQu
 // Hora de entrada y salida del personal que se mide solo por biométrico, por campaña o todas, en un rango (§136).
 router.get('/workforce/biometrico/excel', isWorkforce, validar(entradasBiometricoQuerySchema), asyncHandler(financieraController.entradasBiometricoExcel));
 // Conexiones de los agentes por día: primer login y último registro de AsisLock, primera y última del molinete (§138).
+router.get('/workforce/biometrico/estado', isFinancieraOWorkforce, validar(estadoBiometricoQuerySchema), asyncHandler(financieraController.estadoBiometrico));
 router.get('/workforce/biometrico/areas', isFinancieraOWorkforce, asyncHandler(financieraController.alertasAreaBiometrico));
 router.get('/workforce/agentes/conexiones/excel', isWorkforce, validar(entradasBiometricoQuerySchema), asyncHandler(financieraController.conexionesAgentesExcel));
 router.get('/workforce/horarios/sin-horario', isWorkforce, validar(horariosWorkforceQuerySchema), asyncHandler(horarioController.sinHorarioWorkforce));
