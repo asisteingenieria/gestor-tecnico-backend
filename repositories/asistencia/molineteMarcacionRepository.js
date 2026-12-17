@@ -196,7 +196,43 @@ async function findIgnoradasDeBackoffice(conn = db) {
     return filas;
 }
 
+/**
+ * Marcaciones con ficha en las áreas indicadas desde un instante (alerta de área, §150). Registradas o ignoradas: un
+ * agente de AsisLock también queda con su ficha (§137).
+ */
+async function findConFichaEnAreas(departamentos, desde, conn = db) {
+    if (departamentos.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT users_company_id, departamento, ocurrido_en
+           FROM molinete_marcacion
+          WHERE users_company_id IS NOT NULL
+            AND ocurrido_en >= ?
+            AND resultado <> 'rechazado'
+            AND UPPER(TRIM(departamento)) IN (?)`,
+        [desde, departamentos]
+    );
+    return filas;
+}
+
+/** Última marcación desde un instante de cada ficha (cualquier área), §150. */
+async function ultimasPorEmpleado(usersCompanyIds, desde, conn = db) {
+    if (usersCompanyIds.length === 0) return [];
+    const [filas] = await conn.query(
+        `SELECT mm.users_company_id, mm.departamento, mm.ocurrido_en
+           FROM molinete_marcacion mm
+           JOIN (SELECT users_company_id, MAX(ocurrido_en) AS ultima
+                   FROM molinete_marcacion
+                  WHERE users_company_id IN (?) AND ocurrido_en >= ? AND resultado <> 'rechazado'
+                  GROUP BY users_company_id) u
+             ON u.users_company_id = mm.users_company_id AND u.ultima = mm.ocurrido_en
+          WHERE mm.resultado <> 'rechazado'`,
+        [usersCompanyIds, desde]
+    );
+    return filas;
+}
+
 module.exports = {
+    findConFichaEnAreas, ultimasPorEmpleado,
     primerasDelDia, resumenPorDia, findIgnoradasDeBackoffice,
     guardarIgnoradas,
     ultimoRegistradoEnOrigen, existeParaActualizar, guardar, findDelDia,

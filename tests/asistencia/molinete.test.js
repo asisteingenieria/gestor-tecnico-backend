@@ -163,7 +163,7 @@ test('se leen las áreas de staff y las de por persona, sin repetir', () => {
 test('sin parámetro, por persona trae SERVGENERALES y AGENTES CLARO; con "-" ninguna', () => {
     assert.ok(departamentosPorPersonaDe(undefined).includes('SERVGENERALES'));
     assert.ok(departamentosPorPersonaDe('').includes('AGENTES CLARO'));
-    assert.ok(!departamentosPorPersonaDe(undefined).includes('VISITANTES'));
+    assert.ok(departamentosPorPersonaDe(undefined).includes('VISITANTES')); // §150
     assert.deepEqual(departamentosPorPersonaDe('-'), []);
 });
 
@@ -171,7 +171,7 @@ test('el área decide si se procesa, se mira la ficha o se descarta', () => {
     assert.equal(tratamientoPorArea(' staff ', P_AREAS), 'procesar');
     assert.equal(tratamientoPorArea('AGENTES CLARO', P_AREAS), 'por_persona');
     assert.equal(tratamientoPorArea('SERVGENERALES', P_AREAS), 'por_persona');
-    assert.equal(tratamientoPorArea('VISITANTES', P_AREAS), 'descartar');
+    assert.equal(tratamientoPorArea('CASINO', P_AREAS), 'descartar');
     assert.equal(tratamientoPorArea(null, P_AREAS), 'descartar');
 });
 
@@ -188,4 +188,30 @@ test('jornada cerrada: una marcación anterior a la entrada es la entrada real d
     const cerrada = [ev('entrada', '13:37:00'), ev('salida', '17:05:00')];
     assert.deepEqual(decidir(cerrada, '07:55:00', 'entrada'), { accion: 'entrada', eventos: ['entrada'], motivo: null });
     assert.deepEqual(decidir(cerrada, '14:00:00', 'entrada'), { accion: null, eventos: [], motivo: 'jornada_finalizada' });
+});
+
+// §150: VISITANTES se lee por persona y dispara la alerta de área de Workforce.
+const { departamentosAlertaDe, alertasDeArea: alertasArea } = require('../../domain/asistencia/molinete');
+
+test('VISITANTES e INFRAESTRUCTURA se leen por persona (§150)', () => {
+    assert.equal(tratamientoPorArea('visitantes', P_AREAS), 'por_persona');
+    assert.equal(tratamientoPorArea('INFRAESTRUCTURA', P_AREAS), 'por_persona');
+    assert.deepEqual(departamentosAlertaDe(undefined), ['VISITANTES']);
+    assert.deepEqual(departamentosAlertaDe('-'), []);
+});
+
+test('alerta de área: solo quien sigue marcando en el área de alerta (§150)', () => {
+    const t = (h) => new Date(`2026-12-16T${h}:00Z`);
+    const enAlerta = [
+        { users_company_id: 1, departamento: 'VISITANTES', fecha: '2026-12-15', ocurrido_en: t('13:00') },
+        { users_company_id: 1, departamento: 'visitantes ', fecha: '2026-12-16', ocurrido_en: t('14:00') },
+        { users_company_id: 2, departamento: 'VISITANTES', fecha: '2026-12-15', ocurrido_en: t('10:00') }
+    ];
+    const ultimas = new Map([
+        [1, { departamento: 'VISITANTES' }],
+        [2, { departamento: 'AGENTES CLARO' }] // ya la movieron en ZKBio
+    ]);
+    const r = alertasArea(enAlerta, ultimas, ['VISITANTES']);
+    assert.equal(r.length, 1);
+    assert.deepEqual(r[0], { users_company_id: 1, departamento: 'VISITANTES', marcaciones: 2, dias: 2, primera: t('13:00'), ultima: t('14:00') });
 });
