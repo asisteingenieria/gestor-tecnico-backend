@@ -160,15 +160,15 @@ async function consultarHorarios({ directorUsersCompanyId, empleadoId, desde, ha
     if (consulta.tipo !== 'equipo') {
         // Todas las campañas (§68) o el centro de costo del coordinador (§101), en solo lectura.
         const roster = await equipoService.rosterDeConsulta(directorUsersCompanyId, consulta);
-        return horarioAsignadoRepo.findRangoPorEmpleados(roster.map((e) => e.users_company_id), desde, hasta);
+        return horarioAsignadoRepo.findConTrazaPorEmpleados(roster.map((e) => e.users_company_id), desde, hasta);
     }
+    // Cada horario trae quién lo subió y quién lo editó (asignado_por / modificado_por, §157).
     if (empleadoId) {
         await equipoService.assertEmpleadoACargo(directorUsersCompanyId, empleadoId);
-        return horarioAsignadoRepo.findRango(empleadoId, desde, hasta);
+        return horarioAsignadoRepo.findConTrazaPorEmpleados([empleadoId], desde, hasta);
     }
     const empleados = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
-    const listas = await Promise.all(empleados.map((e) => horarioAsignadoRepo.findRango(e.users_company_id, desde, hasta)));
-    return listas.flat();
+    return horarioAsignadoRepo.findConTrazaPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
 }
 
 /**
@@ -216,7 +216,7 @@ async function idsVistaEquipo(usersCompanyId, desde, hasta) {
 async function horariosVistaEquipo({ usersCompanyId, desde, hasta }) {
     const ids = await idsVistaEquipo(usersCompanyId, desde, hasta);
     if (ids.length === 0) return [];
-    return horarioAsignadoRepo.findRangoPorEmpleados(ids, desde, hasta);
+    return horarioAsignadoRepo.findConTrazaPorEmpleados(ids, desde, hasta);
 }
 
 /**

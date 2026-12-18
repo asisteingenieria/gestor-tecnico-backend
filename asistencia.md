@@ -6527,3 +6527,22 @@ AsisLock el cierre los dejaba ausentes. El usuario: los coordinadores se miden p
 **Despliegue:** backend (pull + `pm2 restart gestor-backend`), mejor fuera de turno: un coordinador con la jornada de
 hoy abierta por AsisLock deja de cerrarla por AsisLock y la cierra el molinete o el cierre nocturno. Después, en
 producción, `node scripts/recuperarMarcacionesMolinete.js --coordinadores-guardadas` (simulación) y con `--aplicar`.
+
+## 157. Horarios: quién subió los horarios de cada persona, a la vista (2026-12-18)
+
+**Pedido:** en la vista de horarios de Workforce y de todo rol que ve los horarios asignados del personal, mostrar
+persona por persona el nombre de quien subió su horario.
+
+- La traza ya existía (migración 115, §67 de RRHH: `creado_por_user_id`/`creado_por_cuenta_id`, `asignado_en`), pero
+  Workforce solo la mostraba al pasar el mouse o al abrir la celda, y los jefes, coordinadores y el Director de
+  Tecnología no la recibían.
+- Backend: `horarioService.consultarHorarios` (equipo, una persona, todas las campañas §68/§74, centro de costo del
+  coordinador §101) y `horariosVistaEquipo` (§146) usan `horarioAsignadoRepo.findConTrazaPorEmpleados` en vez de
+  `findRango`/`findRangoPorEmpleados`: cada horario trae `asignado_por` y `modificado_por`. El equipo completo pasa de
+  una consulta por persona a una sola. Los demás usos de `findRango` (cálculo de jornada, etc.) no cambian.
+- Frontend: bajo el nombre de cada persona, "Subió: Nombre" con los horarios de la semana que se ve; con dos autores
+  "Subió: A y B", con más "Subió: A (+2)", primero quien subió más días; el title da los días de cada uno. Los
+  horarios anteriores a la 115 salen "Sin registro". `src/utils/subidoPor.js` (test `tests/subidoPor.test.js`), en
+  `GestionHorarios.jsx` (jefes, coordinador, Director de Tecnología) y `HorariosWorkforce.jsx`. El Excel de Workforce
+  ya traía "Asignado por" por día.
+- Sin migración. 660 tests en el backend.
