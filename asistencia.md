@@ -6546,3 +6546,16 @@ persona por persona el nombre de quien subió su horario.
   `GestionHorarios.jsx` (jefes, coordinador, Director de Tecnología) y `HorariosWorkforce.jsx`. El Excel de Workforce
   ya traía "Asignado por" por día.
 - Sin migración. 660 tests en el backend.
+
+## 158. Horarios de Workforce: a quién le toca subir el horario que falta (2026-12-18)
+
+**Pedido:** tras §157, en la grilla de Workforce, saber quién debe subirle el horario a quien no lo tiene.
+
+- Bajo el nombre, si a la persona le faltan días de la semana que se ve (sin contar los anteriores a su ingreso):
+  "Sin horario · le toca a NOMBRE (CARGO)" o "Faltan N días · le toca a …", en ámbar. En rojo si no tiene jefe
+  ("sin jefe asignado, revisar en RRHH") o si quien le toca está retirado ("… que está retirado: revisar jefe").
+- Quién le toca es quien gestiona su asistencia, la regla `gestorDe` del backend (jefe de área, salvo
+  `gestor_asistencia_id`, Jefe de Backoffice o Director de Formación), la misma del Excel de "¿Quién no tiene
+  horario?" (§132). `listaEmpleadosVigentes` ya traía `gestor_nombre`, `gestor_cargo` y `gestor_vigente`.
+- Solo frontend: `textoDebeSubir` en `src/utils/subidoPor.js` (con test) y `HorariosWorkforce.jsx`. Sin migración ni
+  cambio de backend.
