@@ -174,7 +174,7 @@ function turno({ es_descanso: descanso, hora_entrada: entrada, hora_salida: sali
 }
 
 const ENCABEZADOS_CAMBIOS_TURNO = [
-    'Solicitud', 'Tipo', 'Estado', 'Fecha solicitud', 'Solicitante', 'Aprobador', 'Empleado', 'Fecha',
+    'Solicitud', 'Tipo', 'Estado', 'Fecha solicitud', 'Solicitante', 'Aprobador', 'Cédula', 'Empleado', 'Fecha',
     'Turno anterior', 'Turno nuevo', 'Plantilla', 'Motivo', 'Resuelta por', 'Fecha resolución', 'Comentario', 'Motivo de rechazo'
 ];
 
@@ -201,6 +201,8 @@ function filasCambiosTurno(solicitudes) {
         for (const d of dias) {
             filas.push({
                 ...base,
+                // Cédula del empleado de la novedad (§159), texto para que Excel no la vuelva número.
+                'Cédula': d ? texto(d.cedula) : '',
                 Empleado: d ? texto(d.empleado) : '',
                 Fecha: d ? fechaDia(d.fecha) : '',
                 'Turno anterior': d ? turno({ es_descanso: d.anterior_es_descanso, hora_entrada: d.anterior_hora_entrada, hora_salida: d.anterior_hora_salida }) : '',

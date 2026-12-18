@@ -6559,3 +6559,11 @@ persona por persona el nombre de quien subió su horario.
   horario?" (§132). `listaEmpleadosVigentes` ya traía `gestor_nombre`, `gestor_cargo` y `gestor_vigente`.
 - Solo frontend: `textoDebeSubir` en `src/utils/subidoPor.js` (con test) y `HorariosWorkforce.jsx`. Sin migración ni
   cambio de backend.
+
+## 159. Excel de novedades de asistencia: cédula del empleado (2026-12-18)
+
+El Excel de novedades de asistencia (cambio de turno, libre, intercambio; `GET /api/asistencia/financiera/cambios-turno/excel`,
+financiera y Workforce) trae la columna **Cédula** antes de **Empleado**, en cada fila (una por empleado y día).
+`solicitudCambioTurnoRepository.findDias` suma `uc.numero_identificacion AS cedula` y `reportesExcel.filasCambiosTurno`
+la escribe como texto (no se vuelve número ni pierde ceros). Sin migración ni cambio de frontend. 660 tests; en local,
+12 de 12 filas con cédula.
