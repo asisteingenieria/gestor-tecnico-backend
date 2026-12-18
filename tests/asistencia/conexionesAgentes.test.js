@@ -4,7 +4,7 @@ const { esAgente, filas, minutosMolineteALogin } = require('../../domain/asisten
 
 test('agente: cargo operativo de una campaña con AsisLock; staff y Pymes no', () => {
     assert.strictEqual(esAgente({ cargo: 'AGENTE CALL CENTER', centro_costo: 'HOGAR' }), true);
-    assert.strictEqual(esAgente({ cargo: 'COORDINADOR', centro_costo: 'HOGAR' }), true);
+    assert.strictEqual(esAgente({ cargo: 'COORDINADOR', centro_costo: 'HOGAR' }), false);
     assert.strictEqual(esAgente({ cargo: 'AGENTE', centro_costo: 'CBAP INBOUND' }), false);
     assert.strictEqual(esAgente({ cargo: 'ANALISTA', centro_costo: 'ADMINISTRATIVO' }), false);
 });

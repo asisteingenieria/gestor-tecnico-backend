@@ -448,8 +448,8 @@ async function verificar() {
  * Las marcaciones del backoffice que se guardaron como de agente (§139), con la forma de las filas del molinete
  * (horas en texto de Bogotá), para pasarlas por recuperarMarcaciones con `retroactivo`.
  */
-async function marcacionesGuardadasDeBackoffice() {
-    const filas = await marcacionRepo.findIgnoradasDeBackoffice();
+async function marcacionesGuardadasSoloBiometrico() {
+    const filas = await marcacionRepo.findIgnoradasDeSoloBiometrico();
     return filas.map((m) => ({
         unique_key: texto(m.unique_key),
         pin: texto(m.pin),
@@ -461,4 +461,4 @@ async function marcacionesGuardadasDeBackoffice() {
     }));
 }
 
-module.exports = { sincronizar, iniciar, detener, verificar, estadoLectura, recibirLote, recuperarMarcaciones, marcacionesGuardadasDeBackoffice, iniciarVigilancia, configurado };
+module.exports = { sincronizar, iniciar, detener, verificar, estadoLectura, recibirLote, recuperarMarcaciones, marcacionesGuardadasSoloBiometrico, iniciarVigilancia, configurado };

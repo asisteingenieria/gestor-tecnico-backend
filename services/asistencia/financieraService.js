@@ -375,7 +375,7 @@ async function excelConexionesAgentes({ campaniaId = null, desde, hasta }) {
     const resumen = XLSX.utils.aoa_to_sheet([
         ['Desde', desde], ['Hasta', hasta], ['Campaña', nombreCampania || 'Todas'],
         ['Agentes', new Set(filas.map((f) => f.Documento)).size], ['Filas (persona y día)', filas.length],
-        ['Quiénes', 'Agentes activos: quienes marcan por AsisLock (agentes, asesores, coordinadores y backoffice de las campañas).'],
+        ['Quiénes', 'Agentes activos: quienes marcan por AsisLock (agentes y asesores de las campañas; coordinadores y backoffice van por biométrico).'],
         ['Nota', 'Horas de Colombia. La asistencia del agente sale del primer login de AsisLock; el molinete es informativo. '
             + '"Molinete → AsisLock" = minutos entre la primera marcación del molinete y el primer login (positivo: se conectó después de llegar).']
     ]);

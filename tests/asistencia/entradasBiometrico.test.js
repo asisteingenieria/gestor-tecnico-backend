@@ -15,7 +15,7 @@ test('solo biométrico: staff y Pymes sí, agentes de campañas con AsisLock no'
     assert.strictEqual(esSoloBiometrico({ cargo: 'AGENTE', centro_costo: 'CBAP INBOUND' }), true);
     assert.strictEqual(esSoloBiometrico({ cargo: 'TECNICO DE SOPORTE', centro_costo: 'TECNOLOGIA' }), true);
     assert.strictEqual(esSoloBiometrico({ cargo: 'AGENTE', centro_costo: 'HOGAR' }), false);
-    assert.strictEqual(esSoloBiometrico({ cargo: 'COORDINADOR', centro_costo: 'HOGAR' }), false);
+    assert.strictEqual(esSoloBiometrico({ cargo: 'COORDINADOR', centro_costo: 'HOGAR' }), true);
 });
 
 test('filas: horas en Colombia, horas entre entrada y salida y origen', () => {
