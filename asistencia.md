@@ -6496,3 +6496,34 @@ tarea. El orden inverso también funciona: el Gestor viejo nunca pide esta lectu
 
 **A vigilar en producción:** la consulta a ZKBio por cédulas y rango de fechas tiene `statement_timeout` de 20 s en el
 intermediario; si un grupo de 20 personas con 62 días tarda más, bajar `POR_LECTURA`.
+
+## 156. Los coordinadores se miden por el biométrico, no por AsisLock (2026-12-18)
+
+**Caso:** Jerson Felipe Limas (COORDINADOR CALL, CBAM WEB CALL BACK, ingreso 19-nov) salía Ausente todos los días
+aunque pasa el molinete a diario (AGENTES CLARO, mañana o tarde según el turno). `fuenteMarcaje.esCargoOperativo`
+contaba a los coordinadores como cargo de AsisLock (§83), así que el molinete los guardaba `ignorado / no_staff` y sin
+AsisLock el cierre los dejaba ausentes. El usuario: los coordinadores se miden por biométrico, no por AsisLock.
+
+- Igual que el backoffice (§139): `fuenteMarcaje.esCargoCoordinador` (`/COORDINADOR/`) y `esCargoSoloBiometrico`
+  (backoffice o coordinador), que `usaAsislock` revisa **primero**, antes de "si hoy tiene AsisLock". Así el molinete
+  acepta sus marcaciones en cualquier área (§150), Mi jornada y el monitor no les muestran pausas, y los Excel de
+  §136/§138 y el reporte diario los cuentan como biométrico.
+- `asislockService`: un login/logout de AsisLock de un coordinador se guarda `ignorado / solo_biometrico` y no toca la
+  jornada. **Se sigue mostrando** (el usuario: "si se conecta por AsisLock muestra los registros también, pero
+  principalmente se mide por biométrico"): la franja AsisLock de Mi jornada (ingreso, primer login, conectado), la
+  tabla "Registros de AsisLock" de la trazabilidad y el Excel de conexiones solo excluyen los `rechazado`. La
+  llegada, la ausencia y las horas salen del molinete. Frontend: `IngresoAsislock.jsx` rotula el motivo como
+  "Informativo: se mide por biométrico", en gris y no en naranja de alerta.
+- No cambia nada de lo que un coordinador **gestiona o ve** de su equipo (monitor, novedades, horarios, §86, §142-§147):
+  esta regla es solo de cómo se marca su propia asistencia.
+- Días pasados: `scripts/recuperarMarcacionesMolinete.js --coordinadores-guardadas [--aplicar]` (alias de
+  `--backoffice-guardadas`; las dos traen backoffice y coordinadores, `molineteMarcacionRepository.findIgnoradasDeSoloBiometrico`)
+  rehace en retroactivo las marcaciones guardadas como de agente desde el 4-dic; lo del backoffice ya registrado sale
+  `duplicado`. Antes del 4-dic (Jerson ingresó el 19-nov), exportación de ZKBio y `--archivo=… --retroactivo` (§139.1).
+- Los días pasados que ya tenían eventos de AsisLock los conservan (append-only); una marcación del molinete anterior
+  a esa entrada pasa a ser la entrada (§139.1).
+- Sin migración. 660 tests (`fuenteMarcaje`, `molinete`, `conexionesAgentes`, `entradasBiometrico`).
+
+**Despliegue:** backend (pull + `pm2 restart gestor-backend`), mejor fuera de turno: un coordinador con la jornada de
+hoy abierta por AsisLock deja de cerrarla por AsisLock y la cierra el molinete o el cierre nocturno. Después, en
+producción, `node scripts/recuperarMarcacionesMolinete.js --coordinadores-guardadas` (simulación) y con `--aplicar`.

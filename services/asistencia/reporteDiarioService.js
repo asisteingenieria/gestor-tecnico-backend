@@ -48,7 +48,7 @@ async function agregarHojas(libro, usersCompanyIds, desde, hasta) {
 
 const NOTAS = [
     ['Agentes', 'Marcan por AsisLock: la hora de llegada es su primer login. Del biométrico solo la primera y la última marcación del día (no los cruces), informativas.'],
-    ['Biométrico', 'Staff, backoffice y campañas sin AsisLock (Pymes): la llegada y la salida son las del molinete.'],
+    ['Biométrico', 'Staff, coordinadores, backoffice y campañas sin AsisLock (Pymes): la llegada y la salida son las del molinete.'],
     ['Fuente', 'De dónde salió la llegada: AsisLock, Biométrico, Portal, Ajuste del jefe o Cierre automático. "Sin conexión"/"Sin marcación": tenía turno y no hay ingreso.'],
     ['Diferencia', 'Retraso exacto frente a la entrada del turno (sin tolerancia). Estado tiempo: Cumplió o Retardo.'],
     ['Resultado final', 'Cumplió, el retardo (hh:mm:ss), Injustificada (ausente), la novedad de RRHH, Libre, Descanso, Sin cerrar, Sin registro o Sin horario.'],

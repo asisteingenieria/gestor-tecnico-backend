@@ -1,10 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { usaAsislock } = require('../../domain/asistencia/fuenteMarcaje');
+const { usaAsislock, esCargoSoloBiometrico } = require('../../domain/asistencia/fuenteMarcaje');
 
-test('agentes y coordinadores de campaña usan AsisLock', () => {
+test('agentes y asesores de campaña usan AsisLock', () => {
     assert.equal(usaAsislock({ cargo: 'AGENTE CALL CENTER', centroCosto: 'CBAT OUTBOUND' }), true);
-    assert.equal(usaAsislock({ cargo: 'COORDINADOR CALL', centroCosto: 'CBAH INBOUND' }), true);
+    assert.equal(usaAsislock({ cargo: 'ASESOR COMERCIAL', centroCosto: 'CBAH INBOUND' }), true);
 
     assert.equal(usaAsislock({ cargo: 'Agente', centroCosto: 'Operación Claro' }), true);
 });
@@ -42,5 +42,13 @@ test('backoffice: solo biométrico, aunque se conecte a AsisLock (§139)', () =>
     assert.equal(usaAsislock({ cargo: 'BACK OFFICE', centroCosto: 'HOGAR' }), false);
     assert.equal(usaAsislock({ cargo: 'COORDINADOR BACKOFFICE PE', centroCosto: 'CBAM WHATSAPP' }), false);
     assert.equal(usaAsislock({ cargo: 'BACKOFFICE', centroCosto: 'CBAT INBOUND', tieneAsislockHoy: true }), false);
-    assert.equal(usaAsislock({ cargo: 'COORDINADOR', centroCosto: 'CBAT INBOUND' }), true);
+    assert.equal(usaAsislock({ cargo: 'AGENTE CALL CENTER', centroCosto: 'CBAT INBOUND' }), true);
+});
+
+test('coordinadores: solo biométrico, aunque se conecten a AsisLock (§156)', () => {
+    assert.equal(usaAsislock({ cargo: 'COORDINADOR CALL', centroCosto: 'CBAM WEB CALL BACK' }), false);
+    assert.equal(usaAsislock({ cargo: 'COORDINADOR', centroCosto: 'CBAT INBOUND' }), false);
+    assert.equal(usaAsislock({ cargo: 'Coordinador Call', centroCosto: 'HOGAR', tieneAsislockHoy: true }), false);
+    assert.equal(esCargoSoloBiometrico('COORDINADOR CALL'), true);
+    assert.equal(esCargoSoloBiometrico('AGENTE CALL CENTER'), false);
 });

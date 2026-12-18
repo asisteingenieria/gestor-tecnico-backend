@@ -180,7 +180,7 @@ test('en un área por persona entra el staff y no el agente', () => {
     assert.equal(aceptarPorFicha({ cargo: 'JEFE DE OPERACIONES', centro_costo: 'DIRECCION OPERATIVA' }), true);
     assert.equal(aceptarPorFicha({ cargo: 'AUXILIAR DE SERVICIOS GENERALES', centro_costo: 'ADMINISTRATIVO' }), true);
     assert.equal(aceptarPorFicha({ cargo: 'AGENTE', centro_costo: 'CLARO HOGAR' }), false);
-    assert.equal(aceptarPorFicha({ cargo: 'COORDINADOR', centro_costo: 'CLARO HOGAR' }), false);
+    assert.equal(aceptarPorFicha({ cargo: 'COORDINADOR', centro_costo: 'CLARO HOGAR' }), true); // §156: biométrico
     assert.equal(aceptarPorFicha(null), false);
 });
 

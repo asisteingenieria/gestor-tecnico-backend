@@ -5,7 +5,7 @@ const horarioRepo = require('../../repositories/asistencia/horarioAsignadoReposi
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const { fichasPorCedula } = require('./fichaPorCedulaService');
 const empleadoRepo = require('../../repositories/asistencia/empleadoRepository');
-const { esCargoBackoffice } = require('../../domain/asistencia/fuenteMarcaje');
+const { esCargoSoloBiometrico } = require('../../domain/asistencia/fuenteMarcaje');
 const registroRepo = require('../../repositories/asistencia/asislockRegistroRepository');
 const loginBiometricoRepo = require('../../repositories/asistencia/loginBiometricoRepository');
 const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository');
@@ -125,9 +125,10 @@ async function procesarEventoEnTransaccion({ registro, evento, hora, instante, f
         if (empleados.length > 1) return finalizar('rechazado', { motivo: 'cedula_ambigua' });
         const usersCompanyId = empleados[0];
 
-        // El backoffice se mide solo por el biométrico (§139): su AsisLock se guarda, pero no toca la jornada.
+        // Backoffice y coordinadores se miden solo por el biométrico (§139, §156): su AsisLock se guarda, pero no
+        // toca la jornada.
         const ficha = await empleadoRepo.findActivo(usersCompanyId, conn);
-        if (ficha && esCargoBackoffice(ficha.cargo)) {
+        if (ficha && esCargoSoloBiometrico(ficha.cargo)) {
             return finalizar('ignorado', { usersCompanyId, jornadaId: null, motivo: 'solo_biometrico' });
         }
 

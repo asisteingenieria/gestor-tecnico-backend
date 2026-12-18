@@ -27,12 +27,15 @@
  * ya marca por molinete según su ficha (staff o centro de costo de Pymes):
  *   node scripts/recuperarMarcacionesMolinete.js --archivo=pymes.csv --retroactivo [--aplicar]
  *
- * Agentes (§154): quien según su ficha marca por AsisLock (agente, asesor, coordinador) solo queda con la marcación
+ * Agentes (§154): quien según su ficha marca por AsisLock (agente, asesor) solo queda con la marcación
  * informativa, con su ficha y sin jornada, como en la lectura en vivo (§137); nunca le abre ni le cierra la jornada.
  *
  * Backoffice (§139): pasó a medirse solo por el biométrico. Sus marcaciones que quedaron guardadas como de agente
  * (desde el 2026-12-04, cuando se empezaron a copiar las áreas de agentes) se rehacen sin archivo, en retroactivo:
  *   node scripts/recuperarMarcacionesMolinete.js --backoffice-guardadas [--aplicar]
+ *
+ * Coordinadores (§156): igual que el backoffice; la misma opción trae a los dos (lo ya registrado sale duplicado):
+ *   node scripts/recuperarMarcacionesMolinete.js --coordinadores-guardadas [--aplicar]
  */
 require('dotenv').config({ quiet: true });
 const fs = require('fs');
@@ -66,11 +69,11 @@ const FORMATO = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/;
 
 async function main() {
     const aplicar = process.argv.includes('--aplicar');
-    const backoffice = process.argv.includes('--backoffice-guardadas');
+    const backoffice = process.argv.includes('--backoffice-guardadas') || process.argv.includes('--coordinadores-guardadas');
     const ruta = leerArgumento('archivo');
-    if (!ruta && !backoffice) throw new Error('Falta --archivo=ruta.csv (o --backoffice-guardadas)');
+    if (!ruta && !backoffice) throw new Error('Falta --archivo=ruta.csv (o --coordinadores-guardadas)');
     const retroactivo = backoffice || process.argv.includes('--retroactivo');
-    const marcaciones = backoffice ? await molineteService.marcacionesGuardadasDeBackoffice() : leerArchivo(ruta);
+    const marcaciones = backoffice ? await molineteService.marcacionesGuardadasSoloBiometrico() : leerArchivo(ruta);
     const malas = marcaciones.filter((m) => !m.unique_key || !FORMATO.test(m.event_time || '') || !FORMATO.test(m.create_time || ''));
     if (malas.length) throw new Error(`${malas.length} fila(s) sin unique_key o con fechas que no son AAAA-MM-DD HH:MM:SS (la primera: ${JSON.stringify(malas[0])})`);
 
