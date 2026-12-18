@@ -85,7 +85,7 @@ async function findById(id, conn = db) {
 async function findDias(solicitudIds, conn = db) {
     if (solicitudIds.length === 0) return [];
     const [filas] = await conn.query(
-        `SELECT d.*, DATE_FORMAT(d.fecha, '%Y-%m-%d') AS fecha, ${nombreDe('uc')} AS empleado, hp.nombre AS plantilla
+        `SELECT d.*, DATE_FORMAT(d.fecha, '%Y-%m-%d') AS fecha, ${nombreDe('uc')} AS empleado, uc.numero_identificacion AS cedula, hp.nombre AS plantilla
          FROM solicitud_cambio_turno_dia d
          JOIN users_company uc ON uc.id = d.users_company_id
          LEFT JOIN horario_plantilla hp ON hp.idhorario_plantilla = d.horario_plantilla_id

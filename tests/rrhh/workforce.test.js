@@ -93,7 +93,7 @@ test('novedades de asistencia en Excel: una fila por empleado y día, con turno 
     const filas = filasCambiosTurno([{
         idsolicitud_cambio_turno: 5, tipo: 'libre', estado: 'aprobada', creado_en: new Date('2026-11-26T15:30:00Z'),
         solicitante: 'Coord', aprobador: 'Jefe', motivo: 'Cita', dias: [
-            { empleado: 'Marta', fecha: '2026-11-27', es_descanso: 1, anterior_es_descanso: 0, anterior_hora_entrada: '08:00:00', anterior_hora_salida: '17:00:00' },
+            { empleado: 'Marta', cedula: '9000000002', fecha: '2026-11-27', es_descanso: 1, anterior_es_descanso: 0, anterior_hora_entrada: '08:00:00', anterior_hora_salida: '17:00:00' },
             { empleado: 'Pedro', fecha: '2026-11-27', es_descanso: 0, hora_entrada: '10:00:00', hora_salida: '19:00:00' }
         ]
     }]);
@@ -104,6 +104,8 @@ test('novedades de asistencia en Excel: una fila por empleado y día, con turno 
     assert.equal(filas[0]['Turno nuevo'], 'Descanso');
     assert.equal(filas[1]['Turno nuevo'], '10:00 - 19:00');
     assert.equal(filas[1].Fecha, '27/11/2026');
+    assert.equal(filas[0]['Cédula'], '9000000002'); // §159
+    assert.equal(filas[1]['Cédula'], '');
 });
 
 test('personal laboral: búsqueda sin tildes y filtro de campaña como en la pantalla', () => {
