@@ -6568,6 +6568,49 @@ financiera y Workforce) trae la columna **Cédula** antes de **Empleado**, en ca
 la escribe como texto (no se vuelve número ni pierde ceros). Sin migración ni cambio de frontend. 660 tests; en local,
 12 de 12 filas con cédula.
 
+## 160. Malla: máximo 42 h y los tres casos del domingo (2026-12-18)
+
+**Pedido:** cambiar las reglas del cargue de la malla de los jefes (y de Workforce, que usa las mismas). Reemplaza el
+"exactamente 42 h" de §90 y el reparto 90 %/115 % del domingo de §107.
+
+| Caso | Semana | Horas que cuentan para las 42 | Domingo |
+|---|---|---|---|
+| 1 | Lunes a domingo sin ningún descanso | Lunes a sábado | Todo extra dominical al **115 %** |
+| 2 | Descansa el domingo | Lunes a sábado | — |
+| 3 | Descansa algún día entre semana y trabaja el domingo | Lunes a domingo | Todo dominical al **90 %** |
+
+- **Máximo 42 h, no exactamente 42:** menos también carga (ya no hay "le faltan"). Pasarse en cualquier caso no carga
+  nada (todo o nada, §90).
+- **Caso 1, decidido con el usuario:** aunque de lunes a sábado sumen menos de 42 h (p. ej. 38 h), el domingo entero va
+  al 115 %. El domingo ya no "completa" las 42 h al 90 %.
+- **Festivos:** ver §160.1, que reemplaza la exclusión de §129.
+- **Descanso** = cualquier día con 0 horas: DESCANSO, libre aprobado (§86), festivo sin horas. En el reporte de horas
+  extra, un día de la semana sin horario cargado también cuenta como descanso, así que ese domingo va al 90 %.
+- **Código:** `semanaMalla.horasDeSemana` (ordinarias, `sinDescanso`) y `clasificarDomingo({ minutosDomingo, sinDescanso })`,
+  usadas por `validarSemanas` (malla) y `domingosDetallados` (reporte de horas extra, que ya no necesita el parámetro
+  de 42 h). Los domingos traen `sin_descanso` y `minutos_semana` = las horas que cuentan (lunes a sábado en el caso 1).
+- **Plantilla:** la hoja Instrucciones trae las reglas 8-12 (máximo, los tres casos y festivos).
+- **Frontend:** `CargarMallaModal` muestra el recuadro "Reglas de la malla" (abierto antes de subir, plegado en la
+  vista previa). La pestaña pasa a "Se pasan de 42 h". La pestaña Domingos tiene la columna Caso.
+- El reporte de horas extra recalcula los domingos ya pasados con la regla nueva (se calcula en vivo, no se guarda). Un
+  domingo de diciembre sin descanso en su semana que antes salía parte al 90 % ahora sale todo al 115 %.
+- Sin migración. 660 tests.
+
+### 160.1 Los festivos cuentan dentro de las 42 h, sin ser obligatorios (2026-12-18)
+
+Decidido con el usuario: las horas de un festivo trabajado **cuentan dentro de las 42 h**, pero no es obligatorio
+trabajarlo. Reemplaza §129, que las sacaba de la cuenta.
+
+- Si se trabaja, se paga con el recargo festivo de siempre: 90 %, hasta lo programado (§130).
+- Si no se trabaja (descanso o sin horas), cuenta como el descanso de la semana. Con eso la semana queda en caso 2 o 3,
+  y el domingo trabajado va al 90 %.
+- El mensaje del desajuste dice "Suma 46 h, con las 8 h del festivo: se pasa 4 h".
+- `semanaMalla.horasDeSemana` ya no resta `minutosEnFestivo` y solo lo informa.
+- La instrucción 12 de la plantilla y el recuadro de reglas del modal lo dicen.
+- **Consecuencia:** la semana de Bryan Galeano de §129 (21-27 dic: 46 h con el festivo del 25, sábado descanso y
+  domingo 8 h) hoy no cargaría. La malla de diciembre ya está cargada en producción y no se vuelve a validar.
+- Sin migración. 660 tests.
+
 ## 161. Workforce: los días con novedad de RRHH no salen "sin horario" (2026-12-21)
 
 **Caso:** un empleado de Tecnología tenía horario hasta el martes de la semana y vacaciones desde el miércoles, ya
