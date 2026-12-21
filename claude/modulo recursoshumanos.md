@@ -3503,6 +3503,34 @@ Pedido: "el pasivo vacacional lo pueden ver los jefes y directores pero solo la 
 - **Mismo cálculo que RRHH:** `calcular(..., { corteExcel })` recibe la fecha de corte general del Excel (`PasivoVacacional.fechaCorteExcel`), para que la regla de §58.5 no dependa de quién esté en el equipo.
 - Sin migración. Prueba en `tests/rrhh/pasivoVacacional.test.js` (439 tests). Probado contra la BD local: un jefe con 156 personas, otro con 128, un coordinador con 1 y una ficha sin equipo (0).
 
+### 58.7 Saldos ajustados por Gestión Humana como ajuste de financiera (2026-12-21)
+
+Gestión Humana mandó "Vacaciones validacion.xlsx": 24 personas con el pasivo revisado al **21-dic-2026**, con las mismas
+columnas del Excel de §58. Barranquilla está en las filas 19-25.
+
+Si se cargan con `cargarPasivoVacacional.js` tal cual, quedan con origen `excel` y corte 21-dic. Eso movería el **corte
+general**, que sale del saldo `excel` más reciente (hoy 19-nov-2026) y decide quién sale "con observación" (§58.5), y
+cambiaría esa marca a personas que no están en el archivo. Por eso el script tiene ahora `--como-ajuste`:
+- Cada fila entra con `PasivoVacacional.ajustarSaldo`, lo mismo que hace financiera desde la pantalla. Queda con origen
+  `financiera`, la nota con el archivo y el corte, y el antes/después en `vacaciones_saldo_ajuste`.
+- Reemplaza también los saldos que financiera ya había ajustado: el archivo es el ajuste más reciente.
+- Hace las mismas verificaciones del Excel: ingreso igual al de la ficha, y días trabajados, acumulados y pasivo
+  iguales a lo que calcula el sistema. La simulación muestra el pasivo antes y después de cada persona.
+- `--usuario <users.id>` deja a una persona de financiera como autora del ajuste.
+
+Las vacaciones programadas del archivo (Giovanny Ospina 13, Laura Betancourt 15) **no se guardan**: salen de las
+novedades de Vacaciones posteriores al corte. Si no están registradas como novedad, el "Total" no las descuenta.
+El Excel muestra el pasivo redondeado (11); el sistema guarda los decimales (11,46).
+
+En local: 17 de 24 cargadas, porque las 7 de Barranquilla no tienen ficha en la base local. Su pasivo al 21-dic coincide
+con el archivo y el corte general sigue en el 19-nov.
+
+Producción, después del pull. El archivo lleva cédulas: se copia a `/root`, no al repo, y se borra al terminar.
+```
+node scripts/cargarPasivoVacacional.js --excel "/root/Vacaciones validacion.xlsx" --como-ajuste            # simula
+node scripts/cargarPasivoVacacional.js --excel "/root/Vacaciones validacion.xlsx" --como-ajuste --aplicar
+```
+
 ## 60. Fechas reales en los Excel descargables (2026-11-20, pedido del usuario, imagen AjusteExcel)
 
 Las fechas salían como texto 'dd/mm/aaaa' y el filtro de Excel las mostraba como una lista plana. Ahora son fechas de
