@@ -12,6 +12,14 @@
  * - Idempotente: volver a correrlo actualiza el corte con lo del Excel. No pisa un saldo que financiera ajustó desde
  *   la pantalla (origen 'financiera', migración 108, §58.2), salvo con --forzar.
  * - --reporte deja un CSV fila por fila (lleva cédulas: guardarlo fuera del repo).
+ *
+ * Saldos ajustados por Gestión Humana para unas pocas personas (claude/modulo recursoshumanos.md §58.7):
+ *   node scripts/cargarPasivoVacacional.js --excel "<ruta>/Vacaciones validacion.xlsx" --como-ajuste [--usuario <users.id>] [--aplicar]
+ * - Cada fila entra como ajuste de financiera (PasivoVacacional.ajustarSaldo, igual que desde la pantalla): origen
+ *   'financiera', nota con el archivo y el corte, e historial antes/después en vacaciones_saldo_ajuste.
+ * - No mueve el corte general del Excel (el que decide "con observación", §58.3): ese sale solo de los saldos 'excel'.
+ * - Reemplaza también los saldos que financiera ya había ajustado: el archivo es el ajuste más reciente.
+ * - --usuario: el users.id de financiera que queda como autor del ajuste (sin él queda vacío).
  */
 require('dotenv').config();
 const fs = require('fs');
@@ -25,6 +33,9 @@ const rutaExcel = valor('--excel');
 const rutaReporte = valor('--reporte');
 const aplicar = args.includes('--aplicar');
 const forzar = args.includes('--forzar');
+const comoAjuste = args.includes('--como-ajuste');
+const usuarioAjuste = valor('--usuario') ? Number(valor('--usuario')) : null;
+const PasivoVacacional = require('../models/PasivoVacacional');
 
 if (!rutaExcel) {
     console.error('Uso: node scripts/cargarPasivoVacacional.js --excel <archivo.xlsx> [--reporte <csv>] [--aplicar]');
@@ -89,7 +100,7 @@ async function main() {
         if (!casi(calc.pasivo_dias, r.pasivo)) diferencias.push(`pasivo ${calc.pasivo_dias} vs ${r.pasivo}`);
         if (diferencias.length) { fila.estado = 'no_coincide'; fila.detalle = diferencias.join('; '); continue; }
 
-        if (ficha.saldo_origen === 'financiera' && !forzar) {
+        if (ficha.saldo_origen === 'financiera' && !forzar && !comoAjuste) {
             fila.estado = 'ajustado_financiera';
             fila.detalle = 'Financiera ya ajustó este saldo en la pantalla; no se pisa (usar --forzar para reemplazarlo)';
             continue;
@@ -116,8 +127,43 @@ async function main() {
         console.log(`Reporte: ${rutaReporte}`);
     }
 
+    if (comoAjuste) {
+        // Antes/después de cada persona a la fecha de corte del archivo (sin las novedades: solo el saldo).
+        const ids = cargables.map((f) => f.ficha.id);
+        const [saldos] = ids.length
+            ? await db.query('SELECT users_company_id, fecha_corte, dias_disfrutados_corte, dias_compensados, origen FROM vacaciones_saldo WHERE users_company_id IN (?)', [ids])
+            : [[]];
+        const saldoDe = new Map(saldos.map((s) => [s.users_company_id, s]));
+        console.log('\nComo ajuste de financiera (pasivo en días a la fecha de corte del archivo):');
+        for (const f of cargables) {
+            const r = f.registro;
+            const antes = saldoDe.get(f.ficha.id);
+            const pasivoAntes = antes
+                ? P.calcularEmpleado({ fecha_ingreso: P.iso(f.ficha.fecha_ingreso) }, antes, [], r.fecha).pasivo_dias
+                : null;
+            console.log(`  fila ${f.fila} ${f.nombre}: ${antes ? `${pasivoAntes} (saldo ${antes.origen} al ${P.iso(antes.fecha_corte)})` : 'sin saldo'} → ${P.redondear(r.pasivo)}`
+                + (r.programadas ? ` · trae ${r.programadas} días programados: deben estar como novedad de Vacaciones` : ''));
+        }
+    }
+
     if (!aplicar) {
         console.log('\nSimulación: no se escribió nada. Repetir con --aplicar para cargar.');
+        return;
+    }
+
+    if (comoAjuste) {
+        const archivo = rutaExcel.split(/[\\/]/).pop();
+        const nota = `Validación de vacaciones de Gestión Humana (${archivo}), corte ${cargables[0]?.registro.fecha ?? ''}`;
+        for (const f of cargables) {
+            const r = f.registro;
+            await PasivoVacacional.ajustarSaldo(f.ficha.id, {
+                fecha_corte: r.fecha,
+                dias_disfrutados: P.redondear(r.disfrutados),
+                dias_compensados: P.redondear(r.compensados),
+                nota
+            }, usuarioAjuste);
+        }
+        console.log(`\nAplicado como ajuste de financiera: ${cargables.length} saldos.`);
         return;
     }
 
