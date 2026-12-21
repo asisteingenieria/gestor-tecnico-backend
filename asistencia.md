@@ -6742,7 +6742,22 @@ salida programada, las cierra con `cierreService.normalizarJornada`: salida a la
 - Un sábado a las 5:00 dice desde qué hora puede marcar; a las 23:00, que el turno terminó. Quien no está en la lista no
   ve el panel.
 
-**Hueco que ya existía:** `POST /mi-jornada/entrada` y `/salida` (las de antes) siguen abiertos a cualquier cuenta de
-empleado, sin esta regla. Ninguna pantalla los usa; los usa la prueba e2e. Conviene cerrarlos aparte.
+**Entrada por el portal:** la antigua `POST /mi-jornada/entrada` se cerró en §165.
 
 Migración 126 (va ANTES del código). 673 tests.
+
+## 165. Sin entrada por el portal
+
+`POST /api/asistencia/mi-jornada/entrada` dejaba abrir la jornada a cualquier cuenta de empleado, a cualquier hora y
+sin regla. Ninguna pantalla lo usaba desde que la abren AsisLock y el molinete. Se **quitó** la ruta, que ahora
+responde 404, junto con `marcajeController.marcarEntrada` y `asistenciaService.marcarEntrada` del frontend. La jornada
+la abren:
+- AsisLock (agentes);
+- el molinete (staff);
+- en los días en casa, el panel del portal (`/mi-jornada/casa/entrada`, §164, con su regla).
+
+**Sigue igual**, porque la usa la pantalla "Mi jornada": la salida (`/mi-jornada/salida`) y las pausas de baño y
+almuerzo (`/mi-jornada/pausa`). Estas solo actúan sobre una jornada ya abierta.
+
+La prueba e2e abre las jornadas con `marcajeService.marcarEntrada` (el mismo servicio de §164) y verifica que la ruta
+vieja da 404. Sin migración. 673 tests.

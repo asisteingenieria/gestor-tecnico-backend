@@ -88,7 +88,8 @@ router.use(verifyToken);
 router.get('/mi-horario', canRegistrarAsistencia, validar(rangoQuerySchema), asyncHandler(consultaController.miHorario));
 router.get('/mi-calendario', canRegistrarAsistencia, validar(rangoQuerySchema), asyncHandler(consultaController.miCalendario));
 router.get('/mi-jornada/hoy', canRegistrarAsistencia, asyncHandler(consultaController.estadoDeHoy));
-router.post('/mi-jornada/entrada', canRegistrarAsistencia, asyncHandler(marcajeController.marcarEntrada));
+// POST /mi-jornada/entrada ya no existe (§165): la jornada la abren AsisLock, el molinete o, los días en casa, el
+// panel del portal (/mi-jornada/casa/entrada, §164). La salida y las pausas de "Mi jornada" siguen.
 router.post('/mi-jornada/pausa', canRegistrarAsistencia, validar(iniciarPausaSchema), asyncHandler(marcajeController.iniciarPausa));
 router.post('/mi-jornada/pausa/fin', canRegistrarAsistencia, asyncHandler(marcajeController.finalizarPausa));
 router.post('/mi-jornada/salida', canRegistrarAsistencia, asyncHandler(marcajeController.marcarSalida));
