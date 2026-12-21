@@ -3,7 +3,6 @@ const horaExtraRepo = require('../../repositories/asistencia/horaExtraRepository
 const horaExtraService = require('./horaExtraService');
 const cumplimiento = require('../../domain/asistencia/cumplimientoHoraExtra');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
-const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
 const festivoRepo = require('../../repositories/asistencia/festivoRepository');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
@@ -334,21 +333,18 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
         })
         .filter(({ r }) => r.estado !== 'programada' && (!soloPagables || cumplimiento.esPagable(r.estado)));
     if (evaluados.length === 0) return [];
-    const { horas_semanales_malla: horasSemana } = await parametroRepo.obtener();
-    if (!Number.isFinite(horasSemana) || horasSemana <= 0) return []; // sin la 110 no hay con qué separar el 115 %
     const ids = [...new Set(evaluados.map(({ d }) => d.users_company_id))];
     const primerLunes = semanaMalla.lunesDe(evaluados.map(({ d }) => d.fecha).sort()[0]);
     const horarios = await horarioAsignadoRepo.findRangoPorEmpleados(ids, primerLunes, hasta);
-    // Lo trabajado en festivos no cuenta para las 42 h de la semana (§129).
+    // Festivos de la semana: un festivo sin horas es descanso y el trabajado se informa aparte (§160.1).
     const festivos = await festivoRepo.sonFestivos([...new Set(horarios.map((h) => fechaTexto(h.fecha)))]);
     const pagables = ({ r }) => (cumplimiento.esPagable(r.estado) ? r.minutos_trabajados : 0);
-    // Domingos: 90 % o 115 % según la semana (§107). Festivos de lunes a sábado: todo al 90 % (§130).
+    // Domingos: 90 % con descanso en la semana, 115 % sin ninguno (§160). Festivos de lunes a sábado: todo al 90 % (§130).
     const soloDomingos = evaluados.filter(({ d }) => d.es_domingo !== false);
     const porDomingo = new Map(semanaMalla.domingosDetallados({
         festivos,
         domingos: soloDomingos.map((e) => ({ users_company_id: e.d.users_company_id, fecha: e.d.fecha, minutos_trabajados: pagables(e) })),
-        horarios,
-        minutosSemana: horasSemana * 60
+        horarios
     }).map((x, i) => [soloDomingos[i], x]));
     return evaluados.map((e) => {
         const { d, r } = e;

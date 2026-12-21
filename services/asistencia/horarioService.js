@@ -348,7 +348,7 @@ async function planDeMallaCon({ buffer, rango = null, equipoDe, plantillasDe = n
         plan.plantillasNuevas = [];
         for (const f of plan.filas) { f.plantillaNueva = null; f.plantilla = null; }
     }
-    // 42 h por semana (§90) y los domingos al 90 % o 115 % (§107). La carga retroactiva (§76) no lo exige: corrige días
+    // Máximo 42 h ordinarias por semana y los domingos al 90 % o 115 % (§90, §160). La carga retroactiva (§76) no lo exige: corrige días
     // que ya pasaron. Workforce (§78) tampoco en las semanas que ya terminaron: solo desde el lunes de esta semana.
     plan.semanas = rango ? { desajustes: [], sinValidar: [], domingos: [] }
         : await validarSemanasDelPlan(plan, semanaCompleta(hoyReal, hoyReal).lunes);
@@ -460,8 +460,11 @@ const INSTRUCCIONES = (desde, hasta) => [
     ['5. Las filas que dejes sin Entrada, Salida ni Novedad no se cargan: ese día queda como estaba.'],
     ['6. No cambies Cedula ni Fecha. Nombre, Cargo y Centro de costo son informativos.'],
     ['7. Los turnos que cruzan la medianoche (salida antes de la entrada) no se pueden cargar.'],
-    ['8. Cada persona debe sumar exactamente 42 horas por semana (lunes a domingo, sin el almuerzo). Si una sola persona no cuadra, no se carga nada y la vista previa dice qué filas corregir. Las semanas con vacaciones, incapacidad u otra novedad no se revisan. En una semana con festivo no se exigen las 42 horas, solo no pasarse.'],
-    ['9. Domingos: si se programa el domingo y la semana suma 42 horas, el domingo se paga como dominical al 90 %. Solo se puede pasar de 42 horas si trabaja el domingo y no descansa ningún día de la semana: lo que pasa de 42 (hasta las horas del domingo) va como extra dominical al 115 % y el resto del domingo al 90 %. Pasarse con algún descanso no se carga.'],
+    ['8. Horas por semana (lunes a domingo, sin el almuerzo): máximo 42 horas ordinarias. Si son menos, también carga. Si una sola persona se pasa, no se carga nada y la vista previa dice qué filas corregir. Las semanas con vacaciones, incapacidad u otra novedad no se revisan.'],
+    ['9. Caso 1 - Trabaja de lunes a domingo sin ningún descanso: las 42 horas se cuentan de lunes a sábado y todo el domingo se paga como extra dominical al 115 %.'],
+    ['10. Caso 2 - Descansa el domingo: las 42 horas se cuentan de lunes a sábado.'],
+    ['11. Caso 3 - Descansa cualquier día entre semana y trabaja el domingo: el domingo cuenta dentro de las 42 horas y se paga como dominical al 90 %.'],
+    ['12. Festivos: sus horas cuentan dentro de las 42, pero no es obligatorio trabajarlos. Si se trabajan, se pagan con el recargo festivo. Un festivo sin horas cuenta como día de descanso.'],
     [],
     ['Cuando termines, súbela en Horarios → Cargar malla. Primero verás una vista previa y después la aplicas.']
 ];
@@ -724,7 +727,7 @@ async function cargarMallaRetroactiva({ directorUsersCompanyId, buffer, desde, h
 // --- Horarios de Workforce (claude/modulo recursoshumanos.md §67) -----------------------------------------------
 // Workforce no tiene ficha ni equipo: ve, asigna y edita los horarios de cualquier empleado vigente, por campaña y
 // centro de costo. Sin plantillas propias: los turnos quedan sin plantilla. La malla en Excel sigue las mismas reglas
-// que la del jefe (42 h por semana y domingos de §107, todo o nada, §90) desde el lunes de esta semana.
+// que la del jefe (máximo 42 h por semana y domingos de §160, todo o nada, §90) desde el lunes de esta semana.
 // Días pasados (recursoshumanos §78): solo Workforce, hasta 62 días atrás. Cada día pasado que se asigna, edita o
 // trae la malla se recalcula en la misma transacción (recalculoDiaService) y la respuesta trae la verificación de
 // cada día: puntual, tarde, ausente, novedad de RRHH, descanso o trabajo en descanso, y si cambió.
@@ -1017,8 +1020,8 @@ async function previsualizarMallaWorkforce({ buffer }) {
 }
 
 /**
- * Aplica la malla de Workforce en una transacción: guarda los horarios y recalcula los días pasados. Si una persona no
- * cuadra las 42 h en una semana de esta semana en adelante, no se carga nada (§90).
+ * Aplica la malla de Workforce en una transacción: guarda los horarios y recalcula los días pasados. Si una persona se
+ * pasa de las 42 h en una semana de esta semana en adelante, no se carga nada (§90, §160).
  */
 async function aplicarMallaWorkforce({ buffer, creadoPor }) {
     const { plan, hoy, equipo } = await planMallaWorkforce(buffer);
