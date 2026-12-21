@@ -74,7 +74,7 @@ async function procesarEnTransaccion(fila, ahora) {
         const motivoHora = asislock.motivoRechazoHora(instante, ahora, params);
         if (motivoHora) return finalizar('rechazado', { motivo: motivoHora });
 
-        const empleados = copia.cedula ? await empleadoRepo.findPorNumeroIdentificacion(copia.cedula, conn) : [];
+        const empleados = copia.cedula ? await fichasPorCedula(copia.cedula, conn) : [];
         if (empleados.length === 0) return finalizar('rechazado', { motivo: 'empleado_no_encontrado' });
         if (empleados.length > 1) return finalizar('rechazado', { motivo: 'cedula_ambigua' });
         const usersCompanyId = empleados[0];
@@ -358,7 +358,7 @@ async function recuperarMarcaciones({ marcaciones, aplicar = false, retroactivo 
     };
     for (const fila of filas) {
         const cedula = asislock.normalizarCedula(fila.cedula);
-        const fichas = cedula ? await empleadoRepo.findPorNumeroIdentificacion(cedula) : [];
+        const fichas = cedula ? await fichasPorCedula(cedula) : [];
         const agente = fichas.length === 1 && await esAgente(fichas[0]);
         if (!aplicar) {
             salida.push({ fila, ya_copiada: agente ? Boolean(await marcacionRepo.findCopiaPorUniqueKey(fila.unique_key)) : await yaCopiada(fila.unique_key), fichas, agente });
