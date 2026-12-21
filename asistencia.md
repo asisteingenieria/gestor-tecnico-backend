@@ -6632,3 +6632,36 @@ registradas en RRHH. Igual salía en "¿Quién no tiene horario?" de Workforce c
 - En local: Jean Paul Gutiérrez (Tecnología, vacaciones desde el 23-dic) queda solo con el 21 y el 22, que no tienen
   horario en la base local.
 - Sin migración. 661 tests.
+
+## 162. Extranjeros registrados como PA con el prefijo 600 y la identificación secundaria
+
+**Caso.** Jessika Belen Lugo Colina (MOVIL, centro 2411113 CBAM WEB CALL BACK), en RRHH con **PA 6006407231** y la
+secundaria 92521331. Sale ausente todo diciembre aunque trabaja. RRHH la guardó con el prefijo 600, como a los PPT, pero
+con tipo **Pasaporte**. Cuando AsisLock (o el molinete) la manda con los 7 dígitos (`6407231`) o con la cédula
+venezolana (`92521331`), no se encuentra la ficha. El cruce del 600 de §69 solo buscaba entre fichas tipo PPT, así que
+cada login queda rechazado como `empleado_no_encontrado` y el día cierra como ausencia.
+
+**Cambio** (`services/asistencia/fichaPorCedulaService.js`, `repositories/asistencia/empleadoRepository.js`). La ficha de
+una cédula se busca así:
+1. la identificación exacta;
+2. con 7 dígitos, la forma con el 600 entre fichas **PPT, PA o PEP** (antes solo PPT);
+3. la **identificación secundaria**, como ya hacía el cargue de la Red Maestra (§73.5).
+
+El molinete (lectura en vivo y recuperación de `recuperarMarcacionesMolinete.js`) usa ahora la misma búsqueda; antes solo
+buscaba la cédula exacta. En local, `6407231`, `92521331` y `6006407231` dan la misma ficha. Hoy no hay identificaciones
+secundarias repetidas entre fichas.
+
+**Lo que ya rechazó AsisLock** se recupera en producción con el script de §69, que usa esta búsqueda. Va con la cédula
+tal como la manda AsisLock; si no se sabe, se pasan las dos:
+```
+node scripts/recuperarRechazadosAsislock.js --cedulas=6407231,92521331 --desde=2026-12-01            # muestra qué haría
+node scripts/recuperarRechazadosAsislock.js --cedulas=6407231,92521331 --desde=2026-12-01 --aplicar
+```
+
+**Híbrido** (presencial sábado y domingo, en casa entre semana) no necesita nada nuevo. La modalidad va por día en la
+malla, en la columna "Modelo Trabajo" (Presencial / Trabajo en casa, §58), y AsisLock la consulta por día. Como es
+agente, su jornada siempre la lleva AsisLock, también los días presenciales. El paso por el molinete de esos días se ve
+junto a la entrada, como el de cualquier agente presencial (§137). La modalidad "Remoto" de la ficha solo es el valor
+por defecto de los días que la malla no dice.
+
+Sin migración. 661 tests.

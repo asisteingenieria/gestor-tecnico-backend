@@ -10,14 +10,25 @@ async function findPorNumeroIdentificacion(numero, conn = db) {
     return filas.map((f) => f.id);
 }
 
-// Fichas tipo PPT (Permiso por Protección Temporal) con ese número (asistencia.md §69).
+// Fichas de extranjeros (PPT, pasaporte o PEP) con ese número (asistencia.md §69). RRHH también guarda con el
+// prefijo 600 a personas registradas como PA, no solo como PPT (caso Jessika Lugo, PA 6006407231, §162).
+const TIPOS_CON_PREFIJO_600 = ['PPT', 'PA', 'PEP'];
 async function findPptPorNumero(numero, conn = db) {
     const [filas] = await conn.query(
         `SELECT uc.id
            FROM users_company uc
            JOIN tipo_identificacion ti ON ti.idtipo_identificacion = uc.tipo_identificacion_idtipo_identificacion
-          WHERE uc.numero_identificacion = ? AND ti.codigo = ?`,
-        [numero, 'PPT']
+          WHERE uc.numero_identificacion = ? AND ti.codigo IN (?)`,
+        [numero, TIPOS_CON_PREFIJO_600]
+    );
+    return filas.map((f) => f.id);
+}
+
+// Fichas con esa identificación secundaria (p. ej. principal PA y cédula venezolana como secundaria, §162).
+async function findPorIdentificacionSecundaria(numero, conn = db) {
+    const [filas] = await conn.query(
+        'SELECT id FROM users_company WHERE numero_identificacion_secundaria = ?',
+        [numero]
     );
     return filas.map((f) => f.id);
 }
@@ -165,4 +176,4 @@ async function findNumerosRetirados(numeros, conn = db) {
     return filas.map((f) => f.numero);
 }
 
-module.exports = { findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };
+module.exports = { findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findPorIdentificacionSecundaria, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };
