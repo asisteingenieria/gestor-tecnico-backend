@@ -6567,3 +6567,25 @@ financiera y Workforce) trae la columna **Cédula** antes de **Empleado**, en ca
 `solicitudCambioTurnoRepository.findDias` suma `uc.numero_identificacion AS cedula` y `reportesExcel.filasCambiosTurno`
 la escribe como texto (no se vuelve número ni pierde ceros). Sin migración ni cambio de frontend. 660 tests; en local,
 12 de 12 filas con cédula.
+
+## 161. Workforce: los días con novedad de RRHH no salen "sin horario" (2026-12-21)
+
+**Caso:** un empleado de Tecnología tenía horario hasta el martes de la semana y vacaciones desde el miércoles, ya
+registradas en RRHH. Igual salía en "¿Quién no tiene horario?" de Workforce con esos días como faltantes.
+
+- **Regla:** un día dentro de una novedad de RRHH (vacaciones, incapacidad, licencia…) cuenta como cubierto, igual
+  que en la cobertura de la malla (§110). Pura en `horarioWorkforce.diasCubiertos`, con test.
+- `sinHorarioWorkforce`, y por él `sinHorarioTodasCampanias` (Director de Tecnología) y su Excel (§132), cuentan con
+  `novedadEquipoRepo.vigentesDe`. Si la persona tiene horario hasta el martes y novedad desde el miércoles, ya no
+  aparece.
+- `horariosWorkforce` devuelve además `novedades`: tipo y fechas, sin diagnóstico. La grilla (`HorariosWorkforce.jsx`)
+  muestra el tipo en la celda (p. ej. "Vacaciones"). Esos días no cuentan en "Días sin horario", ni en "Faltan N días ·
+  le toca a…" (§158), ni en el filtro "Solo personas sin horario".
+- **Todos los que ven horarios de otros:** las marcas de la grilla de Horarios (`marcasDe`, usado por
+  `/horarios/marcas` de jefes, directores y Director de Tecnología, y por `/equipo/horarios/marcas` del coordinador)
+  traen `novedades`. `GestionHorarios.jsx` las usa igual que la grilla de Workforce: tipo en la celda, sin contar en
+  "Días sin horario" ni en el filtro. El modal "¿Quién no tiene horario?" del Director de Tecnología ya usa
+  `sinHorarioWorkforce`, y la cobertura que ve el jefe después de cargar la malla ya las consideraba (§110).
+- En local: Jean Paul Gutiérrez (Tecnología, vacaciones desde el 23-dic) queda solo con el 21 y el 22, que no tienen
+  horario en la base local.
+- Sin migración. 661 tests.

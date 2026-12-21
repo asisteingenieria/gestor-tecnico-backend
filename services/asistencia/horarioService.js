@@ -185,17 +185,19 @@ async function marcasDeHorarios({ directorUsersCompanyId, desde, hasta, alcance,
 }
 
 async function marcasDe(ids, desde, hasta) {
-    if (ids.length === 0) return { cambios: [], horas_extra: [] };
-    const [diasSolicitud, horasExtra] = await Promise.all([
+    if (ids.length === 0) return { cambios: [], horas_extra: [], novedades: [] };
+    const [diasSolicitud, horasExtra, novedades] = await Promise.all([
         solicitudCambioTurnoRepo.findDiasEntre(ids, desde, hasta),
-        horaExtraRepo.findActivasPorEmpleadosEntre(ids, desde, hasta)
+        horaExtraRepo.findActivasPorEmpleadosEntre(ids, desde, hasta),
+        // Novedades de RRHH (§161): esos días no le faltan horario a la persona. Solo tipo y fechas.
+        novedadEquipoRepo.vigentesDe(ids, desde, hasta)
     ]);
     const intercambios = [...new Set(diasSolicitud.filter((d) => d.tipo === 'intercambio').map((d) => d.solicitud_id))];
     const [diasContraparte, tramos] = await Promise.all([
         solicitudCambioTurnoRepo.findDias(intercambios),
         horaExtraRepo.findTramosPorHorasExtra(horasExtra.map((h) => h.idhora_extra))
     ]);
-    return marcasHorario({ diasSolicitud, diasContraparte, horasExtra, tramos });
+    return { ...marcasHorario({ diasSolicitud, diasContraparte, horasExtra, tramos }), novedades: novedades.map(novedadDelRango) };
 }
 
 // --- Horarios del equipo en solo consulta (§146) ------------------------------------------------
@@ -771,9 +773,22 @@ const porId = (lista) => new Map(lista.map((e) => [Number(e.users_company_id), e
 async function horariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
     assertRegla(reglasWorkforce.errorRangoConsulta(desde, hasta), ValidacionError);
     const empleados = await equipoRepo.listaEmpleadosVigentes({ campaniaId: idOpcional(campaniaId), centroCostoId: idOpcional(centroCostoId) });
-    const horarios = await horarioAsignadoRepo.findConTrazaPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
-    return { desde, hasta, hoy: fechaLaboral(new Date()), empleados, horarios };
+    const ids = empleados.map((e) => e.users_company_id);
+    const [horarios, novedades] = await Promise.all([
+        horarioAsignadoRepo.findConTrazaPorEmpleados(ids, desde, hasta),
+        // Novedades de RRHH del rango (§161): esos días no le faltan horario a la persona.
+        novedadEquipoRepo.vigentesDe(ids, desde, hasta)
+    ]);
+    return { desde, hasta, hoy: fechaLaboral(new Date()), empleados, horarios, novedades: novedades.map(novedadDelRango) };
 }
+
+// Novedad de RRHH para la grilla de Workforce (§161): solo el tipo y las fechas, sin diagnóstico ni documentos.
+const novedadDelRango = (n) => ({
+    users_company_id: Number(n.users_company_id),
+    tipo: n.tipo,
+    fecha_inicial: claveFecha(n.fecha_inicial),
+    fecha_final: claveFecha(n.fecha_final ?? n.fecha_inicial)
+});
 
 /**
  * Quién no tiene horario en el rango (recursoshumanos §70): todas las campañas (o la del filtro), por centro de costo,
@@ -782,9 +797,15 @@ async function horariosWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
 async function sinHorarioWorkforce({ campaniaId, centroCostoId, desde, hasta }) {
     assertRegla(reglasWorkforce.errorRangoConsulta(desde, hasta), ValidacionError);
     const empleados = await equipoRepo.listaEmpleadosVigentes({ campaniaId: idOpcional(campaniaId), centroCostoId: idOpcional(centroCostoId) });
-    const conHorario = await horarioAsignadoRepo.fechasPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
+    const ids = empleados.map((e) => e.users_company_id);
     const fechas = [];
     for (let f = desde; f <= hasta; f = sumarDias(f, 1)) fechas.push(f);
+    // Los días en una novedad de RRHH (vacaciones, incapacidad…) no cuentan como sin horario (§161).
+    const [horarios, novedades] = await Promise.all([
+        horarioAsignadoRepo.fechasPorEmpleados(ids, desde, hasta),
+        novedadEquipoRepo.vigentesDe(ids, desde, hasta)
+    ]);
+    const conHorario = reglasWorkforce.diasCubiertos(horarios, novedades, fechas);
     const conteo = new Map();
     for (const f of conHorario) conteo.set(Number(f.users_company_id), (conteo.get(Number(f.users_company_id)) || 0) + 1);
     const conteos = [...conteo].map(([id, dias]) => ({ users_company_id: id, dias }));
