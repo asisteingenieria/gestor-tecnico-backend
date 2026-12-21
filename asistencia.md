@@ -6702,7 +6702,47 @@ node scripts/cargarLogeoIntranet.js --excel "/root/logeo_diciembre_2026.xlsx" --
 - Una ausencia con sesión abierta pasó a finalizada, con 10 min de tarde y la salida a la hora programada.
 - La segunda corrida no duplica nada.
 
-**Pendiente** (§163.1, sin implementar): que ese staff marque entrada y salida desde el portal los días que su malla dice
-"Trabajo en casa", con cierre automático media hora después del turno, para no depender del archivo de la intranet.
+**Siguiente paso:** el marcaje desde el portal de §164 reemplaza este archivo de los sábados en adelante.
 
 Sin cambio de endpoints. 668 tests.
+
+## 164. Marcaje desde el portal en los días en casa del staff
+
+Sigue a §163: en vez de exportar el logeo de la intranet, el staff que trabaja desde la casa marca su entrada y su
+salida en el portal.
+
+**Quién y cuándo** (`domain/asistencia/marcajeCasa.js`):
+- Puede marcar quien está en el parámetro `marcaje_portal_cedulas` (migración 126). Las cédulas van en
+  `Descargas/126b_marcaje_portal_cedulas.sql`: las 6 del logeo de diciembre (David López, Manuel Quevedo, Juan Sebastián
+  Acosta, Anderson Zarate, Yhoiner Morales y Hanny Poloche). Los parámetros quedan en memoria: después de cambiarlos,
+  `pm2 restart gestor-backend`.
+- El día tiene que tener **turno de trabajo** (no descanso) y ser **sábado**, o estar en la malla como **Trabajo en
+  casa** (`horario_asignado.modalidad = 'virtual'`). Los sábados se habilitan aunque la malla diga "presencial", porque
+  la plantilla precarga la modalidad del contrato.
+- La **entrada** se marca desde una hora antes de la entrada programada hasta la salida programada.
+- La **salida** solo se marca si la jornada abierta del día se abrió en el portal, y desde que se habilita la salida
+  (`minutos_habilitar_salida`, la misma regla de siempre).
+- Los demás días siguen marcando en el molinete. A quien no está en el parámetro no le aparece nada.
+
+**Endpoints:** `GET /api/asistencia/mi-jornada/casa` (qué puede hacer hoy y por qué no), `POST .../casa/entrada` y
+`POST .../casa/salida` (`marcajeCasaService`). Validan la regla y usan el marcaje de siempre (`marcajeService`): origen
+`empleado` ("Portal"), con la IP y el navegador. Frontend: panel "Trabajo en casa hoy" en Mis estadísticas, que también
+ven los jefes en `/operaciones/estadisticas`.
+
+**Cierre automático:** `scripts/cerrarJornadasCasa.js` (cron cada 15 min,
+`*/15 * * * * cd /root/gestor-tecnico-backend && node scripts/cerrarJornadasCasa.js >> /root/logs/cierre-casa.log 2>&1`).
+Toma las jornadas abiertas de hoy y ayer con entrada del portal. `marcaje_portal_cierre_min` (30) minutos después de la
+salida programada, las cierra con `cierreService.normalizarJornada`: salida a la **hora programada** con origen
+`sistema`, alerta "no marcó salida" y cerrada automáticamente. `--simular` solo dice qué cerraría.
+
+**En local:**
+- Anderson con su turno de hoy en Trabajo en casa: la entrada quedó como Portal con la IP, y una segunda entrada se
+  rechaza.
+- El cierre automático la cerró a la salida programada como finalizada, con el retraso y las horas.
+- Un sábado a las 5:00 dice desde qué hora puede marcar; a las 23:00, que el turno terminó. Quien no está en la lista no
+  ve el panel.
+
+**Hueco que ya existía:** `POST /mi-jornada/entrada` y `/salida` (las de antes) siguen abiertos a cualquier cuenta de
+empleado, sin esta regla. Ninguna pantalla los usa; los usa la prueba e2e. Conviene cerrarlos aparte.
+
+Migración 126 (va ANTES del código). 673 tests.
