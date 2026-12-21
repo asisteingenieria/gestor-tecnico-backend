@@ -306,3 +306,21 @@ test('verificación de los días pasados recalculados (§78)', () => {
     assert.equal(r.novedadDelDia(novedades, 7, '2026-11-05'), null);
     assert.equal(r.novedadDelDia(novedades, 8, '2026-11-03'), null);
 });
+
+// Días cubiertos por horario o por novedad de RRHH (asistencia.md §161).
+test('§161: los días en una novedad de RRHH no cuentan como sin horario', () => {
+    const { diasCubiertos, conFechasSinHorario, coberturaHorarios } = require('../../domain/asistencia/horarioWorkforce');
+    const fechas = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27'];
+    // Horario hasta el martes y vacaciones del miércoles en adelante (más allá del rango).
+    const horarios = [{ users_company_id: 5, fecha: '2026-12-21' }, { users_company_id: 5, fecha: new Date('2026-12-22T00:00:00Z') }];
+    const novedades = [{ users_company_id: 5, tipo: 'Vacaciones', fecha_inicial: new Date('2026-12-23T00:00:00Z'), fecha_final: '2027-01-10' }];
+    const cubiertos = diasCubiertos(horarios, novedades, fechas);
+    assert.equal(cubiertos.length, 7);
+    const conteos = [{ users_company_id: 5, dias: cubiertos.length }];
+    const cobertura = coberturaHorarios([{ users_company_id: 5, campania: 'TECNOLOGIA' }], conteos, fechas.length);
+    assert.equal(cobertura.personas.length, 0);
+    // Un día con horario y novedad a la vez se cuenta una vez; sin fecha final es un solo día.
+    const r = diasCubiertos([{ users_company_id: 6, fecha: '2026-12-21' }], [{ users_company_id: 6, fecha_inicial: '2026-12-21', fecha_final: null }], fechas);
+    assert.equal(r.length, 1);
+    assert.deepEqual(conFechasSinHorario([{ users_company_id: 6 }], fechas, r)[0].fechas_sin_horario, fechas.slice(1));
+});

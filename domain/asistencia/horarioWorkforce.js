@@ -226,6 +226,30 @@ function coberturaHorarios(empleados, conteos, totalDias) {
 }
 
 /**
+ * Días cubiertos (asistencia.md §161): los que tienen horario más los que caen en una novedad de RRHH (vacaciones,
+ * incapacidad, licencia…), que no necesitan horario. Una fila por persona y fecha del rango, sin repetir.
+ * `conHorario`: { users_company_id, fecha }; `novedadesRrhh`: { users_company_id, fecha_inicial, fecha_final }.
+ */
+function diasCubiertos(conHorario, novedadesRrhh, fechas) {
+    const clave = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : String(f).slice(0, 10));
+    const vistos = new Set();
+    const salida = [];
+    const agregar = (id, fecha) => {
+        const k = `${Number(id)}|${fecha}`;
+        if (vistos.has(k)) return;
+        vistos.add(k);
+        salida.push({ users_company_id: Number(id), fecha });
+    };
+    for (const h of conHorario) agregar(h.users_company_id, clave(h.fecha));
+    for (const n of novedadesRrhh) {
+        const desde = clave(n.fecha_inicial);
+        const hasta = clave(n.fecha_final ?? n.fecha_inicial);
+        for (const f of fechas) if (f >= desde && f <= hasta) agregar(n.users_company_id, f);
+    }
+    return salida;
+}
+
+/**
  * Fechas del rango sin horario de cada persona (asistencia.md §132), para el Excel de "¿Quién no tiene horario?".
  * `conHorario`: filas { users_company_id, fecha 'AAAA-MM-DD' } de los días que sí tienen horario.
  * Devuelve las personas con `fechas_sin_horario` (en orden).
@@ -257,6 +281,7 @@ module.exports = {
     coberturaHorarios,
     quienCargaHorario,
     conFechasSinHorario,
+    diasCubiertos,
     MAX_DIAS_CONSULTA, MAX_DIAS_ASIGNACION, MAX_EMPLEADOS_ASIGNACION, MAX_DIAS_ATRAS, MAX_DIAS_PASADOS_POR_CARGUE, RESULTADOS, errorDiasPasados,
     errorRangoConsulta, errorTurno, errorAsignacion, editable, valoresTurno,
     fotoJornada, resultadoDia, cambioJornada, verificacionDia, resumenVerificacion, ordenarVerificacion, novedadDelDia
