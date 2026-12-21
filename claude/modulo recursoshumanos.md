@@ -3531,6 +3531,43 @@ node scripts/cargarPasivoVacacional.js --excel "/root/Vacaciones validacion.xlsx
 node scripts/cargarPasivoVacacional.js --excel "/root/Vacaciones validacion.xlsx" --como-ajuste --aplicar
 ```
 
+### 58.8 Vacaciones descontadas día a día (2026-12-21)
+
+**Antes**, una novedad de Vacaciones se descontaba entera el día en que empezaba. Por ejemplo, Laura Betancourt, de
+vacaciones del 21-dic al 13-ene por 15 días, salía el 21-dic con 0 programadas y los 15 ya disfrutados. Financiera
+quería ver las programadas irse descontando mientras la persona está de vacaciones.
+
+**Ahora** (`utils/pasivoVacacional.js`):
+- Los **días disfrutados** se toman uno por cada **día hábil**, de lunes a viernes sin festivo (`festivo_colombia`),
+  entre la fecha inicial y la final de la novedad. El **primer día ya cuenta**. Lo que falta por tomar sale como
+  **programado**.
+- Al llegar a la fecha final cuentan todos, aunque los días hábiles del rango no sumen lo mismo que la novedad.
+- Una novedad sin fecha final cuenta entera el primer día, como antes.
+- Los **compensados** (en dinero) siguen contando enteros el día en que empieza la novedad.
+- **Total** = pasivo − programadas: no cambia mientras la persona está de vacaciones, solo se reparte entre las dos.
+  En local, el total de toda la empresa al 21-dic da lo mismo que antes (4.742,9 días).
+- **Corte del Excel:** una novedad que empezó hasta el día del corte se considera completa en el Excel, igual que antes.
+  Si estaba en curso, los días que le faltaban al corte salen como programados y el total no cambia.
+- **Si vuelve antes de terminar:** RRHH edita la novedad (fecha final y días disfrutados) y el pasivo se recalcula; los
+  días que no tomó vuelven a su saldo.
+
+Laura del 21-dic al 13-ene, con Navidad, Año Nuevo y Reyes (11-ene) como festivos:
+
+| Día | Disfrutados | Programadas |
+|---|---|---|
+| 20-dic | 21 | 15 |
+| 21-dic | 22 | 14 |
+| 26-dic | 25 | 11 |
+| 11-ene | 34 | 2 |
+| 13-ene | 36 | 0 |
+
+A Giovanny Ospina y Laura Betancourt se les dejó el corte al 20-dic por SQL (§58.7): sus novedades empiezan el 21-dic,
+el mismo día del corte del archivo, y Gestión Humana no las contó en los disfrutados.
+
+Cambios: `utils/pasivoVacacional.js`, `models/PasivoVacacional.js` (fecha final de la novedad y `getFestivos`), los
+dos endpoints del pasivo de RRHH (`userCompanyController`) y el pasivo del equipo (`pasivoEquipoService`). En el
+frontend solo cambia el texto del KPI "Vacaciones programadas" ("días por tomar al…"). Sin migración. 664 tests.
+
 ## 60. Fechas reales en los Excel descargables (2026-11-20, pedido del usuario, imagen AjusteExcel)
 
 Las fechas salían como texto 'dd/mm/aaaa' y el filtro de Excel las mostraba como una lista plana. Ahora son fechas de

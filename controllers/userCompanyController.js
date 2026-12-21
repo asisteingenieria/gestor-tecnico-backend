@@ -486,10 +486,10 @@ const userCompanyController = {
             if (!pasivoVacacional.fechaValida(fecha)) {
                 return res.status(400).json({ success: false, message: 'La fecha no es válida (AAAA-MM-DD)' });
             }
-            const [empleados, novedades] = await Promise.all([
-                PasivoVacacional.getEmpleados(fecha), PasivoVacacional.getNovedadesVacaciones()
+            const [empleados, novedades, festivos] = await Promise.all([
+                PasivoVacacional.getEmpleados(fecha), PasivoVacacional.getNovedadesVacaciones(), PasivoVacacional.getFestivos()
             ]);
-            const resultado = pasivoVacacional.calcular(empleados, novedades, fecha);
+            const resultado = pasivoVacacional.calcular(empleados, novedades, fecha, { festivos });
             // RRHH ve el pasivo solo en días; el salario y el valor en pesos son de financiera.
             const conValores = pasivoVacacional.veValores(req.user);
             res.json({ fecha, con_valores: conValores, ...(conValores ? resultado : pasivoVacacional.sinValores(resultado)) });
@@ -506,10 +506,10 @@ const userCompanyController = {
             if (!pasivoVacacional.fechaValida(fecha)) {
                 return res.status(400).json({ success: false, message: 'La fecha no es válida (AAAA-MM-DD)' });
             }
-            const [empleados, novedades] = await Promise.all([
-                PasivoVacacional.getEmpleados(fecha), PasivoVacacional.getNovedadesVacaciones()
+            const [empleados, novedades, festivos] = await Promise.all([
+                PasivoVacacional.getEmpleados(fecha), PasivoVacacional.getNovedadesVacaciones(), PasivoVacacional.getFestivos()
             ]);
-            const resultado = pasivoVacacional.calcular(empleados, novedades, fecha);
+            const resultado = pasivoVacacional.calcular(empleados, novedades, fecha, { festivos });
             const buffer = pasivoVacacional.generarLibro(
                 resultado, fecha, reporteEmpleados.fechaHoraBogota(ahora), undefined,
                 { conValores: pasivoVacacional.veValores(req.user) }

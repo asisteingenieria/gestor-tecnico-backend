@@ -200,3 +200,48 @@ test('equipo de un jefe: el corte general viene de afuera y la respuesta va solo
     assert.equal(eq.filas[1].pasivo_dias, r.filas[1].pasivo_dias);
     assert.equal(eq.totales.pasivo_dias, r.totales.pasivo_dias);
 });
+
+// §58.8: las vacaciones disfrutadas se van tomando un día hábil a la vez (lunes a viernes sin festivo).
+test('§58.8: día a día — Laura Betancourt, 15 días del 21-dic al 13-ene con Navidad, Año Nuevo y Reyes', () => {
+    const festivos = new Set(['2026-12-25', '2027-01-01', '2027-01-11']);
+    const saldo = { fecha_corte: '2026-12-20', dias_disfrutados_corte: 21, dias_compensados: 0 };
+    const vac = [{ fecha_inicial: '2026-12-21', fecha_final: '2027-01-13', total_dias: 15, modalidad_vacaciones: 'disfrutadas', dias_disfrutados: 15, dias_compensados: 0 }];
+    const en = (fecha) => P.calcularEmpleado({ fecha_ingreso: '2023-11-09' }, saldo, vac, fecha, festivos);
+
+    const antes = en('2026-12-20');
+    assert.deepEqual([antes.dias_disfrutados, antes.dias_programados], [21, 15]);
+    const primerDia = en('2026-12-21'); // el primer día ya cuenta
+    assert.deepEqual([primerDia.dias_disfrutados, primerDia.dias_programados], [22, 14]);
+    const navidad = en('2026-12-26'); // 21-24 hábiles; 25 festivo y 26 sábado no cuentan
+    assert.deepEqual([navidad.dias_disfrutados, navidad.dias_programados], [25, 11]);
+    const reyes = en('2027-01-11'); // 8 de diciembre + 4-8 de enero; el 11 es festivo
+    assert.deepEqual([reyes.dias_disfrutados, reyes.dias_programados], [34, 2]);
+    const ultimo = en('2027-01-13');
+    assert.deepEqual([ultimo.dias_disfrutados, ultimo.dias_programados], [36, 0]);
+    // El total (pasivo − programadas) no cambia mientras está de vacaciones: solo se reparte.
+    for (const r of [primerDia, navidad, reyes, ultimo]) {
+        assert.equal(P.redondear(r.dias_acumulados - r.total_dias), 36);
+    }
+});
+
+test('§58.8: vacaciones en curso el día del corte venían enteras en el Excel: el total no cambia', () => {
+    const festivos = new Set(['2026-11-16']);
+    const saldo = { fecha_corte: '2026-11-19', dias_disfrutados_corte: 30, dias_compensados: 0 };
+    const vac = [{ fecha_inicial: '2026-11-10', fecha_final: '2026-11-30', total_dias: 15 }];
+    const r = P.calcularEmpleado({ fecha_ingreso: '2023-01-01' }, saldo, vac, '2026-11-20', festivos);
+    // Lleva 8 días hábiles (10-13 y 17-20; el 16 es festivo): 30 del Excel − 15 de la novedad + 8 tomados.
+    assert.equal(r.dias_disfrutados, 23);
+    assert.equal(r.dias_programados, 7);
+    const sinDiaADia = P.calcularEmpleado({ fecha_ingreso: '2023-01-01' }, saldo, [{ fecha_inicial: '2026-11-10', total_dias: 15 }], '2026-11-20');
+    assert.equal(r.total_dias, sinDiaADia.total_dias);
+});
+
+test('§58.8: los compensados en dinero cuentan enteros el primer día; si vuelve antes, la novedad editada manda', () => {
+    const vac = [{ fecha_inicial: '2026-12-21', fecha_final: '2027-01-13', modalidad_vacaciones: 'disfrutadas_compensadas', dias_disfrutados: 8, dias_compensados: 7 }];
+    const r = P.calcularEmpleado({ fecha_ingreso: '2025-01-01' }, null, vac, '2026-12-22');
+    assert.deepEqual([r.dias_disfrutados, r.dias_compensados, r.dias_programados], [2, 7, 6]);
+    // Volvió el 24-dic: RRHH deja la novedad del 21 al 23 con 3 días; desde el 23 no queda nada programado.
+    const corta = [{ fecha_inicial: '2026-12-21', fecha_final: '2026-12-23', total_dias: 3 }];
+    const v = P.calcularEmpleado({ fecha_ingreso: '2025-01-01' }, null, corta, '2026-12-23');
+    assert.deepEqual([v.dias_disfrutados, v.dias_programados], [3, 0]);
+});
