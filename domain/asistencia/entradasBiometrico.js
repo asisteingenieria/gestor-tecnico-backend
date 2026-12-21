@@ -26,6 +26,7 @@ const esSoloBiometrico = ({ cargo, centro_costo: centroCosto }) => !usaAsislock(
 const ORIGEN = {
     molinete: 'Biométrico',
     sistema: 'Cierre automático',
+    intranet: 'Intranet',
     director: 'Ajuste del jefe',
     empleado: 'Portal',
     asislock: 'AsisLock'

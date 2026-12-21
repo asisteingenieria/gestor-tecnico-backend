@@ -15,7 +15,7 @@ const { instanteATextoBogota } = require('../../utils/fechaBogota');
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const TRABAJADO = new Set(['en_curso', 'en_pausa', 'finalizada']);
-const FUENTE = { asislock: 'AsisLock', molinete: 'Biométrico', empleado: 'Portal', director: 'Ajuste del jefe', sistema: 'Cierre automático' };
+const FUENTE = { asislock: 'AsisLock', molinete: 'Biométrico', empleado: 'Portal', director: 'Ajuste del jefe', sistema: 'Cierre automático', intranet: 'Intranet' };
 
 const INICIO = ['Cédula', 'Nombre', 'Cargo', 'Campaña', 'Centro de costo', 'Jefe directo', 'Ciudad', 'Modelo de trabajo',
     'Marcaje', 'Fecha', 'Día', 'Entrada turno', 'Salida turno', 'Novedad'];

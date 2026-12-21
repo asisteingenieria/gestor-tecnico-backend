@@ -6665,3 +6665,44 @@ junto a la entrada, como el de cualquier agente presencial (§137). La modalidad
 por defecto de los días que la malla no dice.
 
 Sin migración. 661 tests.
+
+## 163. Días en casa del staff: logeo de la intranet como entrada y salida
+
+**Caso.** Los de Tecnología (desarrolladores, Jefe de Desarrollo, Director de Tecnología) y otro staff que se mide por el
+molinete trabajan los sábados desde la casa. No pasan por el molinete, así que el Gestor no recibe nada y el cierre deja
+el día como ausencia injustificada. Esos días se loguean en la intranet, que exporta el logeo
+(`logeo_diciembre_2026.xlsx`: `id_log`, `id_user` = cédula, `nombre_user`, `fecha`, `hora_start`, `hora_finish`,
+`ip_privada`…).
+
+**Cargue** (`scripts/cargarLogeoIntranet.js`, lógica pura en `domain/asistencia/logeoIntranet.js`, migración 125):
+- Por persona y día, la **entrada** es el primer inicio de sesión y la **salida** el último fin, con
+  `jornada_evento.origen = 'intranet'` y la nota con el log y la IP.
+- Si la última sesión quedó abierta (`hora_finish` 00:00:00), la salida va a la **hora de salida programada** con
+  origen `sistema`, como el cierre del día. Queda la alerta "no marcó salida" y `cerrada_automaticamente`. Sin horario
+  ese día no se puede cerrar y se reporta.
+- Si el día no tiene jornada, o tiene una ausencia sin marcaciones, se llena y se recalcula (puntual o tarde según el
+  horario). Si ya tiene marcaciones (molinete, AsisLock, portal…) **no se toca** y se reporta. Hoy y los días futuros
+  no se cargan.
+- Es idempotente: un día que ya tiene marcación de la intranet no se vuelve a cargar.
+- La persona se busca como en AsisLock (§162): cédula exacta, 600 de los extranjeros o identificación secundaria.
+- La fuente sale **"Intranet"** en el detalle del día, en el Excel de entradas y salidas del biométrico (§136), en el
+  reporte diario y en la modalidad de ingreso de Equipo.
+
+**Producción:** primero la migración `125_origen_intranet.sql` y después, con el archivo copiado a `/root` (lleva
+cédulas, no va al repo):
+```
+node scripts/cargarLogeoIntranet.js --excel "/root/logeo_diciembre_2026.xlsx"            # simula
+node scripts/cargarLogeoIntranet.js --excel "/root/logeo_diciembre_2026.xlsx" --aplicar
+```
+
+**En local** (datos de la base local, distintos de producción), con el archivo de diciembre: 20 sesiones de 6 personas.
+- 16 días cargados.
+- 4 omitidos: 2 ya tenían molinete (David López el 5-dic y Yhoiner Morales el 16-dic) y Hanny Poloche quedó con la
+  sesión abierta y sin horario el 12 y el 19.
+- Una ausencia con sesión abierta pasó a finalizada, con 10 min de tarde y la salida a la hora programada.
+- La segunda corrida no duplica nada.
+
+**Pendiente** (§163.1, sin implementar): que ese staff marque entrada y salida desde el portal los días que su malla dice
+"Trabajo en casa", con cierre automático media hora después del turno, para no depender del archivo de la intranet.
+
+Sin cambio de endpoints. 668 tests.
