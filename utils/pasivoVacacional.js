@@ -10,8 +10,14 @@
  * Disfrutados y compensados = los del Excel en la fecha de corte (tabla vacaciones_saldo) + los días de las
  * novedades de Vacaciones que empiezan después del corte y hasta la fecha consultada, cada uno según la modalidad
  * de la novedad (disfrutadas / compensadas / las dos, migración 107, §59). Sin corte, todas las novedades de
- * Vacaciones desde el ingreso. Programadas = días (disfrutados + compensados) de las novedades de Vacaciones que
- * empiezan después de la fecha. Una novedad cuenta entera el día en que empieza.
+ * Vacaciones desde el ingreso.
+ *
+ * Día a día (§58.8): los días disfrutados de una novedad se van tomando uno por cada día hábil (lunes a viernes que
+ * no sea festivo) entre su fecha inicial y su fecha final, contando el primer día; al llegar a la fecha final cuentan
+ * todos. Mientras tanto, lo que falta por tomar sale como programado. Los días compensados (en dinero) cuentan
+ * enteros el día en que empieza la novedad. Una novedad que empezó hasta el día del corte venía entera en el Excel.
+ * Programadas = lo que falta por tomar de cada novedad a la fecha (disfrutados pendientes + compensados de las que
+ * aún no empiezan).
  *
  * Puro: sin base de datos. `generarLibro` escribe el .xlsx con la librería que se le pase.
  */
@@ -60,14 +66,36 @@ function days360(inicio, fin) {
 
 const redondear = (n, dec = 2) => Math.round((Number(n) + Number.EPSILON) * 10 ** dec) / 10 ** dec;
 
+const siguienteDia = (f) => new Date(Date.parse(`${f}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+const esDiaHabil = (f, festivos) => {
+    const dow = new Date(`${f}T00:00:00Z`).getUTCDay();
+    return dow !== 0 && dow !== 6 && !festivos.has(f);
+};
+
+/**
+ * Días disfrutados de una novedad ya tomados en `fecha` (§58.8): uno por día hábil desde la fecha inicial (incluida)
+ * hasta `fecha`, sin pasar de los días de la novedad; en la fecha final (o después) cuentan todos.
+ * Sin fecha final, o si es anterior a la inicial, cuentan todos desde el primer día.
+ */
+function disfrutadosTomados(v, fecha, festivos) {
+    if (!v.dia || fecha < v.dia) return 0;
+    if (!v.final || v.final <= v.dia || fecha >= v.final) return v.disfrutados;
+    let habiles = 0;
+    for (let f = v.dia; f <= fecha && habiles < v.disfrutados; f = siguienteDia(f)) {
+        if (esDiaHabil(f, festivos)) habiles += 1;
+    }
+    return Math.min(habiles, v.disfrutados);
+}
+
 /**
  * Pasivo de un empleado en `fecha` ('AAAA-MM-DD').
  * @param {{ fecha_ingreso, salario }} empleado
  * @param {{ fecha_corte, dias_disfrutados_corte, dias_compensados }|null} saldo
  * @param {{ fecha_inicial, total_dias, modalidad_vacaciones, dias_disfrutados, dias_compensados }[]} vacaciones
- *        novedades de Vacaciones del empleado
+ *        novedades de Vacaciones del empleado (con fecha_final para el día a día, §58.8)
+ * @param {Set<string>} festivos  festivos 'AAAA-MM-DD' (no son días hábiles de vacaciones)
  */
-function calcularEmpleado(empleado, saldo, vacaciones, fecha) {
+function calcularEmpleado(empleado, saldo, vacaciones, fecha, festivos = new Set()) {
     const ingreso = iso(empleado.fecha_ingreso);
     const trabajados = ingreso && ingreso <= fecha ? days360(ingreso, fecha) + 1 : 0;
     const acumulados = trabajados * DIAS_POR_ANIO / 360;
@@ -75,22 +103,26 @@ function calcularEmpleado(empleado, saldo, vacaciones, fecha) {
     const corte = saldo ? iso(saldo.fecha_corte) : null;
     // Solo las novedades del contrato vigente (desde su ingreso): las de un contrato anterior ya se liquidaron.
     const propias = (vacaciones || [])
-        .map((v) => ({ dia: iso(v.fecha_inicial), ...partes(v) }))
+        .map((v) => ({ dia: iso(v.fecha_inicial), final: iso(v.fecha_final), ...partes(v) }))
         .filter((v) => v.dia && (!ingreso || v.dia >= ingreso));
-    const sumar = (campo, cond) => propias.filter(cond).reduce((s, v) => s + v[campo], 0);
+    // Lo tomado de cada parte en una fecha: disfrutados día a día, compensados enteros el primer día.
+    const tomado = {
+        disfrutados: (v, f) => disfrutadosTomados(v, f, festivos),
+        compensados: (v, f) => (f >= v.dia ? v.compensados : 0)
+    };
+    // Lo que el Excel ya traía al corte: toda novedad que empezó hasta ese día, entera.
+    const alCorte = (campo, v) => (v.dia <= corte ? v[campo] : 0);
 
-    // Días de un tipo (disfrutados o compensados) hasta la fecha: el Excel al corte + las novedades desde el corte.
+    // Días de un tipo hasta la fecha: el Excel al corte + lo tomado desde el corte (o menos lo tomado después de la
+    // fecha, si se consulta antes del corte).
     const hastaLaFecha = (campo, base) => {
-        if (!corte) return sumar(campo, (v) => v.dia <= fecha);
-        return fecha >= corte
-            ? base + sumar(campo, (v) => v.dia > corte && v.dia <= fecha)
-            // Antes del corte: se descuentan las que empezaron entre la fecha y el corte (ya venían en el Excel).
-            : base - sumar(campo, (v) => v.dia > fecha && v.dia <= corte);
+        if (!corte) return propias.reduce((s, v) => s + tomado[campo](v, fecha), 0);
+        return base + propias.reduce((s, v) => s + tomado[campo](v, fecha) - alCorte(campo, v), 0);
     };
     const disfrutados = hastaLaFecha('disfrutados', corte ? Number(saldo.dias_disfrutados_corte) || 0 : 0);
     const compensados = hastaLaFecha('compensados', corte ? Number(saldo.dias_compensados) || 0 : 0);
-    const futuras = (v) => v.dia > fecha;
-    const programadas = sumar('disfrutados', futuras) + sumar('compensados', futuras);
+    const programadas = propias.reduce((s, v) =>
+        s + (v.disfrutados - tomado.disfrutados(v, fecha)) + (v.compensados - tomado.compensados(v, fecha)), 0);
     const pasivo = acumulados - disfrutados - compensados;
     const total = pasivo - programadas;
     const salario = empleado.salario == null ? null : Number(empleado.salario);
@@ -142,8 +174,9 @@ function limiteAntiguedad(empleados, corteExcel = null) {
 /**
  * Calcula todos los empleados y los totales. `corteExcel` (opcional): la fecha de corte general del Excel, cuando
  * `empleados` es solo una parte (el equipo de un jefe, §58.6); si no viene, se toma de los saldos de la lista.
+ * `festivos`: Set de 'AAAA-MM-DD' para contar los días hábiles de vacaciones (§58.8).
  */
-function calcular(empleados, novedades, fecha, { corteExcel = null } = {}) {
+function calcular(empleados, novedades, fecha, { corteExcel = null, festivos = new Set() } = {}) {
     const porEmpleado = agruparPorEmpleado(novedades);
     const limite = limiteAntiguedad(empleados, corteExcel);
     const filas = empleados.map((e) => {
@@ -159,7 +192,7 @@ function calcular(empleados, novedades, fecha, { corteExcel = null } = {}) {
             area: e.area,
             campania: e.campania,
             fecha_ingreso: iso(e.fecha_ingreso),
-            ...calcularEmpleado(e, saldo, porEmpleado.get(e.users_company_id), fecha),
+            ...calcularEmpleado(e, saldo, porEmpleado.get(e.users_company_id), fecha, festivos),
             // Saldo inicial tal como está guardado (lo que financiera edita, §58.2).
             origen_saldo: saldo ? (e.origen || 'excel') : null,
             saldo_disfrutados_corte: saldo ? redondear(Number(e.dias_disfrutados_corte) || 0) : null,

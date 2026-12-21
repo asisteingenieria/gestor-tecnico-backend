@@ -5,5 +5,6 @@ const PasivoVacacional = require('../../models/PasivoVacacional');
 const empleadosDe = (ids, fecha) => PasivoVacacional.getEmpleados(fecha, ids);
 const novedadesVacacionesDe = (ids) => PasivoVacacional.getNovedadesVacaciones(ids);
 const fechaCorteExcel = () => PasivoVacacional.fechaCorteExcel();
+const festivos = () => PasivoVacacional.getFestivos();
 
-module.exports = { empleadosDe, novedadesVacacionesDe, fechaCorteExcel };
+module.exports = { empleadosDe, novedadesVacacionesDe, fechaCorteExcel, festivos };

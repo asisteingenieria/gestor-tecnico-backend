@@ -43,7 +43,7 @@ class PasivoVacacional {
     static async getNovedadesVacaciones(ids = null) {
         if (ids && ids.length === 0) return [];
         const [rows] = await db.query(
-            `SELECT c.users_company_id, nr.fecha_inicial, nr.total_dias,
+            `SELECT c.users_company_id, nr.fecha_inicial, nr.fecha_final, nr.total_dias,
                     nr.modalidad_vacaciones, nr.dias_disfrutados, nr.dias_compensados
              FROM novedad_rrhh nr
              JOIN tipo_novedad tn ON tn.idtipo_novedad = nr.tipo_novedad_idtipo_novedad
@@ -52,6 +52,12 @@ class PasivoVacacional {
             ids ? [ids] : []
         );
         return rows;
+    }
+
+    /** Festivos de Colombia como Set 'AAAA-MM-DD': no son días hábiles de vacaciones (§58.8, migración 074). */
+    static async getFestivos() {
+        const [rows] = await db.query("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM festivo_colombia");
+        return new Set(rows.map((r) => r.fecha));
     }
 
     /** Fecha de corte más reciente de los saldos cargados del Excel (la general, para "con observación"). */

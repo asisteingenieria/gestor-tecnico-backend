@@ -10,12 +10,13 @@ const { fechaLaboral } = require('../../utils/fechaBogota');
 async function pasivo({ usersCompanyId, fecha }) {
     const dia = fecha || fechaLaboral(new Date());
     const ids = await equipoRepo.idsDelArbol(usersCompanyId);
-    const [empleados, novedades, corteExcel] = await Promise.all([
+    const [empleados, novedades, corteExcel, festivos] = await Promise.all([
         pasivoEquipoRepo.empleadosDe(ids, dia),
         pasivoEquipoRepo.novedadesVacacionesDe(ids),
-        pasivoEquipoRepo.fechaCorteExcel()
+        pasivoEquipoRepo.fechaCorteExcel(),
+        pasivoEquipoRepo.festivos()
     ]);
-    const resultado = pasivoVacacional.calcular(empleados, novedades, dia, { corteExcel });
+    const resultado = pasivoVacacional.calcular(empleados, novedades, dia, { corteExcel, festivos });
     return { fecha: dia, con_valores: false, ...pasivoVacacional.paraEquipo(resultado) };
 }
 
