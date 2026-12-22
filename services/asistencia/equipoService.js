@@ -409,10 +409,10 @@ async function resumenMensualEquipo({ directorUsersCompanyId, periodo, campaniaI
     const ids = personas.map((p) => p.users_company_id);
     const [novedades, horarios, ingresos] = await Promise.all([
         novedadEquipoRepo.vigentesDe(ids, lunes, domingo),
-        // Fecha de ingreso (§167): lo anterior sale como "No vinculado", no como sin horario.
-        empleadoRepo.fechasIngreso(ids),
         // Días de descanso del rango completo (§73): son la malla, no hechos, así que se ven también los que vienen.
-        horarioAsignadoRepo.findRangoPorEmpleados(ids, lunes, domingo)
+        horarioAsignadoRepo.findRangoPorEmpleados(ids, lunes, domingo),
+        // Fecha de ingreso (§167): lo anterior sale como "No vinculado", no como sin horario.
+        empleadoRepo.fechasIngreso(ids)
     ]);
     const novedadesDe = porEmpleado(novedades);
     const descansosDe = descansosPorEmpleado(horarios);
