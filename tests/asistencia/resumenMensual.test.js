@@ -131,3 +131,22 @@ test('§166: las novedades que vienen se ven en la grilla y no cuentan', () => {
     assert.equal(r.dias_novedad, 0);
     assert.equal(r.dias_descanso, 1);
 });
+
+test('§167: lo anterior al ingreso sale como antes_ingreso y no cuenta', () => {
+    const { resumenConSemanas } = require('../../domain/asistencia/resumenMensual');
+    const r = resumenConSemanas({
+        jornadas: [{ fecha: '2026-12-19', estado: 'finalizada', minutos_tarde: 0 }],
+        descansos: new Set(['2026-12-13', '2026-12-20']),
+        ingreso: '2026-12-19'
+    }, '2026-12-01', '2026-12-31');
+    const dia = (f) => [...r.dias, ...r.dias_fuera_mes].find((d) => d.fecha === f);
+    assert.equal(dia('2026-11-30').estado, 'antes_ingreso', 'también el lunes de la semana que cruza el mes');
+    assert.equal(dia('2026-12-01').estado, 'antes_ingreso');
+    assert.equal(dia('2026-12-13').estado, 'antes_ingreso', 'el descanso anterior al ingreso no cuenta');
+    assert.equal(dia('2026-12-18').estado, 'antes_ingreso');
+    assert.equal(dia('2026-12-19').estado, 'finalizada');
+    assert.equal(dia('2026-12-20').estado, 'descanso');
+    assert.equal(r.dias_descanso, 1);
+    assert.equal(r.dias_trabajados, 1);
+    assert.equal(r.ausencias, 0);
+});

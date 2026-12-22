@@ -6778,3 +6778,20 @@ novedad salen con su abreviatura ("Vac.", "Incap."…), más suaves y con borde 
 - Los Excel no cambian, porque salen de los totales.
 
 Sin migración. 674 tests.
+
+## 167. Ingresos nuevos: "No vinculado" antes de la fecha de ingreso
+
+Quien ingresó a mitad de mes (p. ej. el 19-dic) se veía del 1 al 18 como "—", igual que alguien sin horario. Ahora los
+días de la grilla anteriores a la **fecha de ingreso de su último contrato** salen como **"No vinculado"** ("No
+vinc.", con rayado gris y en cursiva). Si toda la semana es anterior al ingreso, la semana cerrada también dice "No
+vinc.".
+
+- **Backend:** `empleadoRepo.fechasIngreso(ids)` devuelve la fecha de ingreso del último contrato y
+  `resumenConSemanas({ ..., ingreso })` marca esos días como `estado: 'antes_ingreso'`. Eso incluye los días del mes
+  anterior en la semana que cruza el mes. Nunca toca un día con jornada. Esos días no cuentan en ningún total, y el
+  descanso de la malla anterior al ingreso tampoco cuenta. Va en el histórico de financiera y Workforce
+  (`financieraService.resumenMensual`) y en el de los jefes (`equipoService.resumenMensualEquipo`).
+- **Frontend:** el estilo `ingreso` (`historicoVisual.js`), con su entrada en la leyenda "Más". Las estadísticas ya
+  ignoran estados que no conocen.
+
+En local nadie ingresó en diciembre: lo cubre la prueba del dominio. Sin migración. 675 tests.
