@@ -170,10 +170,10 @@ test('§169 domingo de malla con descanso al 90 % y festivo entre semana al 190 
     assert.equal(fila.extras_dominicales_festivas_dinero, Math.round(vh * 7 * 2.15 * 100) / 100);
 });
 
-test('§169 sin tabla de tarifas el domingo también paga solo el recargo', () => {
+test('§172 sin tabla de tarifas el domingo de la malla paga la hora + el recargo (190 %), como Formulas', () => {
     const porTarifa = r.minutosPorTarifa([{ fecha: '2026-12-13', clase: 'dominicales_festivas', minutos: 60 }], []);
     const fila = r.filaReporte({ salario: 2100000 }, { dominicales_festivas: 60 }, { conDinero: true, porTarifa });
-    assert.equal(fila.dominicales_festivas_dinero, 9000); // 10.000 x 0,90
+    assert.equal(fila.dominicales_festivas_dinero, 19000); // 10.000 x 1,90
 });
 
 test('§169 cuadra con Formulas.xlsx: Angélica Castellanos, 1.750.905 y 1 h de cada clase', () => {

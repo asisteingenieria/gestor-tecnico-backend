@@ -6,8 +6,10 @@ const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsigna
 const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
 const festivoRepo = require('../../repositories/asistencia/festivoRepository');
 const recargoTarifaRepo = require('../../repositories/asistencia/recargoTarifaRepository');
+const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
+const vistaReglas = require('../../domain/asistencia/vistaHorasExtra');
 const { rangoDelMes, instanteATextoBogota } = require('../../utils/fechaBogota');
 const { ValidacionError } = require('../../errors/AppError');
 const reportesExcel = require('../../domain/asistencia/reportesExcel');
@@ -149,6 +151,19 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, e
     const reporte = await reporteFinanciera({ periodo, campaniaId, conDinero, conPorEstado: false });
     const { desde, hasta } = rangoDelMes(periodo);
     const auditoria = await auditoriaDelMes({ campaniaId, desde, hasta });
+    return libroHorasExtra({
+        periodo,
+        campania: campaniaId ? (reporte.por_campania[0]?.campania || String(campaniaId)) : 'Todas',
+        reporte, auditoria, conDinero
+    });
+}
+
+/**
+ * El libro del Excel de horas extra (hojas Horas extra, Cumplimiento, Domingos y festivos y Resumen). Lo usan el reporte
+ * de financiera y la vista de horas extra con sus filtros (§170): mismas hojas y columnas, solo cambian las filas.
+ * `reporte` = { filas, por_campania, totales } con las filas en el formato de reporteFinanciera.
+ */
+function libroHorasExtra({ periodo, campania, reporte, auditoria, conDinero }) {
     const libro = XLSX.utils.book_new();
     const header = reportesExcel.encabezadosHorasExtra({ conDinero });
     const ws = XLSX.utils.json_to_sheet(reportesExcel.filasHorasExtra(reporte.filas, { conDinero }), { header });
@@ -170,7 +185,7 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, e
     const t = reporte.totales;
     const resumen = XLSX.utils.aoa_to_sheet([
         ['Periodo', periodo],
-        ['Campaña', campaniaId ? (reporte.por_campania[0]?.campania || String(campaniaId)) : 'Todas'],
+        ['Campaña', campania],
         ['Empleados', t.empleados],
         ['Total horas', t.total_horas],
         ...(conDinero ? [['Total $', t.total_dinero ?? 0]] : []),
@@ -192,14 +207,89 @@ async function excelFinanciera({ periodo, campaniaId = null, conDinero = true, e
  * por cumplir, cumplidas, no cumplidas, rechazadas y canceladas—, una fila por hora extra, para conciliar lo
  * solicitado y aprobado con lo cumplido.
  */
+/**
+ * Vista de horas extra (§170): todas las horas extra del mes en cualquier estado y los domingos y festivos de la malla,
+ * una fila por cada una, con su estado de la vista, sus tramos clasificados, lo que se paga y lo que necesitan la
+ * auditoría y la hoja de domingos del Excel. Sin filtros de personas: la vista los aplica después (alcance y filtros).
+ */
+async function itemsDelMes({ desde, hasta }, ahora = new Date()) {
+    const [horasExtra, domingos] = await Promise.all([
+        reporteRepo.horasExtraDelMes({ desde, hasta, estados: ['pendiente', 'aprobada', 'rechazada', 'cancelada'] }),
+        domingosDelMes({ desde, hasta, soloPagables: false }, ahora)
+    ]);
+    const tramosPorId = new Map();
+    for (const t of await horaExtraRepo.findTramosPorHorasExtra(horasExtra.map((h) => h.idhora_extra))) {
+        if (!tramosPorId.has(t.idhora_extra)) tramosPorId.set(t.idhora_extra, []);
+        tramosPorId.get(t.idhora_extra).push({ clase: t.clase, minutos: Number(t.minutos) || 0 });
+    }
+    const novedades = await novedadesDe(horasExtra, desde, hasta);
+    const opc = await opcionesCumplimiento();
+    const items = [];
+    for (const he of horasExtra) {
+        const tramos = tramosPorId.get(he.idhora_extra) || [];
+        const r = he.estado === 'aprobada'
+            ? cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora, opc), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha))
+            : null;
+        const pagable = Boolean(r) && cumplimiento.esPagable(r.estado);
+        const parte = r?.estado === 'parcial' ? await tramosDeLaParte(he, r, tramos) : [];
+        items.push({
+            ...datosEmpleado(he),
+            clave: `he-${he.idhora_extra}`,
+            tipo: 'solicitada',
+            idhora_extra: he.idhora_extra,
+            fecha: he.fecha,
+            hora_inicio: hhmm(he.hora_inicio),
+            hora_fin: hhmm(he.hora_fin),
+            estado: vistaReglas.estadoDeHoraExtra(he.estado, r?.estado),
+            categoria: cumplimiento.categoriaDe(he.estado, r?.estado),
+            estado_cumplimiento: r?.estado ?? null,
+            tramos,
+            pagados: pagable ? cumplimiento.tramosDelReporte(r, tramos, parte) : [],
+            minutos_solicitados: Number(he.minutos_estimados) || 0,
+            minutos_aprobados: r ? r.minutos_aprobados : 0,
+            minutos_cumplidos: pagable ? r.minutos_cumplidos : 0,
+            // §171: lo que estuvo de verdad, lo que se paga con la regla de los 35 min y de dónde salió el último registro.
+            minutos_presente: r ? r.minutos_cumplidos : 0,
+            minutos_pagados: pagable ? (r.minutos_pagados ?? r.minutos_cumplidos) : 0,
+            entrada: cumplimiento.horaTexto(he.jornada?.entrada ?? null),
+            ultimo_registro: r?.ultimo_registro ?? null,
+            ultimo_origen: r?.ultimo_origen ?? null,
+            novedad: r?.novedad ?? null,
+            motivo: he.motivo || null,
+            comentario_director: he.comentario_director || null
+        });
+    }
+    for (const d of domingos) {
+        const pagables = cumplimiento.esPagable(d.estado);
+        const pagados = pagables ? [
+            { clase: 'dominicales_festivas', minutos: d.minutos_dominical },
+            { clase: 'extras_dominicales_festivas', minutos: d.minutos_extra_dominical }
+        ].filter((t) => t.minutos > 0) : [];
+        items.push({
+            ...d,
+            clave: `dom-${d.users_company_id}-${d.fecha}`,
+            tipo: 'malla',
+            tipo_dia: d.tipo,
+            hora_inicio: d.hora_entrada,
+            hora_fin: d.hora_salida,
+            estado: vistaReglas.estadoDeDomingo(d.estado),
+            estado_domingo: d.estado,
+            tramos: pagados,
+            pagados
+        });
+    }
+    return items;
+}
+
 async function auditoriaDelMes({ campaniaId = null, desde, hasta }, ahora = new Date()) {
     const horasExtra = await reporteRepo.horasExtraDelMes({
         campaniaId, desde, hasta, estados: ['pendiente', 'aprobada', 'rechazada', 'cancelada']
     });
     const novedades = await novedadesDe(horasExtra, desde, hasta);
+    const opc = await opcionesCumplimiento();
     return horasExtra.map((he) => {
         const r = he.estado === 'aprobada'
-            ? cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha))
+            ? cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora, opc), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha))
             : null;
         return {
             ...datosEmpleado(he),
@@ -229,10 +319,18 @@ const hhmm = (hora) => (hora ? String(hora).slice(0, 5) : null);
  * clasificador de la solicitud (si se fue antes, quizá no alcanzó la parte nocturna). Si no se puede
  * clasificar (sin ventana nocturna para la fecha), se reparten los tramos aprobados en proporción.
  */
+// Mínimo de minutos de la hora a medias para pagarla completa (§171), del parámetro.
+async function opcionesCumplimiento() {
+    const p = await parametroRepo.obtener();
+    const minimo = Number(p.minutos_minimos_hora_extra);
+    return { minimoMinutos: Number.isFinite(minimo) && minimo > 0 ? minimo : cumplimiento.MINIMO_HORA_POR_DEFECTO };
+}
+
+// La parte que se paga, clasificada: desde que llegó hasta lo cumplido más el redondeo de los 35 minutos (§171).
 async function tramosDeLaParte(he, resultado, aprobados) {
     try {
         return await horaExtraService.calcularTramos(he.users_company_id, he.fecha,
-            horaMinuto(resultado.cumplido_desde), horaMinuto(resultado.cumplido_hasta));
+            horaMinuto(resultado.cumplido_desde), horaMinuto(resultado.pagado_hasta ?? resultado.cumplido_hasta));
     } catch (error) {
         console.error(`[reporte horas extra] No se pudo clasificar la parte cumplida de #${he.idhora_extra}:`, error.message);
         return aprobados;
@@ -286,8 +384,9 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
     };
 
     const novedades = await novedadesDe(horasExtra, desde, hasta);
+    const opc = await opcionesCumplimiento();
     for (const he of horasExtra) {
-        const resultado = cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha));
+        const resultado = cumplimiento.conNovedad(cumplimiento.evaluarCumplimiento(he, he.jornada, ahora, opc), cumplimiento.novedadDelDia(novedades, he.users_company_id, he.fecha));
         // El jefe ve solo lo que se paga (§113.1): programadas y no cumplidas las ve en "Horas extra". Financiera las
         // ve todas (`soloPagables: false`), en 0 h, con su estado y su último registro.
         if (soloPagables && !cumplimiento.esPagable(resultado.estado)) continue;
@@ -380,13 +479,15 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
             estado: r.estado,
             entrada: r.entrada,
             ultimo_registro: r.ultimo_registro,
+            ultimo_origen: r.ultimo_origen ?? null,
             novedad: r.novedad ?? null,
             minutos_programados: x.minutos_programados,
             minutos_trabajados: r.minutos_trabajados,
             minutos_pagados: x.minutos_pagados,
             minutos_dominical: x.minutos_dominical,
             minutos_extra_dominical: x.minutos_extra_dominical,
-            minutos_semana: x.minutos_semana
+            minutos_semana: x.minutos_semana,
+            sin_descanso: x.sin_descanso ?? false
         };
     });
 }
@@ -426,4 +527,4 @@ function agruparPorCampania(filas) {
 }
 
 module.exports = {
-    auditoriaDelMes, miReporte, reporteFinanciera, excelFinanciera };
+    auditoriaDelMes, miReporte, reporteFinanciera, excelFinanciera, itemsDelMes, libroHorasExtra, tarifasDeRecargo };

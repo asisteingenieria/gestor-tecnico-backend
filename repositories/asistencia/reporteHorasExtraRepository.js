@@ -62,6 +62,7 @@ async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta
                 j.estado AS jornada_estado,
                 j.hora_entrada_real AS jornada_entrada,
                 (SELECT MAX(je.ocurrido_en) FROM jornada_evento je WHERE je.jornada_id = j.idjornada) AS ultimo_evento,
+                (SELECT je.origen FROM jornada_evento je WHERE je.jornada_id = j.idjornada ORDER BY je.ocurrido_en DESC LIMIT 1) AS ultimo_evento_origen,
                 (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
                   WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion
          FROM hora_extra he
@@ -96,7 +97,7 @@ async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta
             salario: f.salario != null ? Number(f.salario) : null,
             jornada: f.jornada_estado ? jornadaComoCumplimiento({
                 estado: f.jornada_estado, hora_entrada_real: f.jornada_entrada,
-                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion
+                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion, ultimo_evento_origen: f.ultimo_evento_origen
             }) : null
         };
     });
@@ -140,6 +141,7 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
                 j.hora_entrada_real AS jornada_entrada,
                 j.minutos_trabajados,
                 (SELECT MAX(je.ocurrido_en) FROM jornada_evento je WHERE je.jornada_id = j.idjornada) AS ultimo_evento,
+                (SELECT je.origen FROM jornada_evento je WHERE je.jornada_id = j.idjornada ORDER BY je.ocurrido_en DESC LIMIT 1) AS ultimo_evento_origen,
                 (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
                   WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion
          FROM horario_asignado ha
@@ -170,7 +172,7 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
         jornada: f.jornada_estado ? {
             ...jornadaComoCumplimiento({
                 estado: f.jornada_estado, hora_entrada_real: f.jornada_entrada,
-                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion
+                ultimo_evento: f.ultimo_evento, ultima_marcacion: f.ultima_marcacion, ultimo_evento_origen: f.ultimo_evento_origen
             }),
             minutos_trabajados: Number(f.minutos_trabajados) || 0
         } : null

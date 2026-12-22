@@ -21,7 +21,7 @@ const TARIFA_POR_DEFECTO = Object.freeze({
     pct_extra_nocturna: 75,
     pct_dominical: 90,
     festivo_paga_hora: 1,
-    domingo_paga_hora: 0
+    domingo_paga_hora: 1   // §172: el domingo de la malla también paga la hora + el % (190 %), como Formulas
 });
 
 /**
@@ -29,7 +29,8 @@ const TARIFA_POR_DEFECTO = Object.freeze({
  * pagan la hora + el %; la extra dominical/festiva es hora + extra diurna + dominical (215 %).
  * Dominical/festivo (§169): el festivo de lunes a sábado trabajado paga la hora + el % (Formulas: 190 %),
  * porque el sueldo paga su descanso y no el trabajo; el domingo de la malla con descanso en la semana (caso 3
- * de §160) paga solo el % (90 %), porque esas horas son de su semana ordinaria y ya están en el sueldo.
+ * de §160) pagaba solo el % (90 %); desde §172 (migración 131) paga también la hora (190 %), como la liquidación
+ * de Formulas.xlsx. La bandera domingo_paga_hora de la tarifa decide.
  * Con `domingo: true` da los factores del domingo. Un festivo que cae en domingo es domingo (§130).
  */
 function factoresDe(tarifa = TARIFA_POR_DEFECTO, { domingo = false } = {}) {

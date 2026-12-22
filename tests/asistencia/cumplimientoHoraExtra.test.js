@@ -225,3 +225,52 @@ test('§127: no cumplió con incapacidad ese día sigue "no cumplió" y lleva la
     assert.equal(conNovedad({ estado: 'programada' }, 'Incapacidad').novedad, undefined);
     assert.equal(conNovedad({ estado: 'no_cumplio' }, null).novedad, undefined);
 });
+
+// §171: la hora a medias se paga entera desde 35 minutos; con menos, esa hora no se paga.
+const { minutosPagables } = require('../../domain/asistencia/cumplimientoHoraExtra');
+const UNA = { fecha: FECHA, hora_inicio: '17:00:00', hora_fin: '18:00:00', minutos_aprobados: 60 };
+
+test('§171 minutos que se pagan: horas completas y la hora a medias desde 35 min', () => {
+    assert.equal(minutosPagables(35, 60), 60);
+    assert.equal(minutosPagables(34, 60), 0);
+    assert.equal(minutosPagables(100, 120), 120);  // 1 h 40 min de 2 h
+    assert.equal(minutosPagables(80, 120), 60);    // 1 h 20 min de 2 h
+    assert.equal(minutosPagables(94, 120), 60);    // 1 h 34 min de 2 h
+    assert.equal(minutosPagables(95, 120), 120);   // 1 h 35 min de 2 h
+    assert.equal(minutosPagables(50, 30), 30);     // nunca más de lo aprobado
+    assert.equal(minutosPagables(40, 60, 45), 0);  // con otro mínimo del parámetro
+});
+
+test('§171 1 h aprobada y se queda 35 min: cuenta como cumplida y se paga la hora', () => {
+    const r = evaluarCumplimiento(UNA, jornada('17:35:00'), DESPUES);
+    assert.equal(r.estado, 'cumplio');
+    assert.equal(r.minutos_cumplidos, 35);
+    assert.equal(r.minutos_pagados, 60);
+});
+
+test('§171 1 h aprobada y se queda 34 min: no cumplida, no se paga, pero se ve lo que estuvo y su último registro', () => {
+    const r = evaluarCumplimiento(UNA, jornada('17:34:59', { ultimo_origen: 'molinete' }), DESPUES);
+    assert.equal(r.estado, 'no_cumplio');
+    assert.equal(r.minutos_cumplidos, 34);
+    assert.equal(r.minutos_pagados, 0);
+    assert.equal(r.ultimo_registro, '17:34:59');
+    assert.equal(r.ultimo_origen, 'molinete');
+    assert.deepEqual(tramosDelReporte(r, [{ clase: 'extras_diurnas', minutos: 60 }]), []);
+});
+
+test('§171 2 h aprobadas y se queda 1 h 20 min: parcial, se paga 1 h y la parte pagada llega hasta las 18:00', () => {
+    const r = evaluarCumplimiento(HE, jornada('18:20:00', { ultimo_origen: 'asislock' }), DESPUES);
+    assert.equal(r.estado, 'parcial');
+    assert.equal(r.minutos_cumplidos, 80);
+    assert.equal(r.minutos_pagados, 60);
+    assert.deepEqual(r.pagado_hasta, h('18:00:00'));
+    assert.equal(r.ultimo_origen, 'asislock');
+    const parte = [{ clase: 'extras_diurnas', minutos: 60 }];
+    assert.deepEqual(tramosDelReporte(r, [{ clase: 'extras_diurnas', minutos: 120 }], parte), parte);
+});
+
+test('§171 2 h aprobadas y se queda 1 h 40 min: se paga completa', () => {
+    const r = evaluarCumplimiento(HE, jornada('18:40:00'), DESPUES);
+    assert.equal(r.estado, 'cumplio');
+    assert.equal(r.minutos_pagados, 120);
+});

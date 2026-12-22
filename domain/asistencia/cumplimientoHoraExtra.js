@@ -40,16 +40,38 @@ const horaTexto = (instante) => (instante ? instanteATextoBogota(instante).slice
  * @returns {{ estado: string, minutos_aprobados: number, minutos_cumplidos: number, ultimo_registro: string|null,
  *             cumplido_desde: Date|null, cumplido_hasta: Date|null }}
  */
-function evaluarCumplimiento(horaExtra, jornada, ahora) {
+// Mínimo de minutos de una hora para pagarla completa (§171) si el parámetro no está cargado.
+const MINIMO_HORA_POR_DEFECTO = 35;
+
+/**
+ * Minutos que se pagan de una hora extra parcial (§171): cada hora completa se paga; de la hora que quedó a medias,
+ * si estuvo el mínimo (35 min) se paga la hora entera y si estuvo menos no se paga. Nunca más de lo aprobado.
+ * 1 h aprobada: 35 min → 60; 34 min → 0. 2 h aprobadas: 1 h 40 min → 120; 1 h 20 min → 60.
+ */
+function minutosPagables(cumplidos, aprobados, minimo = MINIMO_HORA_POR_DEFECTO) {
+    const c = Math.max(0, Math.floor(Number(cumplidos) || 0));
+    const a = Math.max(0, Math.round(Number(aprobados) || 0));
+    const completas = Math.floor(c / 60) * 60;
+    const resto = c - completas;
+    return Math.min(a, completas + (resto >= minimo ? 60 : 0));
+}
+
+// `opciones.minimoMinutos`: parámetro minutos_minimos_hora_extra (§171).
+function evaluarCumplimiento(horaExtra, jornada, ahora, { minimoMinutos = MINIMO_HORA_POR_DEFECTO } = {}) {
     const aprobados = Math.max(0, Math.round(Number(horaExtra.minutos_aprobados) || 0));
     const ultimo = jornada?.ultimo_registro ?? jornada?.entrada ?? null;
-    const resultado = (estado, minutos = 0, desde = null, hasta = null) => ({
+    const origen = jornada?.ultimo_registro ? (jornada.ultimo_origen ?? null) : null;
+    const resultado = (estado, minutos = 0, desde = null, hasta = null, pagados = estado === 'parcial' ? 0 : minutos) => ({
         estado,
         minutos_aprobados: aprobados,
         minutos_cumplidos: minutos,
+        minutos_pagados: pagados,
         ultimo_registro: horaTexto(ultimo),
+        ultimo_origen: origen,
         cumplido_desde: desde,
-        cumplido_hasta: hasta
+        cumplido_hasta: hasta,
+        // Hasta dónde se paga: la parte cumplida más lo que redondea la regla de los 35 minutos (§171).
+        pagado_hasta: hasta && desde ? new Date(desde.getTime() + pagados * 60000) : hasta
     });
 
     const franja = franjaDe(horaExtra);
@@ -62,7 +84,12 @@ function evaluarCumplimiento(horaExtra, jornada, ahora) {
     const hasta = ultimo < franja.fin ? ultimo : franja.fin;
     const minutos = Math.min(minutosEntre(desde, hasta), aprobados);
     if (minutos <= 0) return resultado('no_cumplio');
-    return resultado(minutos >= aprobados ? 'cumplio' : 'parcial', minutos, desde, hasta);
+    if (minutos >= aprobados) return resultado('cumplio', minutos, desde, hasta);
+    // Parcial (§171): con 35 min o más de la última hora se paga la hora entera; si alcanza lo aprobado, cumplió.
+    const pagados = minutosPagables(minutos, aprobados, minimoMinutos);
+    if (pagados <= 0) return resultado('no_cumplio', minutos, desde, hasta, 0);
+    if (pagados >= aprobados) return resultado('cumplio', minutos, desde, hasta, aprobados);
+    return resultado('parcial', minutos, desde, hasta, pagados);
 }
 
 /**
@@ -82,6 +109,7 @@ function evaluarDomingo({ fecha, hora_entrada: horaEntrada, hora_salida: horaSal
         estado,
         entrada: horaTexto(jornada?.entrada ?? null),
         ultimo_registro: horaTexto(jornada?.ultimo_registro ?? jornada?.entrada ?? null),
+        ultimo_origen: jornada?.ultimo_registro ? (jornada.ultimo_origen ?? null) : null,
         minutos_trabajados: trabajados
     });
     const turno = franjaDe({ fecha, hora_inicio: horaEntrada, hora_fin: horaSalida });
@@ -117,7 +145,7 @@ function ajustarTramos(tramos, minutos) {
  */
 function tramosDelReporte(cumplimiento, tramosAprobados, tramosParte = []) {
     if (cumplimiento.estado === 'cumplio' || cumplimiento.estado === 'sin_franja') return tramosAprobados;
-    if (cumplimiento.estado === 'parcial') return ajustarTramos(tramosParte, cumplimiento.minutos_cumplidos);
+    if (cumplimiento.estado === 'parcial') return ajustarTramos(tramosParte, cumplimiento.minutos_pagados ?? cumplimiento.minutos_cumplidos);
     return [];
 }
 
@@ -227,4 +255,6 @@ function resumenDe(detalle) {
     return { aprobadas_horas: horas(aprobados), cumplidas_horas: horas(cumplidos), programadas_horas: horas(programados), conteo };
 }
 
-module.exports = { ESTADOS, CATEGORIAS, novedadDelDia, conNovedad, ESTADOS_DOMINGO, filtroDomingoDe, resumenDomingos, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };
+module.exports = {
+    MINIMO_HORA_POR_DEFECTO,
+    minutosPagables, ESTADOS, CATEGORIAS, novedadDelDia, conNovedad, ESTADOS_DOMINGO, filtroDomingoDe, resumenDomingos, minutosDeCategoria, resumenPorCategoria, franjaDe, evaluarCumplimiento, evaluarDomingo, ajustarTramos, tramosDelReporte, resumenDe, esPagable, categoriaDe, horaTexto };

@@ -78,6 +78,7 @@ async function jornadasDe(ids, conn = db) {
     const [filas] = await conn.query(
         `SELECT he.idhora_extra, j.estado, j.hora_entrada_real,
                 (SELECT MAX(je.ocurrido_en) FROM jornada_evento je WHERE je.jornada_id = j.idjornada) AS ultimo_evento,
+                (SELECT je.origen FROM jornada_evento je WHERE je.jornada_id = j.idjornada ORDER BY je.ocurrido_en DESC LIMIT 1) AS ultimo_evento_origen,
                 (SELECT MAX(mm.ocurrido_en) FROM molinete_marcacion mm
                   WHERE mm.jornada_id = j.idjornada AND mm.resultado <> 'rechazado') AS ultima_marcacion
            FROM hora_extra he
@@ -93,10 +94,13 @@ function jornadaComoCumplimiento(f) {
     const instante = (v) => (v ? new Date(v) : null);
     const evento = instante(f.ultimo_evento);
     const marcacion = instante(f.ultima_marcacion);
+    const esMarcacion = Boolean(marcacion) && (!evento || marcacion > evento);
     return {
         estado: f.estado,
         entrada: instante(f.hora_entrada_real),
-        ultimo_registro: evento && marcacion ? (evento > marcacion ? evento : marcacion) : (evento || marcacion)
+        ultimo_registro: esMarcacion ? marcacion : evento,
+        // De dónde salió el último registro (§171): la marcación del molinete o el origen del último evento.
+        ultimo_origen: esMarcacion ? 'molinete' : (f.ultimo_evento_origen ?? null)
     };
 }
 
@@ -199,6 +203,16 @@ async function resolver(id, { estado, minutosAprobados, clase, comentario, aprob
     return resultado.affectedRows > 0;
 }
 
+// Cancelar una pendiente que pidió esta ficha (§170). Solo pasa si sigue pendiente y es suya.
+async function cancelar(id, solicitanteUsersCompanyId, conn = db) {
+    const [resultado] = await conn.query(
+        `UPDATE hora_extra SET estado = 'cancelada', fecha_decision = NOW()
+          WHERE idhora_extra = ? AND estado = 'pendiente' AND solicitante_users_company_id = ?`,
+        [id, solicitanteUsersCompanyId]
+    );
+    return resultado.affectedRows > 0;
+}
+
 // Pendientes o aprobadas de varias personas en un rango: el Excel de horas extra (§91) no deja pedir una segunda el
 // mismo día y la plantilla las muestra en "Ya solicitada".
 async function findActivasPorEmpleadosEntre(usersCompanyIds, desde, hasta, conn = db) {
@@ -215,6 +229,7 @@ async function findActivasPorEmpleadosEntre(usersCompanyIds, desde, hasta, conn 
 }
 
 module.exports = {
+    cancelar,
     findPorEmpleados,
     jornadasDe, jornadaComoCumplimiento,
     findActivasPorEmpleadosEntre,

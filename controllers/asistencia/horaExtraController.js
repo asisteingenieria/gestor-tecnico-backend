@@ -82,6 +82,14 @@ async function rechazar(req, res) {
     res.json(resultado);
 }
 
+// El jefe cancela una que pidió y sigue pendiente (§170).
+async function cancelar(req, res) {
+    res.json(await horaExtraService.cancelar({
+        jefeUsersCompanyId: req.user.users_company_id,
+        idhoraExtra: Number(req.params.id)
+    }));
+}
+
 // Horas extra en Excel (§91): plantilla con el equipo directo, vista previa y envío con el mismo archivo.
 async function plantillaExcel(req, res) {
     const r = await horaExtraExcelService.plantilla({
@@ -114,6 +122,7 @@ async function vistaEquipo(req, res) {
 }
 
 module.exports = {
+    cancelar,
     vistaEquipo,
     plantillaExcel,
     previsualizarExcel,
