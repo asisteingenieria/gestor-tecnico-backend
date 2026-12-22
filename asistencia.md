@@ -6795,3 +6795,21 @@ vinc.".
   ignoran estados que no conocen.
 
 En local nadie ingresó en diciembre: lo cubre la prueba del dominio. Sin migración. 675 tests.
+
+## 168. Malla: mínimo 42 h, salvo en una semana con festivo (2026-12-22)
+
+**Pedido:** se puede cargar menos de 42 h solo si la semana tiene al menos un día festivo. Una semana sin festivos
+debe sumar 42 h como mínimo. Con el máximo de §160, en una semana sin festivo eso es **exactamente 42 h**. Reemplaza el
+"menos también carga" de §160.
+
+- **Festivo en la semana:** cualquier día de lunes a domingo que esté en `festivo_colombia`, se trabaje o no. Con
+  festivo, la semana puede tener menos de 42 h, pero no más.
+- **Las horas que cuentan** son las mismas de §160: en el caso 1 (sin descanso) son las de lunes a sábado, y el domingo
+  al 115 % **no completa** las 42 h. Lunes a sábado con 36 h más 8 h el domingo, sin festivo, no carga.
+- **Todo o nada** (§90): con una sola semana corta no se carga nada. El desajuste dice "Suma 41 h 30 min: le faltan 30 min
+  para las 42 h. Solo una semana con festivo puede tener menos" y trae `tipo: 'faltan' | 'sobran'` y `con_festivo`.
+- **No cambia lo que no se valida:** semanas con novedad (de la malla o de RRHH), semanas incompletas, la carga
+  retroactiva (§76) y las semanas ya terminadas de Workforce (§78).
+- **Plantilla:** cambian las instrucciones 8 y 12. **Frontend:** `CargarMallaModal` ("Reglas de la malla", la pestaña
+  pasa a "No cumplen 42 h" y el aviso de bloqueo) y el subtítulo de la malla de `HorariosWorkforce`.
+- `semanaMalla.validarSemanas`. Sin migración. 676 tests.
