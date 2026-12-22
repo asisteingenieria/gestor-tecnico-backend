@@ -22,9 +22,9 @@ async function personasDe(jefeId, conn = db) {
            LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
            LEFT JOIN users_company ji ON ji.id = c.jefe_inmediato_id
            LEFT JOIN contrato cj ON cj.users_company_id = c.jefe_inmediato_id AND ${CONTRATO_VIGENTE('cj')}
-                AND cj.estado_contrato_idestado_contrato IN (SELECT ecj.idestado_contrato FROM estado_contrato ecj WHERE ecj.nombre IN (?, ?))
+                AND cj.estado_contrato_idestado_contrato IN (SELECT ecj.idestado_contrato FROM estado_contrato ecj WHERE ecj.nombre IN (?, ?, ?))
            LEFT JOIN cargo carj ON carj.idcargo = cj.cargo_idcargo
-          WHERE ${GESTOR} = ? AND uc.id <> ? AND ec.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('c')}
+          WHERE ${GESTOR} = ? AND uc.id <> ? AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}
           ORDER BY uc.nombre_propio`,
         [...ESTADOS_CONTRATO_ACTIVOS, jefeId, jefeId, ...ESTADOS_CONTRATO_ACTIVOS]
     );
@@ -122,7 +122,7 @@ async function estadoActualDe(empleadoIds, conn = db) {
         `SELECT c.users_company_id AS empleado_id, c.idcontrato AS contrato_id, c.jefe_inmediato_id, ${GESTOR} AS gestor_id
            FROM contrato c
            JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-          WHERE c.users_company_id IN (?) AND ec.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('c')}`,
+          WHERE c.users_company_id IN (?) AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}`,
         [empleadoIds, ...ESTADOS_CONTRATO_ACTIVOS]
     );
     return filas;
@@ -135,7 +135,7 @@ async function vigentesEntre(ids, conn = db) {
         `SELECT c.users_company_id AS id
            FROM contrato c
            JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-          WHERE c.users_company_id IN (?) AND ec.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('c')}`,
+          WHERE c.users_company_id IN (?) AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}`,
         [ids, ...ESTADOS_CONTRATO_ACTIVOS]
     );
     return filas.map((f) => Number(f.id));

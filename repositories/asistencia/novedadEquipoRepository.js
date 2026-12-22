@@ -1,7 +1,8 @@
 const db = require('../../config/db');
 const { DEL_ARBOL_SQL } = require('./equipoRepository');
 
-const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// inhabilitado (127, recursoshumanos §80): próximo a retirarse, sigue vigente hasta su retiro.
+const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 
 // Historial de novedades del equipo (asistencia.md §56). Quién cuelga de quién lo resuelve
 // equipoRepository.idsDelArbol: las tres líneas de mando (jefe inmediato, jefe de área, gestor), §57.
@@ -42,7 +43,7 @@ async function listarDelArbol({ idsArbol, raizUsersCompanyId, desde, hasta, empl
                 uc.numero_identificacion AS empleado_identificacion,
                 car.nombre AS cargo, cam.nombre AS campania, cc.nombre AS centro_costo,
                 ji.nombre_propio AS jefe_inmediato,
-                (ec.nombre IN (?, ?)) AS contrato_vigente,
+                (ec.nombre IN (?, ?, ?)) AS contrato_vigente,
                 (SELECT COUNT(*) FROM tipo_novedad_soporte tns WHERE tns.tipo_novedad_id = nr.tipo_novedad_idtipo_novedad) AS soportes_requeridos,
                 (SELECT COUNT(*) FROM novedad_rrhh_soporte nrs
                    JOIN tipo_novedad_soporte tns ON tns.tipo_soporte_novedad_id = nrs.tipo_soporte_novedad_id

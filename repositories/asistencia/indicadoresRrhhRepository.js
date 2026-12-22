@@ -3,12 +3,13 @@ const db = require('../../config/db');
 // Indicadores de RRHH para el Home de financiera (asistencia.md §37): nómina vigente por campaña,
 // ingresos y retiros por mes, y novedades por tipo. Solo lectura.
 
-const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// inhabilitado (127, recursoshumanos §80): próximo a retirarse, sigue vigente hasta su retiro.
+const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 
 // Contrato activo más reciente de cada ficha (mismo criterio que empleadoRepository).
 const CONTRATO_ACTIVO = `c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2
                           JOIN estado_contrato ec2 ON ec2.idestado_contrato = c2.estado_contrato_idestado_contrato
-                         WHERE c2.users_company_id = c.users_company_id AND ec2.nombre IN (?, ?))`;
+                         WHERE c2.users_company_id = c.users_company_id AND ec2.nombre IN (?, ?, ?))`;
 
 /**
  * Nómina mensual vigente por campaña: salario básico y bonos (no prestacional + cafetería) del
@@ -28,7 +29,7 @@ async function nominaPorCampania(conn = db) {
          LEFT JOIN historial_salarial hs ON hs.idhistorial_salarial = (
               SELECT MAX(h2.idhistorial_salarial) FROM historial_salarial h2
                WHERE h2.contrato_idcontrato = c.idcontrato AND h2.fecha_vigencia_fin IS NULL)
-         WHERE ec.nombre IN (?, ?) AND ${CONTRATO_ACTIVO}
+         WHERE ec.nombre IN (?, ?, ?) AND ${CONTRATO_ACTIVO}
          GROUP BY cam.idcampania, cam.nombre`,
         [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS]
     );
@@ -94,7 +95,7 @@ async function tramosSalariales({ desde, hasta }, conn = db) {
     const inicio = 'GREATEST(c.fecha_ingreso, hs.fecha_vigencia_inicio)';
     const fin = `LEAST(
         COALESCE(DATE_SUB(hs.fecha_vigencia_fin, INTERVAL 1 DAY), '9999-12-31'),
-        COALESCE(r.fecha_retiro, CASE WHEN ec.nombre NOT IN (?, ?) THEN DATE(c.updated_at) END, '9999-12-31'))`;
+        COALESCE(r.fecha_retiro, CASE WHEN ec.nombre NOT IN (?, ?, ?) THEN DATE(c.updated_at) END, '9999-12-31'))`;
     const [filas] = await conn.query(
         `SELECT c.idcontrato, c.users_company_id, cam.idcampania, COALESCE(cam.nombre, 'Sin campaña') AS campania,
                 DATE_FORMAT(${inicio}, '%Y-%m-%d') AS desde,

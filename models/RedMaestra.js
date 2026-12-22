@@ -23,7 +23,7 @@ function reqDelMovimiento(reqs, tipo, desde) {
  * NOMBRE ('CLARO'), no por id, porque los ids de catálogo difieren entre local y producción.
  */
 const CLIENTE_RM = 'CLARO';
-const ESTADOS_VIGENTES = ['activo', 'periodo_prueba'];
+const ESTADOS_VIGENTES = ['activo', 'periodo_prueba', 'inhabilitado'];
 
 // Contrato más reciente de cada empleado: la misma regla de UserCompany.getJefaturas().
 const FROM_EMPLEADO = `
@@ -36,7 +36,7 @@ const FROM_EMPLEADO = `
     LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
     LEFT JOIN tipo_identificacion ti ON ti.idtipo_identificacion = uc.tipo_identificacion_idtipo_identificacion`;
 
-const ES_CLARO_VIGENTE = `(UPPER(TRIM(cl.nombre)) = ? AND esc.nombre IN (?, ?))`;
+const ES_CLARO_VIGENTE = `(UPPER(TRIM(cl.nombre)) = ? AND esc.nombre IN (?, ?, ?))`;
 const PARAMS_CLARO_VIGENTE = [CLIENTE_RM, ...ESTADOS_VIGENTES];
 
 // Nombre como lo escribe la RM: apellidos y luego nombres.

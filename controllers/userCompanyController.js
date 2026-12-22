@@ -3,6 +3,8 @@ const NovedadRrhh = require('../models/NovedadRrhh');
 const Traspaso = require('../models/Traspaso');
 const Vacaciones = require('../models/Vacaciones');
 const Retiro = require('../models/Retiro');
+const Inhabilitacion = require('../models/Inhabilitacion');
+const inhabilitadoService = require('../services/asistencia/inhabilitadoService');
 const EmpleadoDocumento = require('../models/EmpleadoDocumento');
 const EmpleadoArchivo = require('../models/EmpleadoArchivo');
 const expedienteDisco = require('../utils/expedienteDisco');
@@ -49,6 +51,14 @@ const MENSAJE_REFERENCIA_INVALIDA = 'Alguno de los datos seleccionados (empleado
 const ARCHIVO_SIN_EMPLEADOS = 'El archivo no tiene filas de empleados: revisa que sea la plantilla de empleados (hoja "Empleados") con al menos una fila llena';
 
 const fechaDia = (f) => (f ? String(f).slice(0, 10) : '');
+
+// Inhabilitado (migración 127, recursoshumanos §80): solo con el botón Inhabilitar, no eligiéndolo en el formulario.
+async function eligeInhabilitado(data) {
+    const elegido = data?.contrato?.estado_contrato_id;
+    if (!elegido) return false;
+    return String(elegido) === String(await Inhabilitacion.idEstadoInhabilitado());
+}
+const MENSAJE_ELEGIR_INHABILITADO = 'El estado inhabilitado se pone con el botón Inhabilitar del detalle del empleado';
 
 function validarNovedad({ contrato_id, tipo_novedad_id, fecha_inicial, fecha_final, fecha_retorno, total_dias }) {
     if (!contrato_id || !tipo_novedad_id || !fecha_inicial) return 'contrato_id, tipo_novedad_id y fecha_inicial son obligatorios';
@@ -177,6 +187,9 @@ const userCompanyController = {
             // Analista encargado = quien registra el empleado, tomado del login (no del
             // formulario) — por eso se pisa aquí sin importar lo que traiga el body.
             data.contrato.analista_encargado_id = req.user.users_company_id || null;
+            if (await eligeInhabilitado(data)) {
+                return res.status(400).json({ success: false, message: MENSAJE_ELEGIR_INHABILITADO });
+            }
 
             const errorValidacion = validarObligatorios(data);
             if (errorValidacion) {
@@ -206,6 +219,10 @@ const userCompanyController = {
             const existe = await UserCompany.getById(id);
             if (!existe) {
                 return res.status(404).json({ success: false, message: 'Empleado no encontrado' });
+            }
+
+            if (await eligeInhabilitado(data)) {
+                return res.status(400).json({ success: false, message: MENSAJE_ELEGIR_INHABILITADO });
             }
 
             const errorValidacion = validarObligatorios(data);
@@ -1234,6 +1251,49 @@ const userCompanyController = {
             if (error.message.includes('no tiene un retiro')) {
                 return res.status(404).json({ success: false, message: error.message });
             }
+            res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
+        }
+    },
+
+    // Inhabilitar (migración 127, recursoshumanos §80): próximo a retirarse. Avisa al coordinador, al jefe de área y al
+    // director en la campana del portal; desde ahí RRHH solo puede registrar su retiro.
+    async inhabilitar(req, res) {
+        try {
+            const { id } = req.params;
+            const existe = await UserCompany.getById(id);
+            if (!existe) {
+                return res.status(404).json({ success: false, message: 'Empleado no encontrado' });
+            }
+            await Inhabilitacion.inhabilitar(Number(id), req.user?.id);
+            global.emitirEmpleadosCambio?.();
+            // Best-effort: el estado ya quedó guardado; si el aviso falla, igual ven el distintivo en sus pantallas.
+            const { avisados } = await inhabilitadoService.avisarInhabilitado(Number(id))
+                .catch((e) => { console.error('Error al avisar el inhabilitado a los jefes:', e.message); return { avisados: 0 }; });
+            res.json({ success: true, message: `Empleado inhabilitado${avisados ? `: se avisó a ${avisados} ${avisados === 1 ? 'jefe' : 'jefes'}` : ''}`, avisados });
+        } catch (error) {
+            if (error.status === 409) return res.status(409).json({ success: false, message: error.message });
+            console.error('Error al inhabilitar empleado:', error);
+            res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
+        }
+    },
+
+    // Quitar el inhabilitado (recursoshumanos §82): solo financiera, por si se inhabilitó por error. Vuelve al estado
+    // que tenía y avisa a los mismos jefes que se canceló el paz y salvo.
+    async quitarInhabilitado(req, res) {
+        try {
+            const { id } = req.params;
+            const existe = await UserCompany.getById(id);
+            if (!existe) {
+                return res.status(404).json({ success: false, message: 'Empleado no encontrado' });
+            }
+            const estado = await Inhabilitacion.quitar(Number(id), req.user?.id);
+            global.emitirEmpleadosCambio?.();
+            const { avisados } = await inhabilitadoService.avisarCancelado(Number(id))
+                .catch((e) => { console.error('Error al avisar que se quitó el inhabilitado:', e.message); return { avisados: 0 }; });
+            res.json({ success: true, message: `Se quitó el inhabilitado: vuelve a ${estado.replace('_', ' ')}${avisados ? ` y se avisó a ${avisados} ${avisados === 1 ? 'jefe' : 'jefes'}` : ''}`, estado, avisados });
+        } catch (error) {
+            if (error.status === 409) return res.status(409).json({ success: false, message: error.message });
+            console.error('Error al quitar el inhabilitado:', error);
             res.status(500).json({ success: false, message: 'Error interno del servidor', error: error.message });
         }
     },

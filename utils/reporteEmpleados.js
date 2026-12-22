@@ -13,10 +13,10 @@
  */
 const { fechasReales } = require('./excelFechas');
 
-const ESTADOS = ['activo', 'periodo_prueba', 'suspendido', 'inactivo', 'retirado'];
+const ESTADOS = ['activo', 'periodo_prueba', 'suspendido', 'inhabilitado', 'inactivo', 'retirado'];
 const ETIQUETA_ESTADO = {
     activo: 'Activo', periodo_prueba: 'Periodo de prueba', suspendido: 'Suspendido',
-    inactivo: 'Inactivo', retirado: 'Retirado'
+    inhabilitado: 'Inhabilitado', inactivo: 'Inactivo', retirado: 'Retirado'
 };
 // registro_retiro: el día (Bogotá) en que RRHH pasó la ficha a retirado, retiro.created_at (recursoshumanos §71).
 const CAMPOS_FECHA = ['ingreso', 'retiro', 'registro', 'registro_retiro'];

@@ -8,13 +8,14 @@ const { jornadaComoCumplimiento } = require('./horaExtraRepository');
 // dinero). Todo parametrizado.
 
 const NOMBRE = "TRIM(CONCAT_WS(' ', uc.primer_nombre, uc.segundo_nombre, uc.primer_apellido, uc.segundo_apellido))";
-const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// inhabilitado (127, recursoshumanos §80): próximo a retirarse, sigue vigente hasta su retiro.
+const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 
 // Contrato activo más reciente del empleado dueño de la hora extra (de ahí salen campaña, cargo,
 // centro de costo y el jefe de área). Comparar el estado por nombre, sin depender del collation.
 const contratoDe = (columna) => `c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2
                       JOIN estado_contrato ec2 ON ec2.idestado_contrato = c2.estado_contrato_idestado_contrato
-                     WHERE c2.users_company_id = ${columna} AND ec2.nombre IN (?, ?))`;
+                     WHERE c2.users_company_id = ${columna} AND ec2.nombre IN (?, ?, ?))`;
 const CONTRATO_HE = contratoDe('he.users_company_id');
 
 // Salario mensual vigente del contrato (el renglón sin fecha de fin, el más reciente).

@@ -10,7 +10,7 @@
  */
 const { fechasReales } = require('./excelFechas');
 
-const ESTADOS_VIGENTES = ['activo', 'periodo_prueba'];
+const ESTADOS_VIGENTES = ['activo', 'periodo_prueba', 'inhabilitado'];
 
 const vigente = (estado) => ESTADOS_VIGENTES.includes(estado);
 const esDirector = (cargo) => /^\s*DIRECTOR/i.test(cargo || '');
