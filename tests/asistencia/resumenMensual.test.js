@@ -114,3 +114,20 @@ test('cada día lleva la hora de entrada en Bogotá para la pastilla del histór
     assert.equal(r.dias[0].hora_entrada, '07:56:07');
     assert.equal(r.dias[1].hora_entrada, null);
 });
+
+test('§166: las novedades que vienen se ven en la grilla y no cuentan', () => {
+    const { resumenConSemanas } = require('../../domain/asistencia/resumenMensual');
+    const vac = { tipo: 'Vacaciones', cubre_dia: true };
+    const r = resumenConSemanas({
+        jornadas: [{ fecha: '2026-12-21', estado: 'finalizada', minutos_tarde: 0 }],
+        descansos: new Set(['2026-12-27']),
+        proximas: new Map([['2026-12-23', vac], ['2026-12-27', vac], ['2026-12-21', vac]])
+    }, '2026-12-01', '2026-12-31');
+    const dia = (f) => r.dias.find((d) => d.fecha === f);
+    assert.equal(dia('2026-12-23').estado, 'novedad');
+    assert.equal(dia('2026-12-23').proxima, true);
+    assert.equal(dia('2026-12-27').estado, 'novedad', 'manda sobre el descanso de la malla');
+    assert.equal(dia('2026-12-21').estado, 'finalizada', 'un día con jornada se deja como está');
+    assert.equal(r.dias_novedad, 0);
+    assert.equal(r.dias_descanso, 1);
+});

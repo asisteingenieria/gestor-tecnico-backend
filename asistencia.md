@@ -6761,3 +6761,20 @@ almuerzo (`/mi-jornada/pausa`). Estas solo actúan sobre una jornada ya abierta.
 
 La prueba e2e abre las jornadas con `marcajeService.marcarEntrada` (el mismo servicio de §164) y verifica que la ruta
 vieja da 404. Sin migración. 673 tests.
+
+## 166. Las novedades de RRHH que vienen se ven en el histórico
+
+Antes, el calendario del histórico (financiera, Workforce y Equipo de los jefes) marcaba las novedades de RRHH solo
+hasta hoy. Unas vacaciones que seguían la próxima semana se veían como "—". Ahora los días que vienen cubiertos por una
+novedad salen con su abreviatura ("Vac.", "Incap."…), más suaves y con borde punteado. El título de la celda dice
+"programada".
+
+- **Backend** (`resumenDeJornadas`/`resumenConSemanas`, parámetro `proximas`): los días después de hoy llegan como
+  `estado: 'novedad'` con `proxima: true`. Reemplazan el descanso o el cambio programado de ese día, nunca un día con
+  jornada, y no suman en `dias_novedad` ni en ningún total. `financieraService.resumenMensual` lee las novedades hasta
+  el domingo de la última semana; `equipoService.resumenMensualEquipo` ya las leía.
+- **Frontend:** las estadísticas ya ignoran los días futuros (`estadisticaDias`). Una semana que viene, cerrada,
+  muestra "5 vac." (`novedades_proximas`).
+- Los Excel no cambian, porque salen de los totales.
+
+Sin migración. 674 tests.
