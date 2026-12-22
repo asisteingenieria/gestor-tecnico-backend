@@ -45,8 +45,10 @@ const num = (v) => Number(v) || 0;
  * `aprobadas` = Map fecha → novedad de asistencia aprobada que dejó el horario de ese día ({ tipo, id, hora_entrada,
  * hora_salida }, ver `aprobadasPorFecha`, §103.2). Cada día la lleva en `novedad_asistencia`; un día con un cambio de
  * turno aprobado y todavía sin jornada (mañana, o hoy antes de llegar) entra a la grilla como 'programado'.
+ * `proximas` = Map fecha → novedad de RRHH de los días que todavía no llegan (§166): solo se ven en la grilla
+ * (vacaciones que siguen la próxima semana), como 'novedad' con `proxima: true`, y no cuentan en ningún total.
  */
-function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map()) {
+function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map(), proximas = new Map()) {
     const trabajadas = jornadas.filter((j) => TRABAJADO.has(j.estado));
     const cubierto = (j) => novedades.get(fechaCelda(j.fecha))?.cubre_dia === true;
     const fechasConJornada = new Set(jornadas.map((j) => fechaCelda(j.fecha)));
@@ -111,6 +113,19 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
         }
     }
     for (const dia of resumen.dias) dia.novedad_asistencia = aprobadas.get(dia.fecha) || null;
+    // Novedades que vienen (§166): reemplazan el descanso o el cambio programado de ese día; un día que ya tiene
+    // jornada (hoy, por ejemplo) se deja como está.
+    const porFecha = new Map(resumen.dias.map((d) => [d.fecha, d]));
+    for (const [fecha, novedad] of proximas) {
+        if (!novedad?.cubre_dia || fechasConJornada.has(fecha)) continue;
+        const previo = porFecha.get(fecha);
+        const dia = {
+            fecha, estado: 'novedad', minutos_tarde: 0, segundos_tarde: 0, minutos_trabajados: 0, minutos_extra: 0, novedad,
+            proxima: true, novedad_asistencia: previo?.novedad_asistencia ?? aprobadas.get(fecha) ?? null
+        };
+        if (previo) resumen.dias[resumen.dias.indexOf(previo)] = dia;
+        else resumen.dias.push(dia);
+    }
     resumen.dias.sort((a, b) => a.fecha.localeCompare(b.fecha));
     return resumen;
 }
@@ -124,12 +139,12 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
 function resumenConSemanas(entrada, desde, hasta) {
     const enMes = (f) => f >= desde && f <= hasta;
     const delMes = (coleccion, Tipo) => new Tipo([...(coleccion || [])].filter((x) => enMes(Tipo === Set ? x : x[0])));
-    const { jornadas = [], novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map() } = entrada;
+    const { jornadas = [], novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map(), proximas = new Map() } = entrada;
     const mes = resumenDeJornadas(
         jornadas.filter((j) => enMes(fechaCelda(j.fecha))),
-        delMes(novedades, Map), delMes(descansos, Set), delMes(libres, Set), delMes(aprobadas, Map)
+        delMes(novedades, Map), delMes(descansos, Set), delMes(libres, Set), delMes(aprobadas, Map), delMes(proximas, Map)
     );
-    const semanas = resumenDeJornadas(jornadas, novedades, descansos, libres, aprobadas);
+    const semanas = resumenDeJornadas(jornadas, novedades, descansos, libres, aprobadas, proximas);
     return { ...mes, dias_fuera_mes: semanas.dias.filter((d) => !enMes(d.fecha)) };
 }
 

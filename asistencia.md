@@ -6702,7 +6702,79 @@ node scripts/cargarLogeoIntranet.js --excel "/root/logeo_diciembre_2026.xlsx" --
 - Una ausencia con sesión abierta pasó a finalizada, con 10 min de tarde y la salida a la hora programada.
 - La segunda corrida no duplica nada.
 
-**Pendiente** (§163.1, sin implementar): que ese staff marque entrada y salida desde el portal los días que su malla dice
-"Trabajo en casa", con cierre automático media hora después del turno, para no depender del archivo de la intranet.
+**Siguiente paso:** el marcaje desde el portal de §164 reemplaza este archivo de los sábados en adelante.
 
 Sin cambio de endpoints. 668 tests.
+
+## 164. Marcaje desde el portal en los días en casa del staff
+
+Sigue a §163: en vez de exportar el logeo de la intranet, el staff que trabaja desde la casa marca su entrada y su
+salida en el portal.
+
+**Quién y cuándo** (`domain/asistencia/marcajeCasa.js`):
+- Puede marcar quien está en el parámetro `marcaje_portal_cedulas` (migración 126). Las cédulas van en
+  `Descargas/126b_marcaje_portal_cedulas.sql`: las 6 del logeo de diciembre (David López, Manuel Quevedo, Juan Sebastián
+  Acosta, Anderson Zarate, Yhoiner Morales y Hanny Poloche). Los parámetros quedan en memoria: después de cambiarlos,
+  `pm2 restart gestor-backend`.
+- El día tiene que tener **turno de trabajo** (no descanso) y ser **sábado**, o estar en la malla como **Trabajo en
+  casa** (`horario_asignado.modalidad = 'virtual'`). Los sábados se habilitan aunque la malla diga "presencial", porque
+  la plantilla precarga la modalidad del contrato.
+- La **entrada** se marca desde una hora antes de la entrada programada hasta la salida programada.
+- La **salida** solo se marca si la jornada abierta del día se abrió en el portal, y desde que se habilita la salida
+  (`minutos_habilitar_salida`, la misma regla de siempre).
+- Los demás días siguen marcando en el molinete. A quien no está en el parámetro no le aparece nada.
+
+**Endpoints:** `GET /api/asistencia/mi-jornada/casa` (qué puede hacer hoy y por qué no), `POST .../casa/entrada` y
+`POST .../casa/salida` (`marcajeCasaService`). Validan la regla y usan el marcaje de siempre (`marcajeService`): origen
+`empleado` ("Portal"), con la IP y el navegador. Frontend: panel "Trabajo en casa hoy" en Mis estadísticas, que también
+ven los jefes en `/operaciones/estadisticas`.
+
+**Cierre automático:** `scripts/cerrarJornadasCasa.js` (cron cada 15 min,
+`*/15 * * * * cd /root/gestor-tecnico-backend && node scripts/cerrarJornadasCasa.js >> /root/logs/cierre-casa.log 2>&1`).
+Toma las jornadas abiertas de hoy y ayer con entrada del portal. `marcaje_portal_cierre_min` (30) minutos después de la
+salida programada, las cierra con `cierreService.normalizarJornada`: salida a la **hora programada** con origen
+`sistema`, alerta "no marcó salida" y cerrada automáticamente. `--simular` solo dice qué cerraría.
+
+**En local:**
+- Anderson con su turno de hoy en Trabajo en casa: la entrada quedó como Portal con la IP, y una segunda entrada se
+  rechaza.
+- El cierre automático la cerró a la salida programada como finalizada, con el retraso y las horas.
+- Un sábado a las 5:00 dice desde qué hora puede marcar; a las 23:00, que el turno terminó. Quien no está en la lista no
+  ve el panel.
+
+**Entrada por el portal:** la antigua `POST /mi-jornada/entrada` se cerró en §165.
+
+Migración 126 (va ANTES del código). 673 tests.
+
+## 165. Sin entrada por el portal
+
+`POST /api/asistencia/mi-jornada/entrada` dejaba abrir la jornada a cualquier cuenta de empleado, a cualquier hora y
+sin regla. Ninguna pantalla lo usaba desde que la abren AsisLock y el molinete. Se **quitó** la ruta, que ahora
+responde 404, junto con `marcajeController.marcarEntrada` y `asistenciaService.marcarEntrada` del frontend. La jornada
+la abren:
+- AsisLock (agentes);
+- el molinete (staff);
+- en los días en casa, el panel del portal (`/mi-jornada/casa/entrada`, §164, con su regla).
+
+**Sigue igual**, porque la usa la pantalla "Mi jornada": la salida (`/mi-jornada/salida`) y las pausas de baño y
+almuerzo (`/mi-jornada/pausa`). Estas solo actúan sobre una jornada ya abierta.
+
+La prueba e2e abre las jornadas con `marcajeService.marcarEntrada` (el mismo servicio de §164) y verifica que la ruta
+vieja da 404. Sin migración. 673 tests.
+
+## 166. Las novedades de RRHH que vienen se ven en el histórico
+
+Antes, el calendario del histórico (financiera, Workforce y Equipo de los jefes) marcaba las novedades de RRHH solo
+hasta hoy. Unas vacaciones que seguían la próxima semana se veían como "—". Ahora los días que vienen cubiertos por una
+novedad salen con su abreviatura ("Vac.", "Incap."…), más suaves y con borde punteado. El título de la celda dice
+"programada".
+
+- **Backend** (`resumenDeJornadas`/`resumenConSemanas`, parámetro `proximas`): los días después de hoy llegan como
+  `estado: 'novedad'` con `proxima: true`. Reemplazan el descanso o el cambio programado de ese día, nunca un día con
+  jornada, y no suman en `dias_novedad` ni en ningún total. `financieraService.resumenMensual` lee las novedades hasta
+  el domingo de la última semana; `equipoService.resumenMensualEquipo` ya las leía.
+- **Frontend:** las estadísticas ya ignoran los días futuros (`estadisticaDias`). Una semana que viene, cerrada,
+  muestra "5 vac." (`novedades_proximas`).
+- Los Excel no cambian, porque salen de los totales.
+
+Sin migración. 674 tests.

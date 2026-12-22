@@ -13,6 +13,7 @@ function subirMalla(req, res, next) {
 }
 
 const marcajeController = require('../controllers/asistencia/marcajeController');
+const marcajeCasaController = require('../controllers/asistencia/marcajeCasaController');
 const consultaController = require('../controllers/asistencia/consultaController');
 const horaExtraController = require('../controllers/asistencia/horaExtraController');
 const horarioController = require('../controllers/asistencia/horarioController');
@@ -87,10 +88,15 @@ router.use(verifyToken);
 router.get('/mi-horario', canRegistrarAsistencia, validar(rangoQuerySchema), asyncHandler(consultaController.miHorario));
 router.get('/mi-calendario', canRegistrarAsistencia, validar(rangoQuerySchema), asyncHandler(consultaController.miCalendario));
 router.get('/mi-jornada/hoy', canRegistrarAsistencia, asyncHandler(consultaController.estadoDeHoy));
-router.post('/mi-jornada/entrada', canRegistrarAsistencia, asyncHandler(marcajeController.marcarEntrada));
+// POST /mi-jornada/entrada ya no existe (§165): la jornada la abren AsisLock, el molinete o, los días en casa, el
+// panel del portal (/mi-jornada/casa/entrada, §164). La salida y las pausas de "Mi jornada" siguen.
 router.post('/mi-jornada/pausa', canRegistrarAsistencia, validar(iniciarPausaSchema), asyncHandler(marcajeController.iniciarPausa));
 router.post('/mi-jornada/pausa/fin', canRegistrarAsistencia, asyncHandler(marcajeController.finalizarPausa));
 router.post('/mi-jornada/salida', canRegistrarAsistencia, asyncHandler(marcajeController.marcarSalida));
+// Días en casa del staff (§164): entrada y salida en el portal, solo las cédulas del parámetro y el día que toca.
+router.get('/mi-jornada/casa', canRegistrarAsistencia, asyncHandler(marcajeCasaController.estado));
+router.post('/mi-jornada/casa/entrada', canRegistrarAsistencia, asyncHandler(marcajeCasaController.marcarEntrada));
+router.post('/mi-jornada/casa/salida', canRegistrarAsistencia, asyncHandler(marcajeCasaController.marcarSalida));
 // Ajuste de la primera marcación del molinete (§118), por cargo (Director de Tecnología); cualquier cédula (§118.1).
 router.get('/mi-jornada/molinete/ajuste', canRegistrarAsistencia, asyncHandler(molineteAjusteController.miAjuste));
 router.post('/mi-jornada/molinete/primera-marcacion', canRegistrarAsistencia, validar(miAjustePrimeraMarcacionSchema), asyncHandler(molineteAjusteController.ajustarMiPrimeraMarcacion));

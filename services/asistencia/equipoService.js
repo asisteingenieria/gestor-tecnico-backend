@@ -4,7 +4,7 @@ const empleadoRepo = require('../../repositories/asistencia/empleadoRepository')
 const jornadaRepo = require('../../repositories/asistencia/jornadaRepository');
 const eventoRepo = require('../../repositories/asistencia/jornadaEventoRepository');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
-const { fechaLaboral, rangoDelMes, semanaCompleta } = require('../../utils/fechaBogota');
+const { fechaLaboral, rangoDelMes, semanaCompleta, sumarDias } = require('../../utils/fechaBogota');
 const XLSX = require('xlsx');
 const reporteDiarioService = require('./reporteDiarioService');
 const { NoAutorizadoError, NoEncontradoError, ValidacionError } = require('../../errors/AppError');
@@ -421,13 +421,15 @@ async function resumenMensualEquipo({ directorUsersCompanyId, periodo, campaniaI
         const jornadas = await jornadaRepo.findRango(persona.users_company_id, lunes, domingo);
         // Hasta hoy: unas vacaciones que siguen la próxima semana no cuentan días que aún no pasan.
         const novedadesSemanas = novedadesPorFecha(novedadesDe.get(persona.users_company_id), lunes, hastaHoy);
+        // Las que vienen solo se ven en la grilla (§166).
+        const proximas = hastaHoy < domingo ? novedadesPorFecha(novedadesDe.get(persona.users_company_id), lunes <= hastaHoy ? sumarDias(hastaHoy, 1) : lunes, domingo) : new Map();
         // Novedades de asistencia aprobadas, también las que vienen (§103.2).
         const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === persona.users_company_id));
         return {
             ...persona,
             ...resumenConSemanas({
                 jornadas, novedades: novedadesSemanas, descansos: descansosDe.get(persona.users_company_id),
-                libres: libresDe.get(persona.users_company_id), aprobadas
+                libres: libresDe.get(persona.users_company_id), aprobadas, proximas
             }, desde, hasta)
         };
     }));

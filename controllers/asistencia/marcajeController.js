@@ -5,14 +5,6 @@ function contextoDe(req) {
     return { autor: autorDe(req), ip: req.ip, userAgent: req.get('user-agent') };
 }
 
-async function marcarEntrada(req, res) {
-    const resultado = await marcajeService.marcarEntrada({
-        usersCompanyId: req.user.users_company_id,
-        contexto: contextoDe(req)
-    });
-    res.json(resultado);
-}
-
 async function iniciarPausa(req, res) {
     const resultado = await marcajeService.iniciarPausa({
         usersCompanyId: req.user.users_company_id,
@@ -38,4 +30,4 @@ async function marcarSalida(req, res) {
     res.json(resultado);
 }
 
-module.exports = { marcarEntrada, iniciarPausa, finalizarPausa, marcarSalida };
+module.exports = { iniciarPausa, finalizarPausa, marcarSalida };

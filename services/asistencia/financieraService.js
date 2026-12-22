@@ -118,7 +118,8 @@ async function resumenMensual({ periodo, campaniaId = null }) {
         const [dias, horarios, novedadesSemanas] = await Promise.all([
             resumenMensualRepo.jornadasDiaPorCampania({ campaniaId, desde: lunes, hasta: domingo }),
             horarioAsignadoRepo.findRangoPorEmpleados(roster.map((r) => r.users_company_id), lunes, domingo),
-            lunes <= hastaHoySemanas ? resumenMensualRepo.novedadesDeActivos({ desde: lunes, hasta: hastaHoySemanas }) : []
+            // Hasta el domingo: las de los días que vienen solo se ven en la grilla (§166).
+            resumenMensualRepo.novedadesDeActivos({ desde: lunes, hasta: domingo })
         ]);
         const novedadesSemanasDe = porEmpleado(novedadesSemanas);
         const aggPorEmp = new Map((aggMapa.get(Number(campaniaId)) || aggMapa.get(String(campaniaId)) || []).map((e) => [e.users_company_id, e]));
@@ -148,7 +149,10 @@ async function resumenMensual({ periodo, campaniaId = null }) {
             const agg = aggPorEmp.get(r.users_company_id) || resumenCero();
             // Grilla con los días con novedad marcados (también los que no tienen jornada), como la del jefe; de las
             // semanas completas que cruzan el mes (§105), hasta hoy.
-            const novedadesDias = novedadesPorFecha(novedadesSemanasDe.get(r.users_company_id), lunes, hastaHoySemanas);
+            const novedadesDias = lunes <= hastaHoySemanas ? novedadesPorFecha(novedadesSemanasDe.get(r.users_company_id), lunes, hastaHoySemanas) : new Map();
+            const proximas = hastaHoySemanas < domingo
+                ? novedadesPorFecha(novedadesSemanasDe.get(r.users_company_id), lunes <= hastaHoySemanas ? sumarDias(hastaHoySemanas, 1) : lunes, domingo)
+                : new Map();
             // Días de descanso de su malla (§73): marcados en la grilla y contados en `dias_descanso`.
             const turnosDelEmp = turnosPorEmp.get(r.users_company_id) || [];
             const descansos = new Set(turnosDelEmp.filter((t) => t.es_descanso).map(fechaDe));
@@ -158,7 +162,7 @@ async function resumenMensual({ periodo, campaniaId = null }) {
                 // Cambios de turno y libres aprobados, también los que vienen (§103.2).
                 const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === r.users_company_id));
                 const { dias, dias_descanso, dias_fuera_mes } = resumenConSemanas({
-                    jornadas: diasPorEmp.get(r.users_company_id) || [], novedades: novedadesDias, descansos, libres, aprobadas
+                    jornadas: diasPorEmp.get(r.users_company_id) || [], novedades: novedadesDias, descansos, libres, aprobadas, proximas
                 }, desde, hasta);
                 return { dias, dias_descanso, dias_fuera_mes };
             };

@@ -18,6 +18,9 @@
 const path = require('path');
 const { spawn } = require('child_process');
 const db = require('../../config/db');
+// La entrada por el portal ya no existe (§165): la prueba abre la jornada con el mismo servicio que usan los días en casa.
+const marcajeService = require('../../services/asistencia/marcajeService');
+const abrirJornada = (usersCompanyId) => marcajeService.marcarEntrada({ usersCompanyId, contexto: { autor: {}, ip: '127.0.0.1', userAgent: 'e2e' } });
 const bcrypt = require('bcryptjs');
 
 const PUERTO_PROPIO = 5099;
@@ -251,9 +254,10 @@ async function main() {
     let hoy = await http('GET', '/api/asistencia/mi-jornada/hoy', { token: sesiones.e1 });
     check('mi-jornada/hoy antes de marcar → 200', hoy.status === 200, hoy);
     const entrada = await http('POST', '/api/asistencia/mi-jornada/entrada', { token: sesiones.e1 });
-    check('marcar entrada', entrada.status === 200, entrada);
-    const entrada2 = await http('POST', '/api/asistencia/mi-jornada/entrada', { token: sesiones.e1 });
-    check('segunda entrada es idempotente (200)', entrada2.status === 200, entrada2);
+    check('la entrada por el portal ya no existe → 404 (§165)', entrada.status === 404, entrada);
+    await abrirJornada(EMP.e1);
+    const entrada2 = await abrirJornada(EMP.e1);
+    check('segunda entrada es idempotente', Boolean(entrada2), entrada2);
     hoy = await http('GET', '/api/asistencia/mi-jornada/hoy', { token: sesiones.e1 });
     // Horario sin tolerancia explícita: desde la 086 es 0 (asistencia.md §52).
     check('minutos_tarde ≈ 60 (sin tolerancia)', Math.abs((hoy.body.minutos_tarde ?? -99) - 60) <= 1, hoy.body.minutos_tarde);
@@ -307,7 +311,7 @@ async function main() {
     check('fecha inválida → 400', r.status === 400, r);
 
     seccion('4. Empleado2: salida bloqueada y horas extra');
-    await http('POST', '/api/asistencia/mi-jornada/entrada', { token: sesiones.e2 });
+    await abrirJornada(EMP.e2);
     r = await http('POST', '/api/asistencia/mi-jornada/salida', { token: sesiones.e2 });
     check('salida 3 h antes → 422', r.status === 422, r);
     hoy = await http('GET', '/api/asistencia/mi-jornada/hoy', { token: sesiones.e2 });
@@ -384,7 +388,7 @@ async function main() {
     check("evento manual guardado con origen='director'", ev?.origen === 'director' && ev?.nota === 'E2E corrección', ev);
     // Director marcando su propia asistencia
     r = await http('POST', '/api/asistencia/mi-jornada/entrada', { token: sesiones.director });
-    check('el director marca su propia entrada (sin horario, 200 o 422 explicado)', [200, 422].includes(r.status), r);
+    check('el director tampoco marca entrada por el portal → 404 (§165)', r.status === 404, r);
 
     seccion('6. API AsisLock');
     const RUTA = '/api/integraciones/asislock/v1';
