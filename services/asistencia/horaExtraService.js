@@ -73,19 +73,21 @@ async function adjuntarTramos(filas) {
     }
     const jornadas = await horaExtraRepo.jornadasDe(filas.filter((f) => f.estado === 'aprobada').map((f) => f.idhora_extra));
     const ahora = new Date();
-    return filas.map((f) => ({ ...f, tramos: porId.get(f.idhora_extra) || [], ...cumplimientoDe(f, jornadas.get(f.idhora_extra) ?? null, ahora) }));
+    const minimo = Number((await parametroRepo.obtener()).minutos_minimos_hora_extra);
+    const opciones = { minimoMinutos: Number.isFinite(minimo) && minimo > 0 ? minimo : cumplimiento.MINIMO_HORA_POR_DEFECTO };
+    return filas.map((f) => ({ ...f, tramos: porId.get(f.idhora_extra) || [], ...cumplimientoDe(f, jornadas.get(f.idhora_extra) ?? null, ahora, opciones) }));
 }
 
 const fechaTexto = (fecha) => (fecha instanceof Date ? fecha.toISOString().slice(0, 10) : String(fecha).slice(0, 10));
 
 // Para los filtros de "Horas extra" (§113.1): la categoría (pendiente, por_cumplir, cumplida, no_cumplida,
 // rechazada, cancelada) y, de las aprobadas, cuánto se cumplió y el último registro del día.
-function cumplimientoDe(f, jornada, ahora) {
+function cumplimientoDe(f, jornada, ahora, opciones) {
     if (f.estado !== 'aprobada') return { categoria: cumplimiento.categoriaDe(f.estado), cumplimiento: null };
-    const r = cumplimiento.evaluarCumplimiento({ ...f, fecha: fechaTexto(f.fecha) }, jornada, ahora);
+    const r = cumplimiento.evaluarCumplimiento({ ...f, fecha: fechaTexto(f.fecha) }, jornada, ahora, opciones);
     return {
         categoria: cumplimiento.categoriaDe(f.estado, r.estado),
-        cumplimiento: { estado: r.estado, minutos_cumplidos: r.minutos_cumplidos, ultimo_registro: r.ultimo_registro }
+        cumplimiento: { estado: r.estado, minutos_cumplidos: r.minutos_cumplidos, minutos_pagados: r.minutos_pagados, ultimo_registro: r.ultimo_registro, ultimo_origen: r.ultimo_origen }
     };
 }
 
@@ -223,6 +225,7 @@ async function solicitar({ jefeUsersCompanyId, empleados, fecha, horaInicio, hor
         conn.release();
     }
     avisarDespuesDeSolicitar(notificaciones, autoaprobada, ids);
+    refrescarVista();
     return { success: true, ids: creadas.map((c) => c.idhora_extra), aprobador: creadas[0].aprobador, autoaprobada };
 }
 
@@ -353,6 +356,7 @@ async function aprobar({ directorUsersCompanyId, idhoraExtra, tramos, comentario
     notificacionAsistenciaService.avisarEnVivo(notificaciones);
     // Las pantallas en vivo (Equipo hoy, monitor) quitan la alerta sin esperar la resincronización.
     notificacionService.notificarCambioJornada(solicitud.users_company_id, 'hora_extra_aprobada');
+    refrescarVista();
     return { success: true };
 }
 
@@ -406,13 +410,16 @@ async function aprobarVarias({ directorUsersCompanyId, ids, comentario, aprobado
             notificacionService.notificarCambioJornada(ucId, 'hora_extra_aprobada');
         }
     }
+    refrescarVista();
     return { success: true, aprobadas: aAprobar.length, omitidas };
 }
 
 async function rechazar({ directorUsersCompanyId, idhoraExtra, comentario, aprobadoPor }) {
     requireUsersCompanyId(directorUsersCompanyId);
-    const solicitud = await solicitudParaResolver(directorUsersCompanyId, idhoraExtra);
+    // El motivo es obligatorio (§170): el jefe lo ve en su solicitud y en la campana.
     const motivo = String(comentario || '').trim() || null;
+    if (!motivo) throw new ValidacionError('Escribe el motivo del rechazo');
+    const solicitud = await solicitudParaResolver(directorUsersCompanyId, idhoraExtra);
 
     const notificaciones = avisosDeResolucion(solicitud, false, motivo);
     const conn = await db.getConnection();
@@ -429,10 +436,38 @@ async function rechazar({ directorUsersCompanyId, idhoraExtra, comentario, aprob
         conn.release();
     }
     notificacionAsistenciaService.avisarEnVivo(notificaciones);
+    refrescarVista();
+    return { success: true };
+}
+
+// La vista de horas extra (§170) guarda el mes un minuto: después de escribir se olvida para que se vea ya.
+// Carga diferida: la vista usa este servicio (vía el reporte) y así no hay ciclo al cargar.
+function refrescarVista() {
+    require('./vistaHorasExtraService').invalidar();
+}
+
+/**
+ * El jefe cancela una hora extra que pidió y que sigue pendiente (§170). Las ya aprobadas las cancela el director.
+ * La de otro, o una que no existe, responde 404.
+ */
+async function cancelar({ jefeUsersCompanyId, idhoraExtra }) {
+    requireUsersCompanyId(jefeUsersCompanyId);
+    const he = await horaExtraRepo.findById(idhoraExtra);
+    if (!he || Number(he.solicitante_users_company_id) !== Number(jefeUsersCompanyId)) {
+        throw new NoEncontradoError('Hora extra no encontrada');
+    }
+    if (he.estado !== 'pendiente') {
+        throw new ConflictoJornadaError('Solo puedes cancelar las que siguen pendientes. Las aprobadas las cancela tu director.');
+    }
+    if (!(await horaExtraRepo.cancelar(idhoraExtra, jefeUsersCompanyId))) {
+        throw new ConflictoJornadaError('La solicitud de hora extra ya está resuelta');
+    }
+    refrescarVista();
     return { success: true };
 }
 
 module.exports = {
+    cancelar,
     creaHorasExtraAprobadas,
     equipoHorasExtraDe,
     vistaEquipo,

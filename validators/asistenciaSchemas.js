@@ -230,7 +230,12 @@ const aprobarVariasHoraExtraSchema = {
 
 const rechazarHoraExtraSchema = {
     params: { id: { requerido: true, tipo: 'entero' } },
-    body: { comentario: { tipo: 'texto' } }
+    body: { comentario: { requerido: true, tipo: 'texto' } }
+};
+
+// Vista de horas extra (§170): los filtros (listas separadas por coma) los valida el servicio.
+const vistaHorasExtraQuerySchema = {
+    query: { periodo: { tipo: 'texto' }, agrupar: { tipo: 'texto' } }
 };
 
 const eventoManualSchema = {
@@ -440,6 +445,7 @@ module.exports = {
     aprobarHoraExtraSchema,
     aprobarVariasHoraExtraSchema,
     rechazarHoraExtraSchema,
+    vistaHorasExtraQuerySchema,
     eventoManualSchema,
     ajustePrimeraMarcacionSchema
 };

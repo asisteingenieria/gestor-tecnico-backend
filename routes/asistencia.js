@@ -20,6 +20,7 @@ const horarioController = require('../controllers/asistencia/horarioController')
 const equipoController = require('../controllers/asistencia/equipoController');
 const alertaController = require('../controllers/asistencia/alertaController');
 const reporteHorasExtraController = require('../controllers/asistencia/reporteHorasExtraController');
+const vistaHorasExtraController = require('../controllers/asistencia/vistaHorasExtraController');
 const financieraController = require('../controllers/asistencia/financieraController');
 const cambioTurnoController = require('../controllers/asistencia/cambioTurnoController');
 const novedadEquipoController = require('../controllers/asistencia/novedadEquipoController');
@@ -59,6 +60,7 @@ const {
     aprobarHoraExtraSchema,
     aprobarVariasHoraExtraSchema,
     rechazarHoraExtraSchema,
+    vistaHorasExtraQuerySchema,
     eventoManualSchema,
     ajustePrimeraMarcacionSchema,
     miAjustePrimeraMarcacionSchema,
@@ -215,6 +217,15 @@ router.delete('/horarios/:id', canDirigirEquipo, validar(idParamSchema), asyncHa
 // Horas extra (§51): el jefe las solicita por su equipo y las aprueba su director (bandeja = las que
 // le toca aprobar; también las del flujo anterior de su propia gente).
 // Equipo del formulario de horas extra (§94): la gente que gestiona el jefe, con quién aprueba.
+// Vista de horas extra (§170): una sola vista para todos los roles. Pasa cualquier sesión; el servicio decide el
+// alcance (financiera y Workforce todos, el jefe su árbol, el coordinador su equipo y su centro, el empleado él mismo)
+// y solo a financiera le devuelve dinero.
+router.get('/horas-extra/vista/resumen', validar(vistaHorasExtraQuerySchema), asyncHandler(vistaHorasExtraController.resumen));
+router.get('/horas-extra/vista/grupos', validar(vistaHorasExtraQuerySchema), asyncHandler(vistaHorasExtraController.grupos));
+router.get('/horas-extra/vista/empleados', validar(vistaHorasExtraQuerySchema), asyncHandler(vistaHorasExtraController.empleados));
+router.get('/horas-extra/vista/empleado/:empleadoId', validar(empleadoIdParamSchema), asyncHandler(vistaHorasExtraController.empleado));
+router.get('/horas-extra/vista/excel', validar(vistaHorasExtraQuerySchema), asyncHandler(vistaHorasExtraController.excel));
+router.put('/horas-extra/:id/cancelar', canDirigirEquipo, validar(idParamSchema), asyncHandler(horaExtraController.cancelar));
 router.get('/horas-extra/equipo', canDirigirEquipo, asyncHandler(horaExtraController.equipoParaSolicitar));
 router.post('/horas-extra/solicitar', canDirigirEquipo, validar(solicitarHoraExtraSchema), asyncHandler(horaExtraController.solicitar));
 // Solicitud masiva en Excel (§91): plantilla, vista previa y envío (todo o nada).

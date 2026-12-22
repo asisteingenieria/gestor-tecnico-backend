@@ -6813,3 +6813,131 @@ debe sumar 42 h como mínimo. Con el máximo de §160, en una semana sin festivo
 - **Plantilla:** cambian las instrucciones 8 y 12. **Frontend:** `CargarMallaModal` ("Reglas de la malla", la pestaña
   pasa a "No cumplen 42 h" y el aviso de bloqueo) y el subtítulo de la malla de `HorariosWorkforce`.
 - `semanaMalla.validarSemanas`. Sin migración. 676 tests.
+
+## 169. Valor de las horas extra y recargos como la liquidación de nómina (2026-12-22)
+
+**Pedido:** que el dinero de las horas extra sea el mismo de la hoja LIQUIDACION de `Formulas.xlsx` (nómina) y siga
+la normativa colombiana. El Excel descargable de horas extra **no cambia** (mismas columnas); cambian solo los valores.
+
+**Antes:** valor hora = salario / 240 y el dominical/festivo pagaba solo el recargo (90 %).
+
+**Ahora (Formulas, fila de ejemplo de Angélica Castellanos, 1.750.905):**
+
+| Clase | Fórmula | Factor | 1 h |
+|---|---|---|---|
+| Valor hora (W) | salario / 210 | | 8.337,64 |
+| Recargo nocturno (AJ) | W × 35 % | 0,35 | 2.918,17 |
+| Extra diurna (Y) | W + 25 % | 1,25 | 10.422,05 |
+| Extra nocturna (AA) | W + 75 % | 1,75 | 14.590,88 |
+| Dominical / festiva (AC): festivo de lunes a sábado | W + 90 % | **1,90** | 15.841,52 |
+| Dominical: domingo de malla con descanso en la semana | solo el 90 % | **0,90** | 7.503,88 |
+| Extra dominical / festiva (AE) | W + 115 % | 2,15 | 17.925,93 |
+
+Total horas extras (AF) 58.780,38: cuadra al centavo (test).
+
+**Domingo vs festivo (decidido con el usuario):** con sueldo mensual, el domingo de la malla con descanso entre semana
+(caso 3 de §160) es parte de su semana ordinaria: esas horas ya están en el sueldo y se paga **solo el recargo (90 %)**.
+El festivo de lunes a sábado trabajado es un día de descanso remunerado: el sueldo paga el descanso, no el trabajo, y se
+paga **la hora + el recargo (190 %)**, como la columna AB de Formulas. Un festivo en domingo es domingo (§130). La regla va
+por la fecha de cada hora, así que también aplica a la hora extra solicitada en domingo o festivo dentro del turno. El
+domingo sin descanso (caso 1) sigue como extra dominical (215 %). Las horas de la columna D-F no cambian; solo su valor.
+Columnas de la tabla: `festivo_paga_hora` = 1 y `domingo_paga_hora` = 0.
+
+Lo que cambia el costo frente a antes: el divisor bajó de 240 a 210 y el festivo entre semana paga la hora + el recargo.
+
+- **Vigencias (migración 128, `recargo_tarifa`):** cada hora se paga con la tarifa vigente **en su fecha**:
+  divisor por la Ley 2101/2021 (240 → 235 el 15-jul-2023 → 230 → 220 el 15-jul-2025 → **210 el 15-jul-2026**) y recargo
+  dominical por la Ley 2466/2025 (75 % → 80 % el 1-jul-2025 → **90 % el 1-jul-2026** → 100 % el 1-jul-2027). La extra
+  dominical es 100 % + extra diurna + dominical (215 % hoy, 225 % en jul-2027). Julio de 2026 se paga con dos tarifas
+  (antes y después del 15). Un cambio de ley es un INSERT, sin código.
+- **Dónde:** `domain/asistencia/reporteHorasExtra.js` (`factoresDe`, `tarifaVigente`, `minutosPorTarifa`, `filaReporte`
+  con `porTarifa`), `repositories/asistencia/recargoTarifaRepository.js`, `reporteHorasExtraService.crudasDelMes` (junta
+  los minutos con su fecha). Sin la tabla, el reporte usa la tarifa por defecto (210 h, 90 %) en vez de caerse.
+- **Redondeo:** cada clase se redondea al centavo antes de sumar; el total puede diferir 1 centavo del Excel.
+- **Pendiente (fases siguientes):** recargo nocturno de los turnos ordinarios desde la malla, dominical nocturno y extra
+  nocturna dominical, topes en pantalla y compensatorio por 3+ domingos.
+- Migración 128 **pendiente en producción, va ANTES del código**, idempotente. 687 tests.
+
+## §170 Vista única de horas extra para todos los roles (2026-12-22)
+
+Rediseño de "Horas extra" con el kit de Claude Design ("Kit Vista Horas extra", en Descargas). Una sola vista
+(`src/components/horasExtra/VistaHorasExtra.jsx`) reemplaza el reporte de financiera/Workforce y el reporte del jefe, y
+se monta en las seis rutas que existían: `recursos-humanos/reportes-horas-extra`, `workforce/horas-extra`,
+`asistencia/horas-extra`, `asistencia/equipo/horas-extra`, `operaciones/horas-extra` (abre en "Por aprobar y mi equipo")
+y `operaciones/reporte-horas-extra`. **No cambian** las reglas de tramos, el cumplimiento, los % de pago, los permisos ni
+el Excel: el Excel de la vista es el mismo libro de §32 (mismas hojas y columnas) con las filas que dejan los filtros.
+
+- **Alcance, lo decide el servidor** (`vistaHorasExtraService.alcanceDe`): financiera y admin, todos con dinero; Workforce,
+  todos en horas; quien gestiona a alguien, su árbol (solicita y cancela); el coordinador, su equipo y su centro de costo
+  (§147, solo consulta); el empleado, solo él. El dinero (salario, valor hora, `*_dinero`, costo) ni siquiera llega a
+  los demás roles.
+- **Endpoints** (`routes/asistencia.js`, antes de `/horas-extra/:id`): `GET /horas-extra/vista/resumen` (mosaicos, conteo
+  por estado, horas por clase y por día, % vigentes con su fecha, opciones de los filtros, variación contra el mes
+  anterior solo con dinero), `/vista/grupos` (agrupar por campaña —con sus centros—, centro, cargo, jefe = coordinador,
+  empleado o día; paginado, con el total de todo el filtro), `/vista/empleados` (personas de un grupo, de 5 en 5),
+  `/vista/empleado/:empleadoId` (panel: traza de cada solicitud —quién pidió, quién aprobó/rechazó y cuándo, comentario—
+  y domingos de la malla) y `/vista/excel`. Filtros: `periodo`, `desde`/`hasta` dentro del mes, `campanias`, `centros`,
+  `cargos`, `jefe` (cualquiera de las tres líneas de mando), `estados`, `clases`, `tipo` (solicitadas/malla/todas), `q`
+  (nombre o cédula) y, solo con dinero, `costo_min`/`costo_max`/`sin_salario`.
+- **Estados de la vista** (`domain/asistencia/vistaHorasExtra.js`): pendiente, por cumplir, cumplida, **parcial** (aparte
+  de cumplida), no cumplida, rechazada, cancelada, domingo cumplido y domingo no cumplido.
+- **Rendimiento:** el mes se arma una vez y se guarda 60 s en memoria; solicitar, aprobar, aprobar varias, rechazar y
+  cancelar lo olvidan (`invalidar()`). Migración **129** = índices `hora_extra (estado, fecha)`, `horario_asignado
+  (fecha, es_descanso)` e `historial_salarial (contrato_idcontrato, fecha_vigencia_fin)`; idempotente, **pendiente en
+  producción**, no depende del código (va antes o después).
+- **Cancelar** (`PUT /horas-extra/:id/cancelar`, `canDirigirEquipo`): el jefe cancela la que pidió mientras siga pendiente;
+  la de otro responde 404 y la ya resuelta 409 (las aprobadas las cancela el director).
+- **Rechazar exige motivo** (servicio y `rechazarHoraExtraSchema`).
+- Frontend: filtros en el enlace, franja de estados (Ctrl+clic para varios), gráficos SVG plegables (clic en un día filtra),
+  tabla agrupada con "Cargar más", panel lateral del empleado, tarjetas en tablet (< 1000 px) y tokens `--hx-*` claro y
+  oscuro (`src/styles/asiste-ui/horas-extra.css`). "Por aprobar y mi equipo" reutiliza `HorasExtra.jsx` incrustado.
+- Las solicitudes pendientes todavía no tienen tramos guardados (se clasifican al aprobar): la vista lo dice en vez de
+  mostrarlos. 698 tests.
+
+## §171 Hora extra a medias: mínimo de 35 minutos por hora (2026-12-22)
+
+Pedido del usuario: una hora extra aprobada que se cumplió en parte se paga **por horas enteras**. Cada hora completa
+se paga; de la hora que quedó a medias, si la persona estuvo **35 minutos o más** se paga la hora entera, y con 34 o
+menos esa hora no se paga. Nunca se paga más de lo aprobado.
+
+| Aprobado | Estuvo | Se paga | Estado |
+|---|---|---|---|
+| 1 h | 35 min | 1 h | Cumplida |
+| 1 h | 34 min | 0 | No cumplida |
+| 2 h | 1 h 40 min | 2 h | Cumplida |
+| 2 h | 1 h 20 min | 1 h | Parcial |
+
+- Dominio: `cumplimientoHoraExtra.minutosPagables` y `evaluarCumplimiento(..., { minimoMinutos })`, que devuelve además
+  `minutos_pagados`, `pagado_hasta` (la parte pagada se clasifica en tramos desde que llegó hasta ahí) y
+  `ultimo_origen`. `minutos_cumplidos` sigue siendo lo que estuvo de verdad.
+- Parámetro `minutos_minimos_hora_extra` = 35 (migración **130**, idempotente; sin ella el código usa 35, así que no
+  importa el orden con el código).
+- **El detalle se ve aunque no se pague:** la vista, el panel y la pantalla de aprobación muestran lo que estuvo, lo que
+  se paga y el último registro con su origen (molinete, AsisLock, portal, intranet o ajuste del jefe). El origen sale
+  de la última marcación del molinete si es la más tarde, o del `origen` del último evento de la jornada.
+- No aplica a los domingos y festivos de la malla (se pagan por lo trabajado del turno, §125).
+- El Excel no cambia de hojas ni columnas; sus valores siguen la regla. En la BD local, diciembre pasó de 47,51 h a
+  47,5 h. 703 tests.
+
+### §170.1 Columna "Recargo" en Horas por clase (2026-12-22)
+
+La tabla "Horas por clase" de la vista suma la columna **Recargo**: el % que se suma a la hora ordinaria por clase y,
+debajo, con cuánto se paga, tal cual la tarifa vigente (`infoTarifa().recargo`, migración 128). Hoy: RN 35 %, HED 25 %
+(se paga al 125 %), HEN 75 % (175 %), D-F 90 % (festivo 190 % · domingo de la malla 90 %), HED-F 115 % (215 %). La
+columna "%" pasa a llamarse "% horas" (parte de las horas del filtro). La ven todos los roles: son porcentajes de ley,
+no dinero. Sin migración; 704 tests.
+
+## §172 Domingo de la malla al 190 %, como Formulas.xlsx (2026-12-22)
+
+Prueba contra la hoja `LIQUIDACION ` de `Formulas.xlsx` con personas reales de diciembre (BD local): valor hora
+(sueldo / 210), HED × 1,25, festivo × 1,90 y HED-F × 2,15 cuadraban peso a peso; solo el domingo de la malla con
+descanso difería, porque el sistema pagaba solo el recargo (90 %) y el Excel liquida todo D-F con la hora + el recargo
+(190 %). El usuario pidió dejarlo como el Excel.
+
+- Migración **131**: `recargo_tarifa.domingo_paga_hora = 1` en todas las vigencias (julio 2027: 200 %). Va después de
+  la 128, idempotente, no depende del código. `TARIFA_POR_DEFECTO.domingo_paga_hora` pasa a 1.
+- Con esto Johan Mendoza (8 h domingo 6-dic) da $139.333,33 y Magerly Herrera (7 h) $110.890,65, igual que el Excel.
+- Normativa: el recargo dominical/festivo es el mínimo legal (CST art. 179, Ley 2466/2025: 80 % jul-2025, 90 % jul-2026,
+  100 % jul-2027) "sin perjuicio del salario ordinario". Pagar también la hora del domingo que ya cubre el sueldo es
+  más favorable al trabajador, permitido pero no obligatorio. Confirmar con el asesor laboral o el contador.
+- La columna Recargo de "Horas por clase" muestra D-F 90 % "se paga al 190 %" cuando festivo y domingo coinciden.
