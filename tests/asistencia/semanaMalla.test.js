@@ -38,11 +38,25 @@ test('42 h con un descanso: sin desajustes', () => {
     assert.equal(r.sinValidar.length, 0);
 });
 
-test('§160: menos de 42 h también carga', () => {
+test('§168: sin festivo en la semana, menos de 42 h no carga', () => {
     const filas = semanaBien();
     filas[0] = turno(SEMANA[0], '08:00', '15:00');
     const r = validar(filas);
-    assert.equal(r.desajustes.length, 0);
+    assert.equal(r.desajustes.length, 1);
+    assert.equal(r.desajustes[0].tipo, 'faltan');
+    assert.match(r.desajustes[0].problemas[0], /Suma 41 h 30 min: le faltan 30 min para las 42 h/);
+});
+
+test('§168: con un festivo en la semana, menos de 42 h carga', () => {
+    const filas = semanaBien();
+    filas[0] = turno(SEMANA[0], '08:00', '15:00');
+    assert.equal(validar(filas, { festivos: new Set(['2026-12-08']) }).desajustes.length, 0);
+    // Aunque el festivo se trabaje, la semana puede quedar en menos de 42 h.
+    filas[1] = turno(SEMANA[1], '08:00', '12:00', 0);
+    assert.equal(validar(filas, { festivos: new Set(['2026-12-08']) }).desajustes.length, 0);
+    // El tope de 42 h sigue igual con festivo.
+    filas[1] = turno(SEMANA[1], '08:00', '18:00', 0);
+    assert.match(validar(filas, { festivos: new Set(['2026-12-08']) }).desajustes[0].problemas[0], /se pasa/);
 });
 
 test('más de 42 h: desajuste con las filas de esa semana', () => {
@@ -61,10 +75,13 @@ test('§160 caso 1: lunes a domingo sin descanso, 42 h de lunes a sábado y todo
     assert.equal(r.domingos[0].minutos_semana, MIN_42);
     assert.equal(r.domingos[0].sin_descanso, true);
     assert.deepEqual([r.domingos[0].minutos_dominical, r.domingos[0].minutos_extra_dominical], [0, 360]);
-    // Lunes a sábado 6 h (36 h) + domingo 8 h: igual todo el domingo al 115 %.
-    r = validar([...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '14:00', 0)), turno(SEMANA[6], '08:00', '16:00', 0)]);
+    // Lunes a sábado 6 h (36 h) + domingo 8 h: con festivo carga y todo el domingo va al 115 %.
+    const corta = [...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '14:00', 0)), turno(SEMANA[6], '08:00', '16:00', 0)];
+    r = validar(corta, { festivos: new Set(['2026-12-08']) });
     assert.equal(r.desajustes.length, 0);
     assert.deepEqual([r.domingos[0].minutos_dominical, r.domingos[0].minutos_extra_dominical], [0, 480]);
+    // Sin festivo no carga (§168): el domingo no completa las 42 h.
+    assert.match(validar(corta).desajustes[0].problemas[0], /De lunes a sábado suma 36 h: le faltan 6 h.*no completa/);
     // Lunes a sábado por encima de 42 h no carga, aunque el domingo vaya aparte.
     r = validar([...SEMANA.slice(0, 6).map((f) => turno(f, '08:00', '16:00')), turno(SEMANA[6], '08:00', '12:00', 0)]);
     assert.match(r.desajustes[0].problemas[0], /De lunes a sábado suma 45 h: se pasa 3 h/);

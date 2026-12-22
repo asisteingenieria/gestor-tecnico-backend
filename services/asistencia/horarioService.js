@@ -348,7 +348,7 @@ async function planDeMallaCon({ buffer, rango = null, equipoDe, plantillasDe = n
         plan.plantillasNuevas = [];
         for (const f of plan.filas) { f.plantillaNueva = null; f.plantilla = null; }
     }
-    // Máximo 42 h ordinarias por semana y los domingos al 90 % o 115 % (§90, §160). La carga retroactiva (§76) no lo exige: corrige días
+    // 42 h ordinarias por semana (menos solo con festivo, §168) y los domingos al 90 % o 115 % (§90, §160). La carga retroactiva (§76) no lo exige: corrige días
     // que ya pasaron. Workforce (§78) tampoco en las semanas que ya terminaron: solo desde el lunes de esta semana.
     plan.semanas = rango ? { desajustes: [], sinValidar: [], domingos: [] }
         : await validarSemanasDelPlan(plan, semanaCompleta(hoyReal, hoyReal).lunes);
@@ -460,11 +460,11 @@ const INSTRUCCIONES = (desde, hasta) => [
     ['5. Las filas que dejes sin Entrada, Salida ni Novedad no se cargan: ese día queda como estaba.'],
     ['6. No cambies Cedula ni Fecha. Nombre, Cargo y Centro de costo son informativos.'],
     ['7. Los turnos que cruzan la medianoche (salida antes de la entrada) no se pueden cargar.'],
-    ['8. Horas por semana (lunes a domingo, sin el almuerzo): máximo 42 horas ordinarias. Si son menos, también carga. Si una sola persona se pasa, no se carga nada y la vista previa dice qué filas corregir. Las semanas con vacaciones, incapacidad u otra novedad no se revisan.'],
+    ['8. Horas por semana (lunes a domingo, sin el almuerzo): 42 horas ordinarias, ni más ni menos. Solo una semana con algún día festivo puede tener menos de 42. Si una sola persona no cumple, no se carga nada y la vista previa dice qué filas corregir. Las semanas con vacaciones, incapacidad u otra novedad no se revisan.'],
     ['9. Caso 1 - Trabaja de lunes a domingo sin ningún descanso: las 42 horas se cuentan de lunes a sábado y todo el domingo se paga como extra dominical al 115 %.'],
     ['10. Caso 2 - Descansa el domingo: las 42 horas se cuentan de lunes a sábado.'],
     ['11. Caso 3 - Descansa cualquier día entre semana y trabaja el domingo: el domingo cuenta dentro de las 42 horas y se paga como dominical al 90 %.'],
-    ['12. Festivos: sus horas cuentan dentro de las 42, pero no es obligatorio trabajarlos. Si se trabajan, se pagan con el recargo festivo. Un festivo sin horas cuenta como día de descanso.'],
+    ['12. Festivos: sus horas cuentan dentro de las 42, pero no es obligatorio trabajarlos: la semana con festivo puede quedar en menos de 42. Si se trabajan, se pagan con el recargo festivo. Un festivo sin horas cuenta como día de descanso.'],
     [],
     ['Cuando termines, súbela en Horarios → Cargar malla. Primero verás una vista previa y después la aplicas.']
 ];

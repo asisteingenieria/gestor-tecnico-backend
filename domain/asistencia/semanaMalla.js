@@ -4,7 +4,8 @@
  * pasa, no se carga nada y se dice qué filas son. Puro: sin E/S.
  *
  * Reglas de la semana (§160, 2026-12-18, reemplaza §90 "exactamente 42" y el 90 %/115 % de §107):
- *   - Máximo 42 h ordinarias, no exactamente 42: menos también carga.
+ *   - Máximo 42 h ordinarias. Mínimo 42 h si la semana no tiene ningún festivo (§168): menos de 42 solo carga cuando
+ *     algún día de la semana (lunes a domingo) es festivo.
  *   - Caso 1, trabaja de lunes a domingo sin ningún descanso: las 42 h se cuentan de lunes a sábado y el domingo
  *     entero es extra dominical al 115 %.
  *   - Caso 2, descansa el domingo: las 42 h se cuentan de lunes a sábado.
@@ -130,6 +131,11 @@ function validarSemanas({ filas, existentes, novedadesRrhh = [], minutosSemana, 
             const suma = `${sinDescanso ? 'De lunes a sábado suma' : 'Suma'} ${textoHoras(minutos)}${minutosFestivo > 0 ? `, con las ${textoHoras(minutosFestivo)} del festivo` : ''}`;
             const descansos = dias.filter((d) => minutosDelDia(d) === 0).length;
             const problemas = [];
+            const conFestivo = fechas.some((f) => festivos.has(f));
+            if (minutos < minutosSemana && !conFestivo) {
+                const falta = `${suma}: le faltan ${textoHoras(minutosSemana - minutos)} para las ${textoHoras(minutosSemana)}. Solo una semana con festivo puede tener menos`;
+                problemas.push(sinDescanso ? `${falta}. Sin descanso en la semana, el domingo va aparte al 115 % y no completa las ${textoHoras(minutosSemana)}` : falta);
+            }
             if (minutos > minutosSemana) {
                 const pasa = `${suma}: se pasa ${textoHoras(minutos - minutosSemana)} del máximo de ${textoHoras(minutosSemana)}`;
                 if (sinDescanso) problemas.push(`${pasa}. Sin descanso en la semana, el domingo va aparte al 115 %, pero de lunes a sábado no puede pasar de ${textoHoras(minutosSemana)}`);
@@ -137,7 +143,7 @@ function validarSemanas({ filas, existentes, novedadesRrhh = [], minutosSemana, 
                 else problemas.push(pasa);
             }
             if (problemas.length > 0) {
-                desajustes.push({ ...comun, filas: filasExcel, minutos, horas: textoHoras(minutos), minutos_festivo: minutosFestivo, dias_descanso: descansos, problemas });
+                desajustes.push({ ...comun, filas: filasExcel, minutos, horas: textoHoras(minutos), minutos_festivo: minutosFestivo, dias_descanso: descansos, con_festivo: conFestivo, tipo: minutos < minutosSemana ? 'faltan' : 'sobran', problemas });
             } else if (minutosDomingo > 0) {
                 domingos.push({ ...comun, fecha: fechas[6], minutos_semana: minutos, sin_descanso: sinDescanso, ...clasificarDomingo({ minutosDomingo, sinDescanso }) });
             }
