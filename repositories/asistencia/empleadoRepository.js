@@ -176,4 +176,19 @@ async function findNumerosRetirados(numeros, conn = db) {
     return filas.map((f) => f.numero);
 }
 
-module.exports = { findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findPorIdentificacionSecundaria, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };
+// Fecha de ingreso del último contrato de cada ficha (§167): Map users_company_id → 'AAAA-MM-DD'.
+async function fechasIngreso(usersCompanyIds) {
+    const mapa = new Map();
+    if (!usersCompanyIds?.length) return mapa;
+    const [filas] = await db.query(
+        `SELECT c.users_company_id, DATE_FORMAT(c.fecha_ingreso, '%Y-%m-%d') AS fecha_ingreso
+           FROM contrato c
+          WHERE c.users_company_id IN (?) AND c.fecha_ingreso IS NOT NULL
+            AND c.idcontrato = (SELECT MAX(cv.idcontrato) FROM contrato cv WHERE cv.users_company_id = c.users_company_id)`,
+        [usersCompanyIds]
+    );
+    for (const f of filas) mapa.set(f.users_company_id, f.fecha_ingreso);
+    return mapa;
+}
+
+module.exports = { fechasIngreso, findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findPorIdentificacionSecundaria, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };

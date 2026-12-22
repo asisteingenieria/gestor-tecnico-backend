@@ -3,7 +3,7 @@
 // del jefe). Sin E/S.
 
 const { novedadDelHorario } = require('./cambioTurno');
-const { instanteATextoBogota } = require('../../utils/fechaBogota');
+const { instanteATextoBogota, semanaCompleta, sumarDias } = require('../../utils/fechaBogota');
 
 // Hora de entrada real en Bogotá ('HH:MM:SS') para la pastilla del histórico ("Entró 07:56", §109). null sin entrada.
 const horaEntrada = (instante) => {
@@ -47,8 +47,10 @@ const num = (v) => Number(v) || 0;
  * turno aprobado y todavía sin jornada (mañana, o hoy antes de llegar) entra a la grilla como 'programado'.
  * `proximas` = Map fecha → novedad de RRHH de los días que todavía no llegan (§166): solo se ven en la grilla
  * (vacaciones que siguen la próxima semana), como 'novedad' con `proxima: true`, y no cuentan en ningún total.
+ * `diasAntesIngreso` = fechas anteriores a su fecha de ingreso (§167): sin jornada, la grilla las marca 'antes_ingreso'
+ * (no es "sin horario" ni ausencia) y no cuentan en ningún total.
  */
-function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map(), proximas = new Map()) {
+function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map(), proximas = new Map(), diasAntesIngreso = []) {
     const trabajadas = jornadas.filter((j) => TRABAJADO.has(j.estado));
     const cubierto = (j) => novedades.get(fechaCelda(j.fecha))?.cubre_dia === true;
     const fechasConJornada = new Set(jornadas.map((j) => fechaCelda(j.fecha)));
@@ -126,6 +128,14 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
         if (previo) resumen.dias[resumen.dias.indexOf(previo)] = dia;
         else resumen.dias.push(dia);
     }
+    // Antes de su ingreso (§167): todavía no trabajaba aquí. Un día con jornada se deja como está.
+    const enGrilla = new Set(resumen.dias.map((d) => d.fecha));
+    for (const fecha of diasAntesIngreso) {
+        if (fechasConJornada.has(fecha)) continue;
+        const dia = { fecha, estado: 'antes_ingreso', minutos_tarde: 0, segundos_tarde: 0, minutos_trabajados: 0, minutos_extra: 0, novedad: null, novedad_asistencia: null };
+        if (enGrilla.has(fecha)) resumen.dias[resumen.dias.findIndex((d) => d.fecha === fecha)] = dia;
+        else resumen.dias.push(dia);
+    }
     resumen.dias.sort((a, b) => a.fecha.localeCompare(b.fecha));
     return resumen;
 }
@@ -139,12 +149,20 @@ function resumenDeJornadas(jornadas, novedades = new Map(), descansos = new Set(
 function resumenConSemanas(entrada, desde, hasta) {
     const enMes = (f) => f >= desde && f <= hasta;
     const delMes = (coleccion, Tipo) => new Tipo([...(coleccion || [])].filter((x) => enMes(Tipo === Set ? x : x[0])));
-    const { jornadas = [], novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map(), proximas = new Map() } = entrada;
+    const { jornadas = [], novedades = new Map(), descansos = new Set(), libres = new Set(), aprobadas = new Map(), proximas = new Map(), ingreso = null } = entrada;
+    // Días de la grilla (semanas completas que cruzan el mes) anteriores a su ingreso (§167).
+    const antes = [];
+    if (ingreso) {
+        const { lunes, domingo } = semanaCompleta(desde, hasta);
+        for (let f = lunes; f <= domingo && f < ingreso; f = sumarDias(f, 1)) antes.push(f);
+    }
+    // Lo anterior al ingreso no es descanso: el descanso de la malla de esos días no cuenta.
+    const sinAntes = (coleccion) => new Set([...coleccion].filter((f) => !ingreso || f >= ingreso));
     const mes = resumenDeJornadas(
         jornadas.filter((j) => enMes(fechaCelda(j.fecha))),
-        delMes(novedades, Map), delMes(descansos, Set), delMes(libres, Set), delMes(aprobadas, Map), delMes(proximas, Map)
+        delMes(novedades, Map), delMes(sinAntes(descansos), Set), delMes(libres, Set), delMes(aprobadas, Map), delMes(proximas, Map), antes.filter(enMes)
     );
-    const semanas = resumenDeJornadas(jornadas, novedades, descansos, libres, aprobadas, proximas);
+    const semanas = resumenDeJornadas(jornadas, novedades, sinAntes(descansos), libres, aprobadas, proximas, antes);
     return { ...mes, dias_fuera_mes: semanas.dias.filter((d) => !enMes(d.fecha)) };
 }
 

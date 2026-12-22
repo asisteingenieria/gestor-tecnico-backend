@@ -407,8 +407,10 @@ async function resumenMensualEquipo({ directorUsersCompanyId, periodo, campaniaI
     const hastaHoy = domingo < hoy ? domingo : hoy;
     // Novedades de RRHH de todo el equipo en una consulta (§71): los días cubiertos no son ausencias.
     const ids = personas.map((p) => p.users_company_id);
-    const [novedades, horarios] = await Promise.all([
+    const [novedades, horarios, ingresos] = await Promise.all([
         novedadEquipoRepo.vigentesDe(ids, lunes, domingo),
+        // Fecha de ingreso (§167): lo anterior sale como "No vinculado", no como sin horario.
+        empleadoRepo.fechasIngreso(ids),
         // Días de descanso del rango completo (§73): son la malla, no hechos, así que se ven también los que vienen.
         horarioAsignadoRepo.findRangoPorEmpleados(ids, lunes, domingo)
     ]);
@@ -429,7 +431,7 @@ async function resumenMensualEquipo({ directorUsersCompanyId, periodo, campaniaI
             ...persona,
             ...resumenConSemanas({
                 jornadas, novedades: novedadesSemanas, descansos: descansosDe.get(persona.users_company_id),
-                libres: libresDe.get(persona.users_company_id), aprobadas, proximas
+                libres: libresDe.get(persona.users_company_id), aprobadas, proximas, ingreso: ingresos.get(persona.users_company_id) || null
             }, desde, hasta)
         };
     }));

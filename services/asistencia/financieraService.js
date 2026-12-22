@@ -115,11 +115,13 @@ async function resumenMensual({ periodo, campaniaId = null }) {
         // La grilla lee de lunes a domingo de las semanas que cruzan el mes (§105), para la estadística semanal.
         const { lunes, domingo } = semanaCompleta(desde, hasta);
         const hastaHoySemanas = domingo < hoy ? domingo : hoy;
-        const [dias, horarios, novedadesSemanas] = await Promise.all([
+        const [dias, horarios, novedadesSemanas, ingresos] = await Promise.all([
             resumenMensualRepo.jornadasDiaPorCampania({ campaniaId, desde: lunes, hasta: domingo }),
             horarioAsignadoRepo.findRangoPorEmpleados(roster.map((r) => r.users_company_id), lunes, domingo),
             // Hasta el domingo: las de los días que vienen solo se ven en la grilla (§166).
-            resumenMensualRepo.novedadesDeActivos({ desde: lunes, hasta: domingo })
+            resumenMensualRepo.novedadesDeActivos({ desde: lunes, hasta: domingo }),
+            // Fecha de ingreso (§167): lo anterior sale como "No vinculado", no como sin horario.
+            empleadoRepo.fechasIngreso(roster.map((r) => r.users_company_id))
         ]);
         const novedadesSemanasDe = porEmpleado(novedadesSemanas);
         const aggPorEmp = new Map((aggMapa.get(Number(campaniaId)) || aggMapa.get(String(campaniaId)) || []).map((e) => [e.users_company_id, e]));
@@ -162,7 +164,8 @@ async function resumenMensual({ periodo, campaniaId = null }) {
                 // Cambios de turno y libres aprobados, también los que vienen (§103.2).
                 const aprobadas = aprobadasPorFecha(horarios.filter((h) => h.users_company_id === r.users_company_id));
                 const { dias, dias_descanso, dias_fuera_mes } = resumenConSemanas({
-                    jornadas: diasPorEmp.get(r.users_company_id) || [], novedades: novedadesDias, descansos, libres, aprobadas, proximas
+                    jornadas: diasPorEmp.get(r.users_company_id) || [], novedades: novedadesDias, descansos, libres, aprobadas, proximas,
+                    ingreso: ingresos.get(r.users_company_id) || null
                 }, desde, hasta);
                 return { dias, dias_descanso, dias_fuera_mes };
             };
