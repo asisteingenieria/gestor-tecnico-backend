@@ -1,5 +1,7 @@
 const express = require('express');
 const router = express.Router();
+// Bloqueo de escritura por estado del empleado: inhabilitado y retirado (recursoshumanos §80-§81).
+const { porEmpleado, porContrato, porNovedad, porTraspaso, porVacaciones } = require('../middleware/empleadoEditable');
 const userCompanyController = require('../controllers/userCompanyController');
 const cargoController = require('../controllers/cargoController');
 const { verifyToken } = require('../middleware/auth');
@@ -139,15 +141,15 @@ router.post('/import-excel/commit',      verificarGestionRRHH, uploadEmpleados.s
 // admin: su solo lectura es sobre empleados y documentos, no sobre novedades.
 router.get('/novedades',                 verificarConsultaRRHHoWorkforce, userCompanyController.getNovedades);
 router.get('/novedades/export',          verificarConsultaRRHHoWorkforce, userCompanyController.exportarNovedades);
-router.post('/novedades',                verificarGestionRRHH, userCompanyController.createNovedad);
+router.post('/novedades',                verificarGestionRRHH, porContrato, userCompanyController.createNovedad);
 router.get('/novedades/:novedadId',      verificarConsultaRRHHoWorkforce, userCompanyController.getNovedadById);
-router.put('/novedades/:novedadId',      verificarGestionRRHH, userCompanyController.updateNovedad);
-router.delete('/novedades/:novedadId',   verificarGestionRRHH, userCompanyController.deleteNovedad);
+router.put('/novedades/:novedadId',      verificarGestionRRHH, porNovedad, porContrato, userCompanyController.updateNovedad);
+router.delete('/novedades/:novedadId',   verificarGestionRRHH, porNovedad, userCompanyController.deleteNovedad);
 // Soportes documentales (PDF o imagen) de una novedad, uno por tipo de soporte (migración 069)
 router.get('/novedades/:novedadId/soportes',                               verificarConsultaRRHH, userCompanyController.getSoportesNovedad);
-router.post('/novedades/:novedadId/soportes/:tipoSoporteId',               verificarGestionRRHH, soportesNovedad.middleware, userCompanyController.subirSoporteNovedad);
+router.post('/novedades/:novedadId/soportes/:tipoSoporteId',               verificarGestionRRHH, porNovedad, soportesNovedad.middleware, userCompanyController.subirSoporteNovedad);
 router.get('/novedades/:novedadId/soportes/:tipoSoporteId/archivo',        verificarConsultaRRHH, userCompanyController.descargarSoporteNovedad);
-router.delete('/novedades/:novedadId/soportes/:tipoSoporteId',             verificarGestionRRHH, userCompanyController.eliminarSoporteNovedad);
+router.delete('/novedades/:novedadId/soportes/:tipoSoporteId',             verificarGestionRRHH, porNovedad, userCompanyController.eliminarSoporteNovedad);
 // Documento del expediente enlazado a la novedad (migración 098)
 router.get('/novedades/:novedadId/expediente/:archivoId/archivo',          verificarConsultaRRHH, userCompanyController.descargarDocumentoExpedienteNovedad);
 
@@ -156,16 +158,16 @@ router.get('/traspasos',                 verificarConsultaRRHHoWorkforce, userCo
 router.get('/traspasos/export',          verificarConsultaRRHHoWorkforce, userCompanyController.exportarTraspasos);
 // Alertas de traspasos (evaluación del encargo, retorno del trabajo en casa — migración 070)
 router.get('/traspasos/alertas',         verificarConsultaRRHHoWorkforce, userCompanyController.getAlertasTraspasos);
-router.post('/traspasos',                verificarGestionRRHH, userCompanyController.createTraspaso);
+router.post('/traspasos',                verificarGestionRRHH, porContrato, userCompanyController.createTraspaso);
 router.get('/traspasos/:traspasoId',     verificarConsultaRRHHoWorkforce, userCompanyController.getTraspasoById);
-router.put('/traspasos/:traspasoId',     verificarGestionRRHH, userCompanyController.updateTraspaso);
-router.delete('/traspasos/:traspasoId',  verificarGestionRRHH, userCompanyController.deleteTraspaso);
+router.put('/traspasos/:traspasoId',     verificarGestionRRHH, porTraspaso, porContrato, userCompanyController.updateTraspaso);
+router.delete('/traspasos/:traspasoId',  verificarGestionRRHH, porTraspaso, userCompanyController.deleteTraspaso);
 router.post('/traspasos/:traspasoId/alertas/evaluacion',                   verificarGestionRRHH, userCompanyController.reenviarAlertaEvaluacion);
 // Documentos (PDF o imagen) de un traspaso, uno por tipo de documento (migración 070)
 router.get('/traspasos/:traspasoId/soportes',                              verificarConsultaRRHH, userCompanyController.getSoportesTraspaso);
-router.post('/traspasos/:traspasoId/soportes/:tipoSoporteId',              verificarGestionRRHH, soportesTraspaso.middleware, userCompanyController.subirSoporteTraspaso);
+router.post('/traspasos/:traspasoId/soportes/:tipoSoporteId',              verificarGestionRRHH, porTraspaso, soportesTraspaso.middleware, userCompanyController.subirSoporteTraspaso);
 router.get('/traspasos/:traspasoId/soportes/:tipoSoporteId/archivo',       verificarConsultaRRHH, userCompanyController.descargarSoporteTraspaso);
-router.delete('/traspasos/:traspasoId/soportes/:tipoSoporteId',            verificarGestionRRHH, userCompanyController.eliminarSoporteTraspaso);
+router.delete('/traspasos/:traspasoId/soportes/:tipoSoporteId',            verificarGestionRRHH, porTraspaso, userCompanyController.eliminarSoporteTraspaso);
 
 // Pasivo vacacional (submódulo cerrado al admin)
 // Pasivo vacacional calculado (§58): fórmula del Excel de Gestión Humana + saldo inicial de la migración 106
@@ -174,10 +176,10 @@ router.get('/pasivo-vacacional/export',               verificarDescargaPasivo, u
 router.put('/pasivo-vacacional/:empleadoId/saldo',     verificarSoloFinanciera, userCompanyController.ajustarSaldoPasivo);
 router.get('/pasivo-vacacional/:empleadoId/ajustes',   verificarSoloFinanciera, userCompanyController.historialSaldoPasivo);
 router.get('/vacaciones',                verificarGestionRRHH, userCompanyController.getVacaciones);
-router.post('/vacaciones',               verificarGestionRRHH, userCompanyController.createVacaciones);
+router.post('/vacaciones',               verificarGestionRRHH, porContrato, userCompanyController.createVacaciones);
 router.get('/vacaciones/:vacacionesId',  verificarGestionRRHH, userCompanyController.getVacacionesById);
-router.put('/vacaciones/:vacacionesId',  verificarGestionRRHH, userCompanyController.updateVacaciones);
-router.delete('/vacaciones/:vacacionesId', verificarGestionRRHH, userCompanyController.deleteVacaciones);
+router.put('/vacaciones/:vacacionesId',  verificarGestionRRHH, porVacaciones, porContrato, userCompanyController.updateVacaciones);
+router.delete('/vacaciones/:vacacionesId', verificarGestionRRHH, porVacaciones, userCompanyController.deleteVacaciones);
 
 // --- Lectura de la ficha del empleado (admin incluido) ---
 router.get('/:id',                       verificarRecursosHumanos, userCompanyController.getById);
@@ -189,24 +191,28 @@ router.get('/:id/cambios-coordinador',   verificarRecursosHumanos, userCompanyCo
 // Listar y descargar: lectura (admin incluido). Subir y eliminar: solo gestión (no admin).
 router.get('/:id/documentos',                    verificarRecursosHumanos, userCompanyController.getDocumentosEmpleado);
 router.get('/:id/documentos/:tipo/archivo',      verificarRecursosHumanos, userCompanyController.descargarDocumentoEmpleado);
-router.put('/:id/documentos/:tipo',              verificarGestionRRHH, documentosEmpleado.middleware, userCompanyController.subirDocumentoEmpleado);
-router.delete('/:id/documentos/:tipo',           verificarGestionRRHH, userCompanyController.eliminarDocumentoEmpleado);
+router.put('/:id/documentos/:tipo',              verificarGestionRRHH, porEmpleado({ documentos: true }), documentosEmpleado.middleware, userCompanyController.subirDocumentoEmpleado);
+router.delete('/:id/documentos/:tipo',           verificarGestionRRHH, porEmpleado({ documentos: true }), userCompanyController.eliminarDocumentoEmpleado);
 
 // Expediente documental (migración 097, §49): carpetas 1.SELECCION … 6.NOVEDADES. Lectura como los
 // documentos (incluye admin y ver_empleados_rrhh, solo lectura); subir y eliminar, solo RRHH/financiera.
 router.get('/:id/expediente',                         verificarRecursosHumanos, userCompanyController.getExpediente);
 router.get('/:id/expediente/:archivoId/archivo',      verificarRecursosHumanos, userCompanyController.descargarArchivoExpediente);
-router.post('/:id/expediente/:categoria',             verificarGestionRRHH, archivoExpediente, userCompanyController.subirArchivoExpediente);
-router.delete('/:id/expediente/:archivoId',           verificarGestionRRHH, userCompanyController.eliminarArchivoExpediente);
+router.post('/:id/expediente/:categoria',             verificarGestionRRHH, porEmpleado({ documentos: true }), archivoExpediente, userCompanyController.subirArchivoExpediente);
+router.delete('/:id/expediente/:archivoId',           verificarGestionRRHH, porEmpleado({ documentos: true }), userCompanyController.eliminarArchivoExpediente);
 
 // --- Escritura de la ficha del empleado (no admin) ---
 router.post('/',                         verificarGestionRRHH, userCompanyController.create);
 router.post('/:id/retiro',               verificarGestionRRHH, userCompanyController.registrarRetiro);
-router.put('/:id',                       verificarGestionRRHH, userCompanyController.update);
-router.put('/:id/activos/:activoId',     verificarGestionRRHH, userCompanyController.assignActivo);
+router.post('/:id/inhabilitar',          verificarGestionRRHH, userCompanyController.inhabilitar);
+// Quitar el inhabilitado por error (§82): solo financiera, como reactivar.
+router.delete('/:id/inhabilitar',        verificarSoloFinanciera, userCompanyController.quitarInhabilitado);
+router.put('/:id',                       verificarGestionRRHH, porEmpleado(), userCompanyController.update);
+router.put('/:id/activos/:activoId',     verificarGestionRRHH, porEmpleado(), userCompanyController.assignActivo);
 router.put('/:id/retiro',                verificarGestionRRHH, userCompanyController.actualizarRetiro);
-router.delete('/:id',                    verificarGestionRRHH, userCompanyController.delete);
+router.delete('/:id',                    verificarGestionRRHH, porEmpleado(), userCompanyController.delete);
 router.delete('/:id/activos/:activoId',  verificarGestionRRHH, userCompanyController.unassignActivo);
-router.delete('/:id/retiro',             verificarGestionRRHH, userCompanyController.reactivarEmpleado);
+// Reactivar (borrar el retiro): solo financiera (§81). Editar el retiro (PUT) sigue para RRHH y financiera.
+router.delete('/:id/retiro',             verificarSoloFinanciera, userCompanyController.reactivarEmpleado);
 
 module.exports = router;

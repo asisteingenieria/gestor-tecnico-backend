@@ -33,13 +33,14 @@ async function findPorIdentificacionSecundaria(numero, conn = db) {
     return filas.map((f) => f.id);
 }
 
-const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// inhabilitado (127, recursoshumanos §80): próximo a retirarse, sigue vigente hasta su retiro.
+const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 const NOMBRE = "TRIM(CONCAT_WS(' ', uc.primer_nombre, uc.segundo_nombre, uc.primer_apellido, uc.segundo_apellido))";
 
 // Contrato activo más reciente de cada ficha (para financiera, que ve a todos por campaña, §32).
 const CONTRATO_ACTIVO = `c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2
                           JOIN estado_contrato ec2 ON ec2.idestado_contrato = c2.estado_contrato_idestado_contrato
-                         WHERE c2.users_company_id = c.users_company_id AND ec2.nombre IN (?, ?))`;
+                         WHERE c2.users_company_id = c.users_company_id AND ec2.nombre IN (?, ?, ?))`;
 
 /** Campañas con su número de empleados activos. */
 async function findCampaniasConEmpleados(conn = db) {
@@ -48,7 +49,7 @@ async function findCampaniasConEmpleados(conn = db) {
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          JOIN campania cam ON cam.idcampania = c.campania_idcampania
-         WHERE ec.nombre IN (?, ?)
+         WHERE ec.nombre IN (?, ?, ?)
          GROUP BY cam.idcampania
          ORDER BY cam.nombre`,
         ESTADOS_CONTRATO_ACTIVOS
@@ -69,13 +70,13 @@ async function findCentroDeCoordinador(usersCompanyId, conn = db) {
                 (SELECT COUNT(DISTINCT c.users_company_id)
                    FROM contrato c
                    JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-                  WHERE ec.nombre IN (?, ?) AND ${CONTRATO_ACTIVO}
+                  WHERE ec.nombre IN (?, ?, ?) AND ${CONTRATO_ACTIVO}
                     AND c.centro_costo_idcentro_costo = p.centro_costo_idcentro_costo) AS empleados
          FROM contrato p
          JOIN estado_contrato ep ON ep.idestado_contrato = p.estado_contrato_idestado_contrato
          JOIN centro_costo cc ON cc.idcentro_costo = p.centro_costo_idcentro_costo
          LEFT JOIN campania cam ON cam.idcampania = p.campania_idcampania
-         WHERE p.users_company_id = ? AND ep.nombre IN (?, ?) AND p.campania_idcampania IS NOT NULL
+         WHERE p.users_company_id = ? AND ep.nombre IN (?, ?, ?) AND p.campania_idcampania IS NOT NULL
          ORDER BY p.idcontrato DESC
          LIMIT 1`,
         [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -94,7 +95,7 @@ function findActivosPorCentroCosto(centroCostoId, conn = db) {
 }
 
 async function findActivosDonde({ campaniaId = null, centroCostoId = null, usersCompanyIds = null }, conn = db) {
-    const condiciones = ['ec.nombre IN (?, ?)', CONTRATO_ACTIVO];
+    const condiciones = ['ec.nombre IN (?, ?, ?)', CONTRATO_ACTIVO];
     const parametros = [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS];
     if (campaniaId) {
         condiciones.push('c.campania_idcampania = ?');
@@ -144,7 +145,7 @@ async function findActivo(usersCompanyId, conn = db) {
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
          LEFT JOIN modalidad moda ON moda.idmodalidad = c.modalidad_idmodalidad
-         WHERE uc.id = ? AND ec.nombre IN (?, ?) AND ${CONTRATO_ACTIVO}`,
+         WHERE uc.id = ? AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_ACTIVO}`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS]
     );
     return filas[0] ?? null;
@@ -169,7 +170,7 @@ async function findNumerosRetirados(numeros, conn = db) {
            JOIN contrato c ON c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2 WHERE c2.users_company_id = uc.id)
            LEFT JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
           WHERE TRIM(uc.numero_identificacion) IN (?)
-            AND (ec.nombre IS NULL OR ec.nombre NOT IN ('activo', 'periodo_prueba')
+            AND (ec.nombre IS NULL OR ec.nombre NOT IN ('activo', 'periodo_prueba', 'inhabilitado')
                  OR EXISTS (SELECT 1 FROM retiro r WHERE r.contrato_idcontrato = c.idcontrato))`,
         [numeros]
     );

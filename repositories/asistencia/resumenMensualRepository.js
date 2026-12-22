@@ -5,7 +5,8 @@ const db = require('../../config/db');
 // o una campaña. Los días pasados ya los cierra el cron diario, así que aquí no se normaliza.
 
 const NOMBRE = "TRIM(CONCAT_WS(' ', uc.primer_nombre, uc.segundo_nombre, uc.primer_apellido, uc.segundo_apellido))";
-const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// inhabilitado (127, recursoshumanos §80): próximo a retirarse, sigue vigente hasta su retiro.
+const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 // 00:00 de Bogotá del día de la jornada en UTC (Colombia es UTC-5 todo el año): ventana del día para buscar la
 // primera marcación del molinete por el índice (users_company_id, ocurrido_en), §137.
 const INICIO_DIA = "TIMESTAMP(j.fecha, '05:00:00')";
@@ -15,7 +16,7 @@ const TRABAJADO = "j.estado IN ('en_curso', 'en_pausa', 'finalizada')";
 // sin depender del collation.
 const CONTRATO_ACTIVO = `c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2
                           JOIN estado_contrato ec2 ON ec2.idestado_contrato = c2.estado_contrato_idestado_contrato
-                         WHERE c2.users_company_id = j.users_company_id AND ec2.nombre IN (?, ?))`;
+                         WHERE c2.users_company_id = j.users_company_id AND ec2.nombre IN (?, ?, ?))`;
 
 /** Una fila por empleado con los totales del mes y su campaña. `campaniaId` opcional (null = todas). */
 async function agregadosPorEmpleado({ campaniaId = null, desde, hasta }, conn = db) {
@@ -126,7 +127,7 @@ async function novedadesDeActivos({ desde, hasta }, conn = db) {
          JOIN users_company uc ON uc.id = cn.users_company_id
          JOIN contrato c ON c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2
                           JOIN estado_contrato ec2 ON ec2.idestado_contrato = c2.estado_contrato_idestado_contrato
-                         WHERE c2.users_company_id = uc.id AND ec2.nombre IN (?, ?))
+                         WHERE c2.users_company_id = uc.id AND ec2.nombre IN (?, ?, ?))
          LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
          LEFT JOIN cargo car ON car.idcargo = c.cargo_idcargo
          WHERE nr.fecha_inicial <= ? AND COALESCE(nr.fecha_final, nr.fecha_inicial) >= ?

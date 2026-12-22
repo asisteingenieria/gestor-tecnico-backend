@@ -4463,3 +4463,74 @@ Probado en local con la ficha 8:
 - editar o borrar uno aplicado dio 409.
 
 Después se restauró la ficha.
+
+## 80. Empleado inhabilitado: próximo a retirarse, pendiente por paz y salvo (migración 127, 2026-12-22)
+
+**Pedido:** en el detalle del empleado (el ojo), al lado de Traspasar, un botón **Inhabilitar** para RRHH y financiera.
+Se usa cuando el empleado está próximo a retirarse (renuncia, despido, fin de contrato…).
+
+- **Estado nuevo** `inhabilitado` en `estado_contrato`, más `contrato.inhabilitado_en` y `inhabilitado_por_user_id`
+  (migración 127, **va ANTES del código**, idempotente). Solo se pone con el botón:
+  `POST /api/users-company/:id/inhabilitar` (`verificarGestionRRHH`, `models/Inhabilitacion.js`). El formulario no lo
+  ofrece y la API rechaza elegirlo al crear o editar. Solo se inhabilita un contrato vigente.
+- **Aviso** a la campana del portal del coordinador (jefe inmediato), el jefe de área y el director de área del contrato:
+  "Tienes un empleado pendiente por paz y salvo: NOMBRE · documento CÉDULA" (`notificacion_asistencia`, tipo
+  `empleado_inhabilitado`, `inhabilitadoService.avisarInhabilitado`, sin columnas nuevas).
+- **Bloqueo:** con el empleado inhabilitado, la API responde 409 al editar la ficha (`PUT /:id`), eliminarla, crear
+  traspasos, novedades o vacaciones. En la pantalla, Editar, Traspasar y Eliminar quedan deshabilitados. Solo queda
+  **Registrar retiro**, que lo pasa a `retirado` como siempre. Los documentos y el expediente se siguen cargando (el paz
+  y salvo y los soportes del retiro). `inhabilitado_en` se conserva después del retiro.
+- **Sigue vigente** para la asistencia hasta el retiro: `inhabilitado` se sumó a las listas de estados activos de los
+  repositorios de asistencia, el cierre nocturno, la Red Maestra y las jefaturas. Esas consultas pasaron de
+  `IN (?, ?)` a `IN (?, ?, ?)`. En el KPI de personal cuenta como activo. Tiene filtro propio en la descarga de empleados.
+- **Distintivo "Inhabilitado"** junto al nombre en el histórico de asistencia (`GrillaHistorico`: jefes, financiera y
+  Workforce), en Horarios (`GestionHorarios` y `HorariosWorkforce`) y en la asistencia del día (`EquipoAsistencia` y
+  `MonitorEquipo`). Sale de `GET /api/asistencia/inhabilitados` (solo ids y fecha), con una consulta compartida en
+  `utils/inhabilitados.js` y `ChipInhabilitado.jsx`.
+- No hay "deshacer": si se inhabilitó por error, se registra el retiro y se reactiva, o se corrige por SQL.
+- 679 tests (dominio en `tests/asistencia/inhabilitado.test.js`). Probado por HTTP en local: inhabilitar, el aviso al
+  jefe, los 409 al editar y crear novedad, y el retiro que lo pasa a retirado.
+
+## 81. Retirado: solo consulta, y reactivar solo financiera (2026-12-22)
+
+**Pedido:** a un empleado retirado no se le edita la información ni se le suben documentos, solo se ve. El botón
+**Reactivar** del retiro queda solo para financiera; RRHH ya no lo ve.
+
+- **Bloqueo en la API** con `middleware/empleadoEditable.js`. Busca el estado del último contrato del empleado
+  (`Inhabilitacion.estadoDe`) y aplica `errorDeEdicion` (`domain/asistencia/inhabilitado.js`). Va antes del controller
+  y de multer, y responde 409 con `codigo: 'EMPLEADO_NO_EDITABLE'`:
+  - **retirado o inactivo:** "El empleado está retirado: su información solo se puede consultar". Se bloquea editar o
+    eliminar la ficha, asignar activos, los documentos (`/:id/documentos/:tipo`), el expediente (`/:id/expediente`) y
+    crear, editar o borrar novedades, traspasos y vacaciones con sus soportes;
+  - **inhabilitado (§80):** lo mismo, salvo los documentos y el expediente, que se siguen cargando (paz y salvo).
+  - El cargue masivo por Excel tampoco actualiza a un retirado ni a un inhabilitado: su fila sale como error.
+  - Los bloqueos de §80 que estaban dentro del controller pasaron a este middleware.
+- **Sigue permitido:** ver todo, descargar documentos, quitar activos y **actualizar los datos del retiro**
+  (`PUT /:id/retiro`, por ejemplo la fecha de SSFF de §75).
+- **Reactivar** (`DELETE /:id/retiro`) pasó de `verificarGestionRRHH` a `verificarSoloFinanciera`. En `RetiroModal`
+  el recuadro "Reactivar empleado" solo sale con `isFinanciera`.
+- **Pantalla:** en el detalle de un retirado sale "Retirado. Su información y sus documentos solo se consultan", y
+  Editar queda deshabilitado. Documentos y expediente se ven sin botones de subir ni eliminar. En la tabla, Editar y
+  Eliminar quedan deshabilitados para retirados e inhabilitados (`.ai-icon-btn:disabled` ahora se ve apagado).
+- Sin migración. 680 tests. Probado por HTTP en local: un retirado da 409 al editar, subir documento, expediente,
+  novedad y eliminar; actualizar el retiro sigue funcionando y financiera lo reactiva.
+
+## 82. Quitar el inhabilitado por error: solo financiera (2026-12-22)
+
+**Pedido:** si alguien de RRHH inhabilita a un empleado por error, debe haber cómo deshacerlo sin registrar un retiro
+falso y reactivarlo, que ensucia AsisLock, la Red Maestra y los reportes.
+
+- **Migración 127 ampliada** (sigue pendiente en producción, va ANTES del código, idempotente columna por columna):
+  - `contrato.inhabilitado_estado_anterior_id`: estado que tenía al inhabilitarlo;
+  - `contrato.inhabilitacion_quitada_en` y `inhabilitacion_quitada_por_user_id`: quién lo quitó y cuándo.
+- **API:** `DELETE /api/users-company/:id/inhabilitar` con `verificarSoloFinanciera`, igual que reactivar. Usa
+  `Inhabilitacion.quitar`: transacción con `FOR UPDATE`, 409 "El empleado no está inhabilitado" si no lo está. El
+  empleado vuelve al estado que tenía (`estadoAlQuitar`; 'activo' si no se guardó, por ejemplo en los inhabilitados
+  con la primera versión de la 127). No toca el retiro, AsisLock ni la Red Maestra.
+- **Aviso:** los mismos jefes (coordinador, jefe de área y director) reciben en la campana "Se canceló el paz y salvo
+  de Nombre · documento …: sigue activo", con tipo `inhabilitacion_cancelada` e ícono de persona con check. El aviso
+  original de paz y salvo se queda en su campana.
+- **Pantalla:** en el recuadro rojo de inhabilitado del detalle, financiera ve "Quitar inhabilitado" con
+  confirmación en la misma tarjeta. RRHH no lo ve: se lo pide a financiera.
+- 681 tests. Probado por HTTP en local: quitar a un activo da 409; inhabilitar y quitar lo devuelve a activo, deja la
+  fecha y avisa al jefe.

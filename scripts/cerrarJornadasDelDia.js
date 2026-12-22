@@ -23,7 +23,7 @@ async function empleadosActivos() {
          FROM users_company uc
          JOIN contrato c ON c.users_company_id = uc.id
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ec.nombre IN ('activo', 'periodo_prueba')`
+         WHERE ec.nombre IN ('activo', 'periodo_prueba', 'inhabilitado')`
     );
     return filas.map((f) => f.id);
 }

@@ -41,7 +41,7 @@ async function laboralesDe(ids, raizUsersCompanyId, conn = db) {
         `${SELECT_LABORAL}
            ${FROM_LABORAL}
           WHERE uc.id IN (?)
-            AND esc.nombre IN ('activo', 'periodo_prueba')
+            AND esc.nombre IN ('activo', 'periodo_prueba', 'inhabilitado')
             AND NOT EXISTS (SELECT 1 FROM retiro r WHERE r.contrato_idcontrato = c.idcontrato)
           ORDER BY uc.created_at DESC, uc.id DESC`, // del registro más reciente al más antiguo
         [raizUsersCompanyId, ids]

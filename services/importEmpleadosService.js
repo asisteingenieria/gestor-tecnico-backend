@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const Inhabilitacion = require('../models/Inhabilitacion');
+const { errorDeEdicion } = require('../domain/asistencia/inhabilitado');
 const UserCompany = require('../models/UserCompany');
 const { sugerencias, homologar } = require('../utils/homologacionCatalogos');
 const { crearBuscador } = require('../utils/personaPorNombre');
@@ -766,6 +768,12 @@ async function confirmar(filas) {
             let ucId;
             let accion;
             if (existeId) {
+                // Retirado o inhabilitado (recursoshumanos §80-§81): su ficha no se edita, tampoco desde el Excel.
+                const errorEdicion = errorDeEdicion(await Inhabilitacion.estadoDe({ ucId: existeId }));
+                if (errorEdicion) {
+                    resultados.push({ fila: fila.numero_fila, cedula: fila.numero_identificacion, nombre: fila.nombre_completo, accion: 'error', mensaje: errorEdicion });
+                    continue;
+                }
                 await conservarAusentes(data, fila.campos_ausentes, existeId);
                 await UserCompany.update(existeId, data);
                 ucId = existeId;

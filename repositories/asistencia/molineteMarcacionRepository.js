@@ -188,10 +188,10 @@ async function findIgnoradasDeSoloBiometrico(conn = db) {
                   FROM contrato c
                   JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
                   JOIN cargo car ON car.idcargo = c.cargo_idcargo
-                 WHERE ec.nombre IN (?, ?)
+                 WHERE ec.nombre IN (?, ?, ?)
                    AND (UPPER(car.nombre) LIKE ? OR UPPER(car.nombre) LIKE ?) AND UPPER(car.nombre) NOT LIKE ?)
           ORDER BY mm.ocurrido_en, mm.idmolinete_marcacion`,
-        ['ignorado', 'no_staff', 'activo', 'periodo_prueba', '%BACKOFFICE%', '%COORDINADOR%', '%JEFE%']
+        ['ignorado', 'no_staff', 'activo', 'periodo_prueba', 'inhabilitado', '%BACKOFFICE%', '%COORDINADOR%', '%JEFE%']
     );
     return filas;
 }

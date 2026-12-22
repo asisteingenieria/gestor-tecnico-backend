@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken, canRegistrarAsistencia, canDirigirEquipo, canVerEquipo, canSolicitarCambioTurno, isFinanciera, isFinancieraOWorkforce, isWorkforce } = require('../middleware/auth');
+const { verifyToken, verifyRole, canRegistrarAsistencia, canDirigirEquipo, canVerEquipo, canSolicitarCambioTurno, isFinanciera, isFinancieraOWorkforce, isWorkforce } = require('../middleware/auth');
 const validar = require('../middleware/validar');
 const asyncHandler = require('../middleware/asyncHandler');
 const uploadExcel = require('../middleware/uploadEmpleados');
@@ -28,6 +28,7 @@ const retiroEquipoController = require('../controllers/asistencia/retiroEquipoCo
 const personalEquipoController = require('../controllers/asistencia/personalEquipoController');
 const molineteAjusteController = require('../controllers/asistencia/molineteAjusteController');
 const cambioCoordinadorController = require('../controllers/asistencia/cambioCoordinadorController');
+const inhabilitadoController = require('../controllers/asistencia/inhabilitadoController');
 
 const {
     iniciarPausaSchema,
@@ -108,6 +109,9 @@ router.get('/mis-horas-extra', canRegistrarAsistencia, validar(misHorasExtraQuer
 // Campana: alertas de traspasos dirigidas a mi ficha (evaluación del encargo, retorno del trabajo en casa)
 router.get('/mis-alertas', canRegistrarAsistencia, asyncHandler(alertaController.misAlertas));
 router.post('/mis-alertas/:id/leida', canRegistrarAsistencia, validar(idParamSchema), asyncHandler(alertaController.marcarLeida));
+// Empleados inhabilitados (127, recursoshumanos §80): distintivo en histórico, horarios y hoy. Solo ids y fecha.
+router.get('/inhabilitados', verifyRole(['empleado', 'director_operaciones', 'recursosHumanos', 'financiera', 'sst', 'admin', 'workforce']), asyncHandler(inhabilitadoController.listar));
+
 // Campana: notificaciones de asistencia (084: cambios de turno) a mi ficha o a mi usuario (financiera)
 router.get('/mis-notificaciones', canRegistrarAsistencia, asyncHandler(alertaController.misNotificaciones));
 router.post('/mis-notificaciones/leidas', canRegistrarAsistencia, asyncHandler(alertaController.marcarTodasLeidas));

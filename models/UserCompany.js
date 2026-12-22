@@ -391,9 +391,9 @@ class UserCompany {
              LEFT JOIN users_company ja ON ja.id = c.jefe_area_id
              LEFT JOIN users_company da ON da.id = c.director_area_id
              LEFT JOIN users_company ga ON ga.id = c.gestor_asistencia_id
-             WHERE esc.nombre IN (?, ?)
+             WHERE esc.nombre IN (?, ?, ?)
              ORDER BY uc.primer_apellido, uc.segundo_apellido, uc.primer_nombre`,
-            ['activo', 'periodo_prueba']
+            ['activo', 'periodo_prueba', 'inhabilitado']
         );
         return rows;
     }

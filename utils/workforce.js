@@ -20,7 +20,7 @@ const esWorkforce = (user) => user?.role === ROL;
 
 const ETIQUETA_ESTADO = {
     activo: 'Activo', periodo_prueba: 'Periodo de prueba', suspendido: 'Suspendido',
-    inactivo: 'Inactivo', retirado: 'Retirado'
+    inhabilitado: 'Inhabilitado', inactivo: 'Inactivo', retirado: 'Retirado'
 };
 
 const texto = (v) => (v === null || v === undefined ? '' : String(v).trim());

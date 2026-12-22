@@ -1,6 +1,7 @@
 const db = require('../../config/db');
 
-const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba'];
+// inhabilitado (127, recursoshumanos §80): próximo a retirarse, sigue vigente hasta su retiro.
+const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 
 // Contrato vigente para listar el equipo (§63): es el más reciente de la persona y no tiene un retiro
 // registrado. Así un retirado no sale aunque le quede un contrato anterior en 'activo' (traspasos,
@@ -77,7 +78,7 @@ async function directorUserIdDe(usersCompanyId, conn = db) {
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          JOIN users u ON u.users_company_id = ${GESTOR}
-         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?)
+         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?, ?)
          ORDER BY c.fecha_ingreso DESC
          LIMIT 1`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -92,7 +93,7 @@ async function jefeAreaDe(usersCompanyId, conn = db) {
         `SELECT ${GESTOR} AS gestor_id
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?)
+         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?, ?)
          ORDER BY c.fecha_ingreso DESC
          LIMIT 1`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -106,7 +107,7 @@ async function esSubordinado(directorUsersCompanyId, empleadoId, conn = db) {
         `SELECT 1
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE c.users_company_id = ? AND ${GESTOR} = ? AND ec.nombre IN (?, ?)
+         WHERE c.users_company_id = ? AND ${GESTOR} = ? AND ec.nombre IN (?, ?, ?)
          LIMIT 1`,
         [empleadoId, directorUsersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
     );
@@ -120,7 +121,7 @@ async function tieneEmpleadosACargo(usersCompanyId, conn = db) {
         `SELECT 1
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?)
+         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?, ?)
          LIMIT 1`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
     );
@@ -135,7 +136,7 @@ async function subordinadosDe(directorUsersCompanyId, empleadoIds, conn = db) {
         `SELECT DISTINCT c.users_company_id
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?) AND c.users_company_id IN (?)`,
+         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?, ?) AND c.users_company_id IN (?)`,
         [directorUsersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS, empleadoIds]
     );
     return filas.map((f) => f.users_company_id);
@@ -155,7 +156,7 @@ async function listaEmpleadosACargo(directorUsersCompanyId, conn = db) {
          LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN modalidad moda ON moda.idmodalidad = c.modalidad_idmodalidad
-         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?)
+         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?, ?)
            AND ${CONTRATO_VIGENTE('c')}
          ORDER BY uc.nombre_propio`,
         [directorUsersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -177,7 +178,7 @@ async function listaEmpleadosPorIds(usersCompanyIds, conn = db) {
          LEFT JOIN campania cam ON cam.idcampania = c.campania_idcampania
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN modalidad moda ON moda.idmodalidad = c.modalidad_idmodalidad
-         WHERE uc.id IN (?) AND ec.nombre IN (?, ?)
+         WHERE uc.id IN (?) AND ec.nombre IN (?, ?, ?)
            AND ${CONTRATO_VIGENTE('c')}
          ORDER BY uc.nombre_propio`,
         [usersCompanyIds, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -205,7 +206,7 @@ const JEFE_CENTRO_CTE = `jefe_centro AS (
           FROM (SELECT c.centro_costo_idcentro_costo AS centro_id, c.jefe_area_id AS jefe_id,
                        RANK() OVER (PARTITION BY c.centro_costo_idcentro_costo ORDER BY COUNT(*) DESC) AS puesto
                   FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-                 WHERE ec.nombre IN (?, ?) AND c.jefe_area_id IS NOT NULL AND c.centro_costo_idcentro_costo IS NOT NULL
+                 WHERE ec.nombre IN (?, ?, ?) AND c.jefe_area_id IS NOT NULL AND c.centro_costo_idcentro_costo IS NOT NULL
                  GROUP BY c.centro_costo_idcentro_costo, c.jefe_area_id) t
          WHERE puesto = 1
     )`;
@@ -213,20 +214,20 @@ const LINEAS_CTE = `${JEFE_CENTRO_CTE},
     lineas AS (
         SELECT c.users_company_id AS empleado_id, c.jefe_inmediato_id AS jefe_id
           FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ec.nombre IN (?, ?) AND c.jefe_inmediato_id IS NOT NULL AND ${lineaVisible('c', 'jefe_inmediato_id')}
+         WHERE ec.nombre IN (?, ?, ?) AND c.jefe_inmediato_id IS NOT NULL AND ${lineaVisible('c', 'jefe_inmediato_id')}
         UNION
         SELECT c.users_company_id, c.jefe_area_id
           FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ec.nombre IN (?, ?) AND c.jefe_area_id IS NOT NULL AND ${lineaVisible('c', 'jefe_area_id')}
+         WHERE ec.nombre IN (?, ?, ?) AND c.jefe_area_id IS NOT NULL AND ${lineaVisible('c', 'jefe_area_id')}
         UNION
         SELECT c.users_company_id, ${GESTOR}
           FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ec.nombre IN (?, ?) AND ${GESTOR} IS NOT NULL
+         WHERE ec.nombre IN (?, ?, ?) AND ${GESTOR} IS NOT NULL
         UNION
         SELECT c.users_company_id, jc.jefe_id
           FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
           JOIN jefe_centro jc ON jc.centro_id = c.centro_costo_idcentro_costo
-         WHERE ec.nombre IN (?, ?) AND c.users_company_id <> jc.jefe_id
+         WHERE ec.nombre IN (?, ?, ?) AND c.users_company_id <> jc.jefe_id
            AND (NOT ${ES_BACKOFFICE('c')} OR jc.jefe_id IN ${PERSONAL_BACKOFFICE})
     )`;
 const PARAMS_LINEAS = [...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS, ...ESTADOS_CONTRATO_ACTIVOS];
@@ -238,7 +239,7 @@ async function tienePersonalACargo(usersCompanyId, conn = db) {
         `SELECT 1
            FROM contrato c
            JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-          WHERE ec.nombre IN (?, ?) AND c.users_company_id <> ?
+          WHERE ec.nombre IN (?, ?, ?) AND c.users_company_id <> ?
             AND ${DEL_ARBOL_SQL('c')}
           LIMIT 1`,
         [...ESTADOS_CONTRATO_ACTIVOS, usersCompanyId, [usersCompanyId], [usersCompanyId], [usersCompanyId]]
@@ -279,7 +280,7 @@ async function listaEmpleadosDelArbol(raizUsersCompanyId, conn = db) {
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = c.centro_costo_idcentro_costo
          LEFT JOIN users_company g ON g.id = ${GESTOR}
          LEFT JOIN users_company ji ON ji.id = c.jefe_inmediato_id
-         WHERE c.users_company_id IN (?) AND ec.nombre IN (?, ?)
+         WHERE c.users_company_id IN (?) AND ec.nombre IN (?, ?, ?)
            AND ${CONTRATO_VIGENTE('c')}
          ORDER BY uc.nombre_propio`,
         [ids, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -314,10 +315,10 @@ async function tieneJefesACargo(usersCompanyId, conn = db) {
         `SELECT 1
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
-         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?) AND c.users_company_id <> ?
+         WHERE ${GESTOR} = ? AND ec.nombre IN (?, ?, ?) AND c.users_company_id <> ?
            AND EXISTS (SELECT 1 FROM contrato c2
                         JOIN estado_contrato ec2 ON ec2.idestado_contrato = c2.estado_contrato_idestado_contrato
-                       WHERE ${gestorDe('c2')} = c.users_company_id AND ec2.nombre IN (?, ?))
+                       WHERE ${gestorDe('c2')} = c.users_company_id AND ec2.nombre IN (?, ?, ?))
          LIMIT 1`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS, usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
     );
@@ -331,7 +332,7 @@ async function gestorConNombreDe(usersCompanyId, conn = db) {
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          JOIN users_company g ON g.id = ${GESTOR}
-         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?)
+         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?, ?)
          ORDER BY c.fecha_ingreso DESC
          LIMIT 1`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -355,7 +356,7 @@ const CENTRO_DEL_SOLICITANTE = `(SELECT csc.centro_costo_idcentro_costo FROM con
                                  WHERE csc.users_company_id = ? AND ecsc.nombre IN ${ACTIVOS_SQL} AND ${CONTRATO_VIGENTE('csc')})`;
 // Desde §102 el jefe de área (quien gestiona la asistencia de la persona, `GESTOR`, p. ej. Kevin Buitrago) también
 // pide por la gente que gestiona, sin importar su cargo; la suya nace aprobada (`cambioTurnoService.solicitar`).
-const SOLICITABLES_WHERE = `c.users_company_id <> ? AND ec.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('c')}
+const SOLICITABLES_WHERE = `c.users_company_id <> ? AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}
            AND (${GESTOR} = ?
              OR (((c.jefe_inmediato_id = ? AND ${lineaVisible('c', 'jefe_inmediato_id')})
                   OR (c.centro_costo_idcentro_costo = ${CENTRO_DEL_SOLICITANTE} AND (NOT ${ES_BACKOFFICE('c')} OR ? IN ${PERSONAL_BACKOFFICE})))
@@ -364,7 +365,7 @@ const SOLICITABLES_WHERE = `c.users_company_id <> ? AND ec.nombre IN (?, ?) AND 
                              FROM contrato cs
                              JOIN estado_contrato ecs ON ecs.idestado_contrato = cs.estado_contrato_idestado_contrato
                              JOIN cargo cgs ON cgs.idcargo = cs.cargo_idcargo
-                             WHERE cs.users_company_id = ? AND ecs.nombre IN (?, ?) AND ${CONTRATO_VIGENTE('cs')}
+                             WHERE cs.users_company_id = ? AND ecs.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('cs')}
                                AND UPPER(cgs.nombre) LIKE ?)))`;
 // Parámetros de SOLICITABLES_WHERE, en orden.
 const paramsSolicitables = (id) => [id, ...ESTADOS_CONTRATO_ACTIVOS, id, id, id, id, id, id, ...ESTADOS_CONTRATO_ACTIVOS, CARGO_COORDINADOR];
@@ -427,7 +428,7 @@ async function cargoDe(usersCompanyId, conn = db) {
          FROM contrato c
          JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
          JOIN cargo car ON car.idcargo = c.cargo_idcargo
-         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?)
+         WHERE c.users_company_id = ? AND ec.nombre IN (?, ?, ?)
          ORDER BY c.idcontrato DESC
          LIMIT 1`,
         [usersCompanyId, ...ESTADOS_CONTRATO_ACTIVOS]
@@ -440,7 +441,7 @@ async function cargoDe(usersCompanyId, conn = db) {
  * Para Workforce, que asigna horarios a cualquier empleado sin ser su jefe (claude/modulo recursoshumanos.md §67).
  */
 async function listaEmpleadosVigentes({ campaniaId = null, centroCostoId = null } = {}, conn = db) {
-    const condiciones = ['ec.nombre IN (?, ?)', CONTRATO_VIGENTE('c')];
+    const condiciones = ['ec.nombre IN (?, ?, ?)', CONTRATO_VIGENTE('c')];
     const parametros = [...ESTADOS_CONTRATO_ACTIVOS];
     if (campaniaId != null) { condiciones.push('c.campania_idcampania = ?'); parametros.push(campaniaId); }
     if (centroCostoId != null) { condiciones.push('c.centro_costo_idcentro_costo = ?'); parametros.push(centroCostoId); }
