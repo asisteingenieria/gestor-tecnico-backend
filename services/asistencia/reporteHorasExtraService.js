@@ -5,6 +5,7 @@ const cumplimiento = require('../../domain/asistencia/cumplimientoHoraExtra');
 const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsignadoRepository');
 const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRepository');
 const festivoRepo = require('../../repositories/asistencia/festivoRepository');
+const recargoTarifaRepo = require('../../repositories/asistencia/recargoTarifaRepository');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
 const { rangoDelMes, instanteATextoBogota } = require('../../utils/fechaBogota');
@@ -25,7 +26,7 @@ async function miReporte({ jefeUsersCompanyId, periodo }) {
     assertPeriodo(periodo);
     const { desde, hasta } = rangoDelMes(periodo);
     const crudas = await crudasDelMes({ jefeId: jefeUsersCompanyId, desde, hasta });
-    const filas = crudas.map((c) => ({ ...reglas.filaReporte(datosEmpleado(c), c.minutos), cumplimiento: c.cumplimiento }));
+    const filas = crudas.map((c) => ({ ...reglas.filaReporte(datosEmpleado(c), c.minutos, { porTarifa: c.porTarifa }), cumplimiento: c.cumplimiento }));
     return { periodo, filas, totales: reglas.totalesDe(filas) };
 }
 
@@ -61,7 +62,7 @@ async function reporteFinanciera({ periodo, campaniaId = null, conDinero = true,
     }
     if (estado) return { ...base, horas_extra: horasExtraDeEstado(auditoria, estado) };
     const filas = crudas.map((c) => {
-        const fila = { ...reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero }), cumplimiento: c.cumplimiento };
+        const fila = { ...reglas.filaReporte(datosEmpleado(c), c.minutos, { conDinero, porTarifa: c.porTarifa }), cumplimiento: c.cumplimiento };
         if (!conDinero) delete fila.salario;
         return fila;
     });
@@ -252,10 +253,22 @@ async function tramosDeLaParte(he, resultado, aprobados) {
  * cuando la jornada del domingo termina (finalizada); cuenta lo trabajado hasta lo programado.
  */
 // `domingos`: los de `domingosDelMes` si ya se calcularon (financiera los usa también para los filtros, §126).
+// Tarifas de recargos con vigencia (migración 128, §169). Sin la tabla (migración pendiente) se paga con la tarifa
+// por defecto del dominio, para no tumbar el reporte.
+async function tarifasDeRecargo() {
+    try {
+        return await recargoTarifaRepo.todas();
+    } catch (error) {
+        if (error.code === 'ER_NO_SUCH_TABLE') return [];
+        throw error;
+    }
+}
+
 async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, soloPagables = true, domingos: yaCalculados = null }, ahora = new Date()) {
-    const [horasExtra, domingos] = await Promise.all([
+    const [horasExtra, domingos, tarifas] = await Promise.all([
         reporteRepo.horasExtraDelMes({ jefeId, campaniaId, desde, hasta }),
-        yaCalculados ?? domingosDelMes({ jefeId, campaniaId, desde, hasta, soloPagables }, ahora)
+        yaCalculados ?? domingosDelMes({ jefeId, campaniaId, desde, hasta, soloPagables }, ahora),
+        tarifasDeRecargo()
     ]);
 
     const tramosPorId = new Map();
@@ -267,7 +280,7 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
     const filas = new Map();
     const filaDe = (d) => {
         if (!filas.has(d.users_company_id)) {
-            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), detalle: [], motivos: [], domingos: [] });
+            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), tramos: [], detalle: [], motivos: [], domingos: [] });
         }
         return filas.get(d.users_company_id);
     };
@@ -282,7 +295,10 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
         const parte = resultado.estado === 'parcial' ? await tramosDeLaParte(he, resultado, aprobados) : [];
         const fila = filaDe(he);
         for (const t of cumplimiento.tramosDelReporte(resultado, aprobados, parte)) {
-            if (t.clase in fila.minutos) fila.minutos[t.clase] += t.minutos;
+            if (t.clase in fila.minutos) {
+                fila.minutos[t.clase] += t.minutos;
+                fila.tramos.push({ fecha: he.fecha, clase: t.clase, minutos: t.minutos });
+            }
         }
         fila.detalle.push({
             idhora_extra: he.idhora_extra,
@@ -304,12 +320,15 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
         const fila = filaDe(d);
         fila.minutos.dominicales_festivas += d.minutos_dominical;
         fila.minutos.extras_dominicales_festivas += d.minutos_extra_dominical;
+        fila.tramos.push({ fecha: d.fecha, clase: 'dominicales_festivas', minutos: d.minutos_dominical });
+        fila.tramos.push({ fecha: d.fecha, clase: 'extras_dominicales_festivas', minutos: d.minutos_extra_dominical });
         fila.domingos.push(detalleDomingo(d));
     }
 
     return [...filas.values()]
-        .map(({ detalle, motivos, domingos: detalleDomingos, ...fila }) => ({
+        .map(({ detalle, motivos, domingos: detalleDomingos, tramos, ...fila }) => ({
             ...fila,
+            porTarifa: reglas.minutosPorTarifa(tramos, tarifas),
             aclaraciones: motivos.length > 0 ? motivos.join(' | ') : null,
             cumplimiento: { ...cumplimiento.resumenDe(detalle), horas_extra: detalle, domingos: detalleDomingos }
         }))

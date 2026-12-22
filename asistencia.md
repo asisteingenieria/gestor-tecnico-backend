@@ -6813,3 +6813,47 @@ debe sumar 42 h como mínimo. Con el máximo de §160, en una semana sin festivo
 - **Plantilla:** cambian las instrucciones 8 y 12. **Frontend:** `CargarMallaModal` ("Reglas de la malla", la pestaña
   pasa a "No cumplen 42 h" y el aviso de bloqueo) y el subtítulo de la malla de `HorariosWorkforce`.
 - `semanaMalla.validarSemanas`. Sin migración. 676 tests.
+
+## 169. Valor de las horas extra y recargos como la liquidación de nómina (2026-12-22)
+
+**Pedido:** que el dinero de las horas extra sea el mismo de la hoja LIQUIDACION de `Formulas.xlsx` (nómina) y siga
+la normativa colombiana. El Excel descargable de horas extra **no cambia** (mismas columnas); cambian solo los valores.
+
+**Antes:** valor hora = salario / 240 y el dominical/festivo pagaba solo el recargo (90 %).
+
+**Ahora (Formulas, fila de ejemplo de Angélica Castellanos, 1.750.905):**
+
+| Clase | Fórmula | Factor | 1 h |
+|---|---|---|---|
+| Valor hora (W) | salario / 210 | | 8.337,64 |
+| Recargo nocturno (AJ) | W × 35 % | 0,35 | 2.918,17 |
+| Extra diurna (Y) | W + 25 % | 1,25 | 10.422,05 |
+| Extra nocturna (AA) | W + 75 % | 1,75 | 14.590,88 |
+| Dominical / festiva (AC): festivo de lunes a sábado | W + 90 % | **1,90** | 15.841,52 |
+| Dominical: domingo de malla con descanso en la semana | solo el 90 % | **0,90** | 7.503,88 |
+| Extra dominical / festiva (AE) | W + 115 % | 2,15 | 17.925,93 |
+
+Total horas extras (AF) 58.780,38: cuadra al centavo (test).
+
+**Domingo vs festivo (decidido con el usuario):** con sueldo mensual, el domingo de la malla con descanso entre semana
+(caso 3 de §160) es parte de su semana ordinaria: esas horas ya están en el sueldo y se paga **solo el recargo (90 %)**.
+El festivo de lunes a sábado trabajado es un día de descanso remunerado: el sueldo paga el descanso, no el trabajo, y se
+paga **la hora + el recargo (190 %)**, como la columna AB de Formulas. Un festivo en domingo es domingo (§130). La regla va
+por la fecha de cada hora, así que también aplica a la hora extra solicitada en domingo o festivo dentro del turno. El
+domingo sin descanso (caso 1) sigue como extra dominical (215 %). Las horas de la columna D-F no cambian; solo su valor.
+Columnas de la tabla: `festivo_paga_hora` = 1 y `domingo_paga_hora` = 0.
+
+Lo que cambia el costo frente a antes: el divisor bajó de 240 a 210 y el festivo entre semana paga la hora + el recargo.
+
+- **Vigencias (migración 128, `recargo_tarifa`):** cada hora se paga con la tarifa vigente **en su fecha**:
+  divisor por la Ley 2101/2021 (240 → 235 el 15-jul-2023 → 230 → 220 el 15-jul-2025 → **210 el 15-jul-2026**) y recargo
+  dominical por la Ley 2466/2025 (75 % → 80 % el 1-jul-2025 → **90 % el 1-jul-2026** → 100 % el 1-jul-2027). La extra
+  dominical es 100 % + extra diurna + dominical (215 % hoy, 225 % en jul-2027). Julio de 2026 se paga con dos tarifas
+  (antes y después del 15). Un cambio de ley es un INSERT, sin código.
+- **Dónde:** `domain/asistencia/reporteHorasExtra.js` (`factoresDe`, `tarifaVigente`, `minutosPorTarifa`, `filaReporte`
+  con `porTarifa`), `repositories/asistencia/recargoTarifaRepository.js`, `reporteHorasExtraService.crudasDelMes` (junta
+  los minutos con su fecha). Sin la tabla, el reporte usa la tarifa por defecto (210 h, 90 %) en vez de caerse.
+- **Redondeo:** cada clase se redondea al centavo antes de sumar; el total puede diferir 1 centavo del Excel.
+- **Pendiente (fases siguientes):** recargo nocturno de los turnos ordinarios desde la malla, dominical nocturno y extra
+  nocturna dominical, topes en pantalla y compensatorio por 3+ domingos.
+- Migración 128 **pendiente en producción, va ANTES del código**, idempotente. 687 tests.
