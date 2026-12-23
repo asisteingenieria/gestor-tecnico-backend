@@ -7046,3 +7046,13 @@ TIENDA y 2411111 CBAH WEB CALL BACK— y piden novedades por cualquiera de ellos
 requieren la 133): `Descargas/133c_coordinadores_cbah_whatsapp_tienda.sql` (WHATSAPP y TIENDA, 4 filas, corrida en
 producción el 2026-12-23) y `Descargas/133d_coordinadores_cbah_web_call_back.sql` (WEB CALL BACK, deja 6 filas en total; corrida en producción el 2026-12-23).
 Sin código: el alcance se lee en cada petición. Probado en local.
+
+### 174.2 Karen Camacho y Julián Castro: CBAH INBOUND completo, también sin gente a cargo (2026-12-23)
+
+Karen Camacho y Julián Castro, coordinadores de HOGAR en 2411119 CBAH INBOUND, ven la totalidad del personal del centro.
+Julián ya lo veía por §101 (tiene gente a cargo), pero Karen no figura como jefe inmediato de nadie y §101 exigía tener
+personal a cargo: no veía Equipo. Cambio de código: un coordinador con filas en `coordinador_centro_costo_extra` tiene
+alcance aunque no tenga gente a cargo (`consultaExtraDe`), así que pasa `canVerEquipo` (`puedeVerEquipo`) y recibe
+`puede_ver` en `equipo/permisos`; el frontend ya muestra Equipo con ese flag. Pedir novedades ya era por centro de costo
+(`tieneSolicitables`). Datos: `Descargas/133e_coordinadores_cbah_inbound.sql` (2 filas, con cédulas). A los coordinadores
+sin filas no les cambia nada. En local: Karen 0 → 13 personas de CBAH INBOUND, Julián 14. 724 tests.
