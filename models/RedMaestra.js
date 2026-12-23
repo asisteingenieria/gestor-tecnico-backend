@@ -2,7 +2,7 @@ const db = require('../config/db');
 const { CAMPOS_OPCION, tipoPersonal, estadoAgente, tieneRequerimiento } = require('../utils/redMaestra');
 const { aplicaFechaRetiroRm } = require('../domain/asistencia/retirosEquipo');
 const { fechaLaboral } = require('../utils/fechaBogota');
-const { accionRM, mejorAccion, esReqRetiro, esReqOtroMovimiento, inicioDeMes } = require('../utils/redMaestraBajas');
+const { accionRM, mejorAccion, esReqRetiro, esReqOtroMovimiento, inicioDeMes, gestionRM } = require('../utils/redMaestraBajas');
 
 // Requerimiento que cuenta para la acción de un movimiento (§74): para un retiro, el último que no es de otro
 // movimiento (ingreso, cambio, ascenso); para un ingreso, el último que no es de retiro. Solo los enviados desde el
@@ -44,6 +44,22 @@ const NOMBRE_RM = `TRIM(CONCAT_WS(' ', uc.primer_apellido, uc.segundo_apellido, 
 
 const ULTIMO_REQ = `(SELECT r2.id FROM red_maestra_requerimiento r2 WHERE r2.users_company_id = uc.id
                       ORDER BY r2.fecha_envio IS NULL, r2.fecha_envio DESC, r2.id DESC LIMIT 1)`;
+
+// Textos que pueden sacar a la persona de la gestión de la RM (§74.6): observaciones de sus requerimientos y novedades /
+// observación de sus filas del Excel de bajas. Las novedades de su ficha RM van aparte (rm.novedades).
+const TEXTOS_GESTION = `(SELECT GROUP_CONCAT(CONCAT_WS(' ', q9.observacion) SEPARATOR ' | ')
+                           FROM red_maestra_requerimiento q9 WHERE q9.users_company_id = uc.id) AS req_observaciones,
+                        (SELECT GROUP_CONCAT(CONCAT_WS(' ', b9.novedades, b9.observacion) SEPARATOR ' | ')
+                           FROM red_maestra_baja b9 WHERE b9.users_company_id = uc.id) AS bajas_textos`;
+
+/** Gestión en la RM de una fila que trae campania, campania_rm, novedades, req_observaciones y bajas_textos (§74.6). */
+const gestionDe = (r, ...extra) => gestionRM({
+    campanias: [r.campania, r.campania_rm],
+    textos: [r.novedades, r.req_observaciones, r.bajas_textos, ...extra]
+});
+
+// Quita los campos de apoyo de la gestión antes de responder.
+const sinApoyo = ({ req_observaciones: _q, bajas_textos: _b, ...resto }) => resto;
 
 class RedMaestra {
     /**
@@ -100,7 +116,8 @@ class RedMaestra {
                 -- Para ordenar (§73.6): cuándo RRHH registró la ficha y cuándo registró/modificó el retiro (UTC).
                 uc.created_at AS registrado_en,
                 rt.created_at AS retiro_registrado_en,
-                rt.updated_at AS retiro_modificado_en
+                rt.updated_at AS retiro_modificado_en,
+                ${TEXTOS_GESTION}
              ${FROM_EMPLEADO}
              LEFT JOIN retiro rt ON rt.contrato_idcontrato = c.idcontrato
              LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
@@ -115,7 +132,9 @@ class RedMaestra {
             [...PARAMS_CLARO_VIGENTE, ...PARAMS_CLARO_VIGENTE]
         );
         return rows.map((r) => ({
-            ...r,
+            ...sinApoyo(r),
+            // Pymes = escalado a especialista; NUNCA / FRAUDE = no se gestiona (§74.6).
+            gestion_rm: gestionDe(r),
             es_claro_vigente: Boolean(r.es_claro_vigente),
             // Está en la Red Maestra (vino en la plantilla de Claro o se le abrió ficha/requerimiento). Los
             // vigentes de Claro en RRHH que no están en la RM solo cuentan para los totales por tipo (§73.1).
@@ -142,7 +161,8 @@ class RedMaestra {
                 DATE_FORMAT(c.fecha_ingreso, '%Y-%m-%d') AS fecha_ingreso,
                 DATE_FORMAT(rt.fecha_retiro, '%Y-%m-%d') AS fecha_retiro, tr.nombre AS tipo_retiro,
                 DATE_FORMAT(rm.fecha_retiro_rm, '%Y-%m-%d') AS fecha_retiro_rm, rm.retiro_rm_registrado_en,
-                COALESCE(rmf.nombre_propio, rmu.full_name) AS retiro_rm_registrado_por
+                COALESCE(rmf.nombre_propio, rmu.full_name) AS retiro_rm_registrado_por,
+                ${TEXTOS_GESTION}
              ${FROM_EMPLEADO}
              LEFT JOIN retiro rt ON rt.contrato_idcontrato = c.idcontrato
              LEFT JOIN tipo_retiro tr ON tr.idtipo_retiro = rt.tipo_retiro_idtipo_retiro
@@ -155,7 +175,8 @@ class RedMaestra {
         );
         if (!rows[0]) return null;
         return {
-            ...rows[0],
+            ...sinApoyo(rows[0]),
+            gestion_rm: gestionDe(rows[0]),
             es_claro_vigente: Boolean(rows[0].es_claro_vigente),
             estado_agente: estadoAgente(rows[0].estado_contrato),
             requerimientos: await this.getRequerimientos(usersCompanyId)
@@ -223,8 +244,9 @@ class RedMaestra {
                     uc.usuario_ssff, cam.nombre AS campania, cc.nombre AS centro_costo, car.nombre AS cargo,
                     esc.nombre AS estado_contrato, DATE_FORMAT(c.fecha_ingreso, '%Y-%m-%d') AS fecha_ingreso,
                     uc.created_at AS registrado_en,
-                    oer.valor AS estado_rm,
-                    (SELECT COUNT(*) FROM red_maestra_requerimiento q WHERE q.users_company_id = uc.id) AS total_requerimientos
+                    oer.valor AS estado_rm, rm.campania_rm, rm.novedades,
+                    (SELECT COUNT(*) FROM red_maestra_requerimiento q WHERE q.users_company_id = uc.id) AS total_requerimientos,
+                    ${TEXTOS_GESTION}
              ${FROM_EMPLEADO}
              LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
              LEFT JOIN red_maestra_opcion oer ON oer.id = rm.estado_rm_id
@@ -240,14 +262,20 @@ class RedMaestra {
         const reqs = await this._requerimientosDe(agentes.map((r) => r.id));
         return agentes.map((r) => {
             const q = reqDelMovimiento(reqs.get(r.id), 'ingreso', null);
+            const gestion = gestionDe(r);
+            const calculada = accionRM({ tipo: 'ingreso', estado_rm: r.estado_rm, requerimiento: q?.numero,
+                observacion: q?.observacion, estado_rq: q?.estado_requerimiento });
             return {
-                ...r,
+                ...sinApoyo(r),
                 req_numero: q?.numero ?? null,
                 req_estado: q?.estado_requerimiento ?? null,
-                accion_rm: accionRM({ tipo: 'ingreso', estado_rm: r.estado_rm, requerimiento: q?.numero,
-                    observacion: q?.observacion, estado_rq: q?.estado_requerimiento })
+                gestion_rm: gestion,
+                hecho: calculada === 'hecha',
+                // Pymes y NUNCA / FRAUDE mandan sobre la acción calculada (§74.6): no quedan como "falta".
+                accion_rm: gestion || calculada
             };
-        }).filter((r) => r.accion_rm !== 'hecha');
+        // El ingreso ya hecho (ACTIVO RM) sale de la lista, también el de Pymes.
+        }).filter((r) => !r.hecho).map(({ hecho: _h, ...r }) => r);
     }
 
     /** Requerimientos de varias fichas, el más reciente primero: Map users_company_id → [requerimientos]. */
@@ -281,7 +309,7 @@ class RedMaestra {
         const cedulas = [...new Set(retirados.flatMap((r) => [String(r.cedula || ''), sinPrefijo(r.cedula)]).filter(Boolean))];
         const [rows] = await db.query(
             `SELECT id, users_company_id, cedula, estado_rm, requerimiento, DATE_FORMAT(fecha_envio, '%Y-%m-%d') AS fecha_envio,
-                    fecha_envio_texto, observacion, estado_rq
+                    fecha_envio_texto, observacion, estado_rq, novedades, campania
              FROM red_maestra_baja
              WHERE users_company_id IN (?) OR cedula IN (?)
              ORDER BY fecha_envio IS NULL, fecha_envio DESC, fila DESC`,
@@ -308,13 +336,20 @@ class RedMaestra {
             const delExcel = (bajas.get(r.id) || []).filter((b) => !r.fecha_ingreso || !b.fecha_envio || b.fecha_envio >= r.fecha_ingreso)
                 .map((b) => ({ ...b, accion: accionRM({ tipo: 'retiro', ...b }) }));
             // La fecha de retiro en la RM (del jefe, del admin o del Excel de bajas, §74.1) es al menos "en trámite".
-            const accion = mejorAccion(accionRm, ...delExcel.map((b) => b.accion), r.fecha_retiro_rm ? 'en_tramite' : 'falta');
+            const calculada = mejorAccion(accionRm, ...delExcel.map((b) => b.accion), r.fecha_retiro_rm ? 'en_tramite' : 'falta');
+            // Pymes = escalado a especialista y NUNCA / FRAUDE = no se gestiona, también con lo que diga el Excel (§74.6).
+            const gestion = gestionDe(r, ...(bajas.get(r.id) || []).flatMap((b) => [b.novedades, b.observacion]))
+                || gestionRM({ campanias: (bajas.get(r.id) || []).map((b) => b.campania) });
+            const accion = gestion || calculada;
             // Lo que se muestra: la fila del Excel que dio la acción, si la hay; si no, el requerimiento de la RM.
-            const excel = delExcel.find((b) => b.accion === accion) || null;
-            const usarExcel = excel && (accion !== accionRm || !q);
+            const excel = delExcel.find((b) => b.accion === calculada) || null;
+            const usarExcel = excel && (calculada !== accionRm || !q);
             return {
-                ...r,
+                ...sinApoyo(r),
+                gestion_rm: gestion,
                 accion_rm: accion,
+                // Lo que no se gestiona en la RM no queda pendiente de la fecha de retiro (§74.6).
+                pendiente: r.pendiente && !gestion,
                 fuente_accion: usarExcel ? 'excel' : (q || r.estado_rm ? 'rm' : null),
                 estado_rm_excel: excel?.estado_rm ?? null,
                 req_numero: usarExcel ? excel.requerimiento : (q?.numero ?? null),
@@ -347,7 +382,9 @@ class RedMaestra {
                     COALESCE(rmf.nombre_propio, rmu.full_name) AS retiro_rm_registrado_por,
                     -- La puso un jefe desde su portal (Equipo → Retiros) y no el admin: pestaña "Fechas de jefes" (§65).
                     (rm.fecha_retiro_rm IS NOT NULL AND rm.retiro_rm_por_users_company_id IS NOT NULL) AS registrado_por_jefe,
-                    rm.retiro_rm_por_users_company_id AS retiro_rm_jefe_id
+                    rm.retiro_rm_por_users_company_id AS retiro_rm_jefe_id,
+                    rm.campania_rm, rm.novedades,
+                    ${TEXTOS_GESTION}
              ${FROM_EMPLEADO}
              JOIN retiro rt ON rt.contrato_idcontrato = c.idcontrato
              LEFT JOIN tipo_retiro tr ON tr.idtipo_retiro = rt.tipo_retiro_idtipo_retiro
@@ -374,7 +411,11 @@ class RedMaestra {
             pendiente: aplicaFechaRetiroRm(r.campania) && !r.fecha_retiro_rm && r.fecha_retiro >= inicioMes,
             registrado_por_jefe: !!r.registrado_por_jefe
         }));
-        return conAccion ? this._conAccionRetiro(filas) : filas;
+        if (conAccion) return this._conAccionRetiro(filas);
+        return filas.map((r) => {
+            const gestion = gestionDe(r);
+            return { ...sinApoyo(r), gestion_rm: gestion, pendiente: r.pendiente && !gestion };
+        });
     }
 
     /** Retiro de Claro de su contrato más reciente, o null (para que el admin registre la fecha RM). */
@@ -439,8 +480,12 @@ class RedMaestra {
             return {
                 ...b,
                 origen: 'excel',
-                // Sin ficha en RRHH es solo histórico: no se le agrega nada más en la RM (§74.5).
-                accion_rm: b.users_company_id ? accionRM({ tipo: 'retiro', ...b }) : 'historico',
+                // Sin ficha en RRHH es solo histórico: no se le agrega nada más en la RM (§74.5). Con ficha, Pymes y
+                // NUNCA / FRAUDE mandan sobre la acción (§74.6), por la fila del Excel o por la persona.
+                accion_rm: b.users_company_id
+                    ? (rt?.gestion_rm || gestionRM({ campanias: [b.campania], textos: [b.novedades, b.observacion] })
+                        || accionRM({ tipo: 'retiro', ...b }))
+                    : 'historico',
                 fecha_retiro: rt?.fecha_retiro ?? null,
                 campania_gestor: rt?.campania ?? null
             };

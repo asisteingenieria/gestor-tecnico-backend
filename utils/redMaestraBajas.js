@@ -6,6 +6,8 @@
  *   RQ ESCALADO (el requerimiento), FECHA DE ENVIO, OBSERVACIÓN, ESTADO RQ. Todo se guarda tal cual; en muchas
  *   filas "Cargo" trae la sede y FECHA DE ENVIO trae texto, y así se conserva.
  * - Acción en la RM de un retiro o de un ingreso: "hecha", "en trámite" o "falta" (accionRM).
+ * - Quién no se gestiona en la RM (gestionRM, §74.6): los agentes de Pymes van "escalado a especialista" y quien tiene
+ *   una observación de NUNCA / FRAUDE "no se gestiona".
  *
  * Sin base de datos: lo usan models/RedMaestra.js y tests/rrhh/redMaestraBajas.test.js.
  */
@@ -109,7 +111,31 @@ function reqEnCurso(estadoRq) {
     return e.startsWith('EN CURSO') || e.startsWith('INICIADA') || e.startsWith('EN PROCESO') || e.includes('ESCALADO');
 }
 
-const ACCIONES = { HECHA: 'hecha', EN_TRAMITE: 'en_tramite', FALTA: 'falta' };
+const ACCIONES = { HECHA: 'hecha', EN_TRAMITE: 'en_tramite', FALTA: 'falta', ESPECIALISTA: 'especialista', NO_GESTIONABLE: 'no_gestionable' };
+
+/**
+ * Observación que saca a la persona de la gestión de la RM (§74.6): "NUNCA RED MAESTRA FRAUDE", "NO SE PUEDE
+ * INGRESAR NUNCA EN SSFF"… Se busca en las novedades de la RM, en las observaciones de sus requerimientos y en las
+ * NOVEDADES / OBSERVACIÓN de sus filas del Excel de bajas. El mismo patrón va en SQL (REGEXP) para el portal de los
+ * jefes (retiroEquipoRepository).
+ */
+const PATRON_NO_GESTIONABLE = 'NUNCA|FRAUDE';
+const esNoGestionable = (...textos) => textos.some((t) => new RegExp(PATRON_NO_GESTIONABLE).test(plano(t)));
+
+/** Agente de Pymes (campaña de RRHH, campaña RM o campaña del Excel de bajas): lo gestiona el especialista. */
+const esPymes = (...campanias) => campanias.some((c) => /\bPYMES?\b/.test(plano(c)));
+
+/**
+ * Gestión de la persona en la RM (§74.6), que manda sobre la acción calculada:
+ *  - 'no_gestionable': tiene una observación de NUNCA / FRAUDE. Se ve en el historial, pero no se le registra nada.
+ *  - 'especialista':   agente de Pymes. La encargada de la RM no lo gestiona: va escalado a especialista.
+ *  - null:             la acción normal (hecha / en trámite / falta).
+ */
+function gestionRM({ campanias = [], textos = [] } = {}) {
+    if (esNoGestionable(...textos)) return ACCIONES.NO_GESTIONABLE;
+    if (esPymes(...campanias)) return ACCIONES.ESPECIALISTA;
+    return null;
+}
 
 /**
  * Acción en la RM de un movimiento, a partir del estado RM y de su requerimiento:
@@ -182,6 +208,10 @@ module.exports = {
     esReqOtroMovimiento,
     accionRM,
     mejorAccion,
+    PATRON_NO_GESTIONABLE,
+    esNoGestionable,
+    esPymes,
+    gestionRM,
     fechasRetiroRmDelExcel,
     inicioDeMes
 };

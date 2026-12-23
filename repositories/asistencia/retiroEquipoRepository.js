@@ -1,5 +1,6 @@
 const db = require('../../config/db');
 const { CAMPANIAS_FECHA_RETIRO_RM } = require('../../domain/asistencia/retirosEquipo');
+const { PATRON_NO_GESTIONABLE } = require('../../utils/redMaestraBajas');
 
 // Retiros de Claro para la Red Maestra (asistencia.md §59, migración 102): desde §122 solo campaña T&T y desde
 // §122.1 sin árbol de mando (los ve y registra solo quien está en `retiro_rm_cedulas`). Se cruza por el CONTRATO
@@ -17,8 +18,17 @@ const FROM_RETIRO = `
 
 // El retiro es del contrato más reciente: si lo recontrataron, ese retiro ya no le toca a la Red Maestra.
 // Solo campaña T&T (§122): las demás campañas de Claro no registran la fecha de retiro en la RM.
+// Desde §74.6 (recursoshumanos) tampoco entra quien no se gestiona en la RM: una observación de NUNCA / FRAUDE en las
+// novedades de su ficha RM, en un requerimiento o en sus filas del Excel de bajas (la misma regla de
+// utils/redMaestraBajas.gestionRM). No le aparece al jefe, no cuenta como pendiente y no se le avisa.
 const ES_RETIRO_VIGENTE_CLARO = `UPPER(TRIM(cl.nombre)) = ? AND UPPER(TRIM(cam.nombre)) IN (?)
-    AND c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2 WHERE c2.users_company_id = c.users_company_id)`;
+    AND c.idcontrato = (SELECT MAX(c2.idcontrato) FROM contrato c2 WHERE c2.users_company_id = c.users_company_id)
+    AND NOT EXISTS (SELECT 1 FROM red_maestra rmx WHERE rmx.users_company_id = uc.id AND rmx.novedades REGEXP ?)
+    AND NOT EXISTS (SELECT 1 FROM red_maestra_requerimiento qx WHERE qx.users_company_id = uc.id AND qx.observacion REGEXP ?)
+    AND NOT EXISTS (SELECT 1 FROM red_maestra_baja bx WHERE bx.users_company_id = uc.id
+                     AND CONCAT_WS(' ', bx.novedades, bx.observacion) REGEXP ?)`;
+const PARAMS_VIGENTE_CLARO = [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM,
+    PATRON_NO_GESTIONABLE, PATRON_NO_GESTIONABLE, PATRON_NO_GESTIONABLE];
 
 // Última conexión (§100): el último día con jornada que tuvo una entrada real (AsisLock, molinete o portal), para
 // saber cuál fue su último día laborado. Una jornada sin entrada (p. ej. una ausencia del cierre) no cuenta.
@@ -51,7 +61,7 @@ async function listar({ soloPendientes = false, desde = null } = {}, conn = db) 
            ${soloPendientes ? 'AND rm.fecha_retiro_rm IS NULL' : ''}
            AND (? IS NULL OR r.fecha_retiro >= ?)
          ORDER BY rm.fecha_retiro_rm IS NOT NULL, r.fecha_retiro DESC, uc.nombre_propio`,
-        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, desde, desde]
+        [...PARAMS_VIGENTE_CLARO, desde, desde]
     );
     return filas;
 }
@@ -63,7 +73,7 @@ async function contarPendientes({ desde = null } = {}, conn = db) {
          LEFT JOIN red_maestra rm ON rm.users_company_id = uc.id
          WHERE ${ES_RETIRO_VIGENTE_CLARO} AND rm.fecha_retiro_rm IS NULL
            AND (? IS NULL OR r.fecha_retiro >= ?)`,
-        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, desde, desde]
+        [...PARAMS_VIGENTE_CLARO, desde, desde]
     );
     return Number(fila.total);
 }
@@ -76,7 +86,7 @@ async function retiroDe(empleadoId, { desde = null } = {}, conn = db) {
          WHERE ${ES_RETIRO_VIGENTE_CLARO} AND uc.id = ?
            AND (? IS NULL OR r.fecha_retiro >= ?)
          LIMIT 1`,
-        [CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM, empleadoId, desde, desde]
+        [...PARAMS_VIGENTE_CLARO, empleadoId, desde, desde]
     );
     return filas[0] || null;
 }
@@ -110,7 +120,7 @@ async function contratoRetiradoParaAviso(empleadoId, conn = db) {
          ${FROM_RETIRO}
          WHERE uc.id = ? AND ${ES_RETIRO_VIGENTE_CLARO}
          LIMIT 1`,
-        [empleadoId, CLIENTE_RM, CAMPANIAS_FECHA_RETIRO_RM]
+        [empleadoId, ...PARAMS_VIGENTE_CLARO]
     );
     return filas[0] || null;
 }

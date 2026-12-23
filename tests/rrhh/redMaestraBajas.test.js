@@ -119,3 +119,23 @@ test('el cargue de la RM reconoce el Excel de bajas y lo manda a la pestaña Baj
         'FECHA DE ENVIO', 'OBSERVACIÓN ', 'ESTADO REQUERIMIENTO']), false);
     assert.strictEqual(esExcelDeBajas([]), false);
 });
+
+// ── §74.6: Pymes escalado a especialista y NUNCA / FRAUDE no se gestiona ─────────────────────
+const { gestionRM, esPymes, esNoGestionable } = require('../../utils/redMaestraBajas');
+
+test('los agentes de Pymes van escalados a especialista, por campaña de RRHH, RM o del Excel', () => {
+    assert.strictEqual(gestionRM({ campanias: ['PYMES'] }), 'especialista');
+    assert.strictEqual(gestionRM({ campanias: [null, 'PYMES WCB HOGAR'] }), 'especialista');
+    assert.strictEqual(gestionRM({ campanias: ['Pymes Inbound'] }), 'especialista');
+    assert.strictEqual(gestionRM({ campanias: ['T&T', 'T&T OUTBOUND'] }), null);
+    assert.strictEqual(esPymes('HOGAR'), false);
+    assert.strictEqual(gestionRM(), null);
+});
+
+test('una observación de NUNCA o FRAUDE saca a la persona de la gestión, aunque sea de Pymes', () => {
+    assert.strictEqual(gestionRM({ textos: ['NUNCA RED MAESTRA FRAUDE'] }), 'no_gestionable');
+    assert.strictEqual(gestionRM({ textos: [null, 'No se puede ingresar nunca en SSFF'] }), 'no_gestionable');
+    assert.strictEqual(gestionRM({ campanias: ['PYMES'], textos: ['fraude'] }), 'no_gestionable');
+    assert.strictEqual(gestionRM({ textos: ['RETIRO', 'TIENE NOVEDAD EN SSFF'] }), null);
+    assert.strictEqual(esNoGestionable(undefined, ''), false);
+});
