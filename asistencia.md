@@ -7054,5 +7054,5 @@ Julián ya lo veía por §101 (tiene gente a cargo), pero Karen no figura como j
 personal a cargo: no veía Equipo. Cambio de código: un coordinador con filas en `coordinador_centro_costo_extra` tiene
 alcance aunque no tenga gente a cargo (`consultaExtraDe`), así que pasa `canVerEquipo` (`puedeVerEquipo`) y recibe
 `puede_ver` en `equipo/permisos`; el frontend ya muestra Equipo con ese flag. Pedir novedades ya era por centro de costo
-(`tieneSolicitables`). Datos: `Descargas/133e_coordinadores_cbah_inbound.sql` (2 filas, con cédulas). A los coordinadores
+(`tieneSolicitables`). Datos: `Descargas/133e_coordinadores_cbah_inbound.sql` (2 filas, con cédulas; corrida en producción el 2026-12-23). A los coordinadores
 sin filas no les cambia nada. En local: Karen 0 → 13 personas de CBAH INBOUND, Julián 14. 724 tests.
