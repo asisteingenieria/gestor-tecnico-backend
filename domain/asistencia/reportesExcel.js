@@ -10,8 +10,13 @@ const ETIQUETA_CLASE = {
     extras_diurnas: 'Extras diurnas',
     extras_nocturnas: 'Extras nocturnas',
     dominicales_festivas: 'Dominicales / festivas (90%)',
-    extras_dominicales_festivas: 'Extras dominicales / festivas (115%)'
+    extras_dominicales_festivas: 'Extras dominicales / festivas (115%)',
+    extras_nocturnas_dominicales_festivas: 'Extra nocturna dom/fest'
 };
+
+// Las columnas de horas que el Excel tenía desde el principio, en su lugar. La HEN-F (§173) va al final de la hoja, para no
+// mover ninguna columna (regla de §169).
+const CLASES_EXCEL = CLASES.filter((c) => c !== 'extras_nocturnas_dominicales_festivas');
 
 const texto = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const num = (v) => (v === null || v === undefined || v === '' ? '' : Number(v));
@@ -28,7 +33,8 @@ const ETIQUETA_CUMPLIMIENTO = {
 
 const ENCABEZADOS_DOMINGOS = [
     'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Día', 'Fecha', 'Turno', 'Llegada', 'Último registro',
-    'Programadas (h)', 'Trabajadas (h)', 'Estado', 'Pagadas (h)', 'Dominical o festivo 90% (h)', 'Extra dominical 115% (h)', 'Horas de la semana'
+    'Programadas (h)', 'Trabajadas (h)', 'Estado', 'Pagadas (h)', 'Dominical o festivo 90% (h)', 'Extra dominical 115% (h)', 'Horas de la semana',
+    'Extra nocturna dom/fest (h)'
 ];
 
 /**
@@ -53,7 +59,35 @@ function filasDomingos(domingos) {
         'Pagadas (h)': horasDe(d.minutos_pagados),
         'Dominical o festivo 90% (h)': horasDe(d.minutos_dominical),
         'Extra dominical 115% (h)': horasDe(d.minutos_extra_dominical),
-        'Horas de la semana': d.minutos_semana == null ? '' : horasDe(d.minutos_semana)
+        'Horas de la semana': d.minutos_semana == null ? '' : horasDe(d.minutos_semana),
+        'Extra nocturna dom/fest (h)': horasDe(d.minutos_extra_nocturna_dominical)
+    }));
+}
+
+const ENCABEZADOS_RECARGO_NOCTURNO = [
+    'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Día', 'Fecha', 'Turno', 'Franja nocturna', 'Llegada',
+    'Último registro', 'Origen del último registro', 'Nocturnas programadas (h)', 'Recargo nocturno pagado (h)'
+];
+const DIA_TURNO = { ordinario: 'Ordinario', domingo: 'Domingo', festivo: 'Festivo' };
+const ORIGEN = { molinete: 'Molinete', asislock: 'AsisLock', empleado: 'Portal', intranet: 'Intranet', director: 'Ajuste del jefe', sistema: 'Sistema' };
+
+/** Hoja "Recargo nocturno" (§173): un día con noche trabajada dentro del turno por fila, para cruzarla con nómina. */
+function filasRecargoNocturno(turnos) {
+    return turnos.map((t, i) => ({
+        'N°': i + 1,
+        Documento: texto(t.documento),
+        Nombre: texto(t.nombre),
+        'Campaña': texto(t.campania),
+        'Centro de costo': texto(t.centro_costo),
+        'Día': DIA_TURNO[t.tipo_dia] || '',
+        Fecha: texto(t.fecha),
+        Turno: t.hora_entrada && t.hora_salida ? `${t.hora_entrada} – ${t.hora_salida}` : '',
+        'Franja nocturna': t.noche_desde ? `${t.noche_desde} – ${t.noche_hasta}` : '',
+        Llegada: texto(t.entrada),
+        'Último registro': texto(t.ultimo_registro),
+        'Origen del último registro': ORIGEN[t.ultimo_origen] || texto(t.ultimo_origen),
+        'Nocturnas programadas (h)': horasDe(t.minutos_noche_programados),
+        'Recargo nocturno pagado (h)': horasDe(t.minutos_rn)
     }));
 }
 
@@ -119,10 +153,12 @@ function resumenAuditoria(auditoria) {
 function encabezadosHorasExtra({ conDinero }) {
     return [
         'N°', 'Documento', 'Nombre', 'Campaña', 'Centro de costo', 'Cargo',
-        ...CLASES.map((c) => `${ETIQUETA_CLASE[c]} (h)`), 'Total horas',
+        ...CLASES_EXCEL.map((c) => `${ETIQUETA_CLASE[c]} (h)`), 'Total horas',
         'Horas extra aprobadas (h)', 'Horas extra cumplidas (h)', 'Por cumplir (h)', 'Cumplimiento',
-        ...(conDinero ? ['Valor hora', ...CLASES.map((c) => `${ETIQUETA_CLASE[c]} ($)`), 'Total $'] : []),
-        'Aclaraciones'
+        ...(conDinero ? ['Valor hora', ...CLASES_EXCEL.map((c) => `${ETIQUETA_CLASE[c]} ($)`), 'Total $'] : []),
+        'Aclaraciones',
+        // §173, al final: la extra nocturna dominical o festiva y, de lo que trae "Recargo nocturno", lo que es del turno.
+        'Extra nocturna dom/fest (h)', ...(conDinero ? ['Extra nocturna dom/fest ($)'] : []), 'RN de turno (h)'
     ];
 }
 
@@ -137,7 +173,7 @@ function filasHorasExtra(filas, { conDinero }) {
             'Centro de costo': texto(f.centro_costo),
             Cargo: texto(f.cargo)
         };
-        for (const c of CLASES) fila[`${ETIQUETA_CLASE[c]} (h)`] = num(f[c]);
+        for (const c of CLASES_EXCEL) fila[`${ETIQUETA_CLASE[c]} (h)`] = num(f[c]);
         fila['Total horas'] = num(f.total_horas);
         const cu = f.cumplimiento;
         fila['Horas extra aprobadas (h)'] = num(cu?.aprobadas_horas ?? 0);
@@ -146,10 +182,13 @@ function filasHorasExtra(filas, { conDinero }) {
         fila.Cumplimiento = textoConteo(cu?.conteo);
         if (conDinero) {
             fila['Valor hora'] = num(f.valor_hora);
-            for (const c of CLASES) fila[`${ETIQUETA_CLASE[c]} ($)`] = num(f[`${c}_dinero`]);
+            for (const c of CLASES_EXCEL) fila[`${ETIQUETA_CLASE[c]} ($)`] = num(f[`${c}_dinero`]);
             fila['Total $'] = num(f.total_dinero);
         }
         fila.Aclaraciones = texto(f.aclaraciones);
+        fila['Extra nocturna dom/fest (h)'] = num(f.extras_nocturnas_dominicales_festivas ?? 0);
+        if (conDinero) fila['Extra nocturna dom/fest ($)'] = num(f.extras_nocturnas_dominicales_festivas_dinero ?? 0);
+        fila['RN de turno (h)'] = horasDe(cu?.rn_turno_minutos ?? 0);
         return fila;
     });
 }
@@ -360,6 +399,7 @@ function filasHorarios(empleados, fechas, horarios) {
 
 module.exports = {
     ENCABEZADOS_HORARIOS, filasHorarios,
+    ENCABEZADOS_RECARGO_NOCTURNO, filasRecargoNocturno,
     ETIQUETA_CLASE, encabezadosHorasExtra, filasHorasExtra, ETIQUETA_CUMPLIMIENTO, ETIQUETA_CATEGORIA, ENCABEZADOS_CUMPLIMIENTO, filasCumplimiento, resumenAuditoria, ENCABEZADOS_DOMINGOS, filasDomingos, ENCABEZADOS_CAMBIOS_TURNO, filasCambiosTurno, fechaHora,
     ENCABEZADOS_ASISTENCIA_CAMPANIAS, filasAsistenciaCampanias,
     ENCABEZADOS_ASISTENCIA_EMPLEADOS, filasAsistenciaEmpleados,

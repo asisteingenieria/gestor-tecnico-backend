@@ -11,9 +11,11 @@ const { CLASES } = reglas;
 // Estados de la vista, en el orden de la franja de estados. "Parcial" se separa de "Cumplida" (las dos se pagan).
 const ESTADOS_HORA_EXTRA = ['pendiente', 'por_cumplir', 'cumplida', 'parcial', 'no_cumplida', 'rechazada', 'cancelada'];
 const ESTADOS_DOMINGO = ['domingo_cumplido', 'domingo_no_cumplido'];
-const ESTADOS = [...ESTADOS_HORA_EXTRA, ...ESTADOS_DOMINGO];
+// Recargo nocturno del turno ordinario (§173): un solo estado, el día con noche trabajada dentro del turno.
+const ESTADO_TURNO = 'turno_nocturno';
+const ESTADOS = [...ESTADOS_HORA_EXTRA, ...ESTADOS_DOMINGO, ESTADO_TURNO];
 const AGRUPACIONES = ['campania', 'centro', 'cargo', 'jefe', 'empleado', 'dia'];
-const TIPOS = ['solicitadas', 'malla', 'todas'];
+const TIPOS = ['solicitadas', 'malla', 'turno', 'todas'];
 // Ya ocurridas: su base del cumplimiento es lo aprobado.
 const OCURRIDAS = new Set(['cumplida', 'parcial', 'no_cumplida']);
 
@@ -46,6 +48,7 @@ function pasaFiltros(item, ficha, f = {}, { sinEstado = false } = {}) {
     if (f.hasta && item.fecha > f.hasta) return false;
     if (f.tipo === 'solicitadas' && item.tipo !== 'solicitada') return false;
     if (f.tipo === 'malla' && item.tipo !== 'malla') return false;
+    if (f.tipo === 'turno' && item.tipo !== 'turno') return false;
     if (!sinEstado && f.estados?.length && !f.estados.includes(item.estado)) return false;
     const fi = ficha || {};
     if (f.campanias?.length && !f.campanias.includes(Number(fi.idcampania))) return false;
@@ -72,7 +75,7 @@ function medidaDe(item, clases = null) {
         ? sumaMinutos((item.tramos || []).filter((t) => clases.includes(t.clase))) / sumaMinutos(item.tramos)
         : 1;
     let base = 0;
-    if (item.tipo === 'malla') base = Number(item.minutos_programados) || 0;
+    if (item.tipo === 'malla' || item.tipo === 'turno') base = Number(item.minutos_programados) || 0;
     else if (OCURRIDAS.has(item.estado)) base = Number(item.minutos_aprobados) || 0;
     return {
         pagados,
@@ -94,7 +97,7 @@ function filasPorPersona(items, fichas, { conDinero = false, tarifas = [], clase
     for (const it of items) {
         const id = Number(it.users_company_id);
         if (!acum.has(id)) {
-            acum.set(id, { item: it, minutos: {}, fechados: [], base: 0, cumplidos: 0, porCumplir: 0, porCumplirN: 0, pendientes: 0, solicitudes: 0, malla: 0 });
+            acum.set(id, { item: it, minutos: {}, fechados: [], base: 0, cumplidos: 0, porCumplir: 0, porCumplirN: 0, pendientes: 0, solicitudes: 0, malla: 0, turnos: 0, rnTurno: 0 });
         }
         const a = acum.get(id);
         const m = medidaDe(it, clases);
@@ -107,7 +110,11 @@ function filasPorPersona(items, fichas, { conDinero = false, tarifas = [], clase
         a.porCumplir += m.porCumplir;
         if (it.estado === 'por_cumplir') a.porCumplirN += 1;
         if (it.estado === 'pendiente') a.pendientes += 1;
-        if (it.tipo === 'malla') a.malla += 1; else a.solicitudes += 1;
+        if (it.tipo === 'malla') a.malla += 1;
+        else if (it.tipo === 'turno') {
+            a.turnos += 1;
+            a.rnTurno += m.minutosPagados;
+        } else a.solicitudes += 1;
     }
     const filas = [];
     for (const [id, a] of acum) {
@@ -129,7 +136,9 @@ function filasPorPersona(items, fichas, { conDinero = false, tarifas = [], clase
             por_cumplir: a.porCumplirN,
             pendientes: a.pendientes,
             solicitudes: a.solicitudes,
-            dias_malla: a.malla
+            dias_malla: a.malla,
+            dias_turno_nocturno: a.turnos,
+            rn_turno_horas: horas(a.rnTurno)
         });
         filas.push(fila);
     }
@@ -323,7 +332,8 @@ function infoTarifa(tarifas, fecha) {
             extras_nocturnas: p(f.extras_nocturnas),
             dominicales_festivas: p(f.dominicales_festivas),
             dominicales_domingo: p(fd.dominicales_festivas),
-            extras_dominicales_festivas: p(f.extras_dominicales_festivas)
+            extras_dominicales_festivas: p(f.extras_dominicales_festivas),
+            extras_nocturnas_dominicales_festivas: p(f.extras_nocturnas_dominicales_festivas)
         },
         // Recargo sobre la hora ordinaria por clase (§170.1), tal cual la tarifa: lo que se suma a la hora. Las extras y el
         // festivo trabajado se pagan además con la hora (125 % = recargo 25 %); el nocturno y el domingo de la malla, solo el recargo.
@@ -333,7 +343,8 @@ function infoTarifa(tarifas, fecha) {
             extras_nocturnas: n(t.pct_extra_nocturna),
             dominicales_festivas: n(t.pct_dominical),
             dominicales_domingo: n(t.pct_dominical),
-            extras_dominicales_festivas: n(t.pct_extra_diurna) + n(t.pct_dominical)
+            extras_dominicales_festivas: n(t.pct_extra_diurna) + n(t.pct_dominical),
+            extras_nocturnas_dominicales_festivas: n(t.pct_extra_nocturna) + n(t.pct_dominical)
         }
     };
 }
@@ -364,7 +375,7 @@ function opcionesDeFiltro(fichasEnAlcance) {
 }
 
 module.exports = {
-    ESTADOS, ESTADOS_HORA_EXTRA, ESTADOS_DOMINGO, AGRUPACIONES, TIPOS,
+    ESTADOS, ESTADOS_HORA_EXTRA, ESTADOS_DOMINGO, ESTADO_TURNO, AGRUPACIONES, TIPOS,
     estadoDeHoraExtra, estadoDeDomingo, pasaFiltros, pasaFiltrosDeCosto, medidaDe, filasPorPersona, totalesDe,
     dineroPorClase, porEstado, porClase, porDia, grupos, itemsDelGrupo, paginar, infoTarifa, opcionesDeFiltro
 };

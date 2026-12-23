@@ -58,6 +58,24 @@ async function findTramos(idhoraExtra, conn = db) {
     return filas;
 }
 
+/**
+ * Horas extra pendientes o aprobadas desde `desde` con franja y minutos de extra dominical (HED-F): las que pueden tener
+ * noche que desde §173 es extra nocturna dominical (HEN-F).
+ */
+async function conExtraDominicalDesde(desde, conn = db) {
+    const [filas] = await conn.query(
+        `SELECT he.idhora_extra, he.users_company_id, DATE_FORMAT(he.fecha, '%Y-%m-%d') AS fecha,
+                TIME_FORMAT(he.hora_inicio, '%H:%i') AS hora_inicio, TIME_FORMAT(he.hora_fin, '%H:%i') AS hora_fin, he.estado
+         FROM hora_extra he
+         WHERE he.fecha >= ? AND he.hora_inicio IS NOT NULL AND he.hora_fin IS NOT NULL
+           AND he.estado IN ('pendiente', 'aprobada')
+           AND EXISTS (SELECT 1 FROM hora_extra_tramo t WHERE t.idhora_extra = he.idhora_extra AND t.clase = 'extras_dominicales_festivas')
+         ORDER BY he.fecha, he.idhora_extra`,
+        [desde]
+    );
+    return filas;
+}
+
 async function findTramosPorHorasExtra(ids, conn = db) {
     if (!ids || ids.length === 0) return [];
     const [filas] = await conn.query(
@@ -240,6 +258,7 @@ module.exports = {
     reemplazarTramos,
     findTramos,
     findTramosPorHorasExtra,
+    conExtraDominicalDesde,
     findPorEmpleado,
     findById,
     findBandeja,

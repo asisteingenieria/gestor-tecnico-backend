@@ -3,12 +3,14 @@
 // clase (las 5 del formato V.3). Financiera ve, además del mismo reporte que el jefe, el costo en
 // dinero por campaña y totales. Puro: sin E/S; las fechas llegan como 'YYYY-MM-DD'.
 
-// Las 5 columnas de horas del formato, en su orden.
-const CLASES = ['recargo_nocturno', 'extras_diurnas', 'extras_nocturnas', 'dominicales_festivas', 'extras_dominicales_festivas'];
+// Las 5 columnas de horas del formato, en su orden, y al final la extra nocturna dominical o festiva (HEN-F, §173), que
+// el formato no tenía. Va al final para no mover las columnas del Excel.
+const CLASES = ['recargo_nocturno', 'extras_diurnas', 'extras_nocturnas', 'dominicales_festivas', 'extras_dominicales_festivas',
+    'extras_nocturnas_dominicales_festivas'];
 
 // Las que son horas extra propiamente (se pagan la hora completa + el recargo). Las otras dos son
 // recargos sobre horas ordinarias: se paga solo el recargo.
-const CLASES_EXTRA = ['extras_diurnas', 'extras_nocturnas', 'extras_dominicales_festivas'];
+const CLASES_EXTRA = ['extras_diurnas', 'extras_nocturnas', 'extras_dominicales_festivas', 'extras_nocturnas_dominicales_festivas'];
 
 // Tarifas con vigencia (migración 128, asistencia.md §169), como la hoja LIQUIDACION de Formulas.xlsx:
 // valor hora = salario / horas_mes y un % por clase. Cada hora se paga con la tarifa vigente en su fecha.
@@ -41,7 +43,9 @@ function factoresDe(tarifa = TARIFA_POR_DEFECTO, { domingo = false } = {}) {
         extras_diurnas: redondear4(1 + p('pct_extra_diurna')),
         extras_nocturnas: redondear4(1 + p('pct_extra_nocturna')),
         dominicales_festivas: redondear4(hora + p('pct_dominical')),
-        extras_dominicales_festivas: redondear4(1 + p('pct_extra_diurna') + p('pct_dominical'))
+        extras_dominicales_festivas: redondear4(1 + p('pct_extra_diurna') + p('pct_dominical')),
+        // §173: hora + extra nocturna + dominical (265 % con 75 % y 90 %), como =((W*(0,75+0,9))+W) en la liquidación.
+        extras_nocturnas_dominicales_festivas: redondear4(1 + p('pct_extra_nocturna') + p('pct_dominical'))
     };
 }
 

@@ -7,10 +7,12 @@ const novedadEquipoRepo = require('../../repositories/asistencia/novedadEquipoRe
 const festivoRepo = require('../../repositories/asistencia/festivoRepository');
 const recargoTarifaRepo = require('../../repositories/asistencia/recargoTarifaRepository');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
+const ventanaNocturnaRepo = require('../../repositories/asistencia/ventanaNocturnaRepository');
 const semanaMalla = require('../../domain/asistencia/semanaMalla');
+const recargoNocturno = require('../../domain/asistencia/recargoNocturnoTurno');
 const reglas = require('../../domain/asistencia').reporteHorasExtra;
 const vistaReglas = require('../../domain/asistencia/vistaHorasExtra');
-const { rangoDelMes, instanteATextoBogota } = require('../../utils/fechaBogota');
+const { rangoDelMes, instanteATextoBogota, minutosDesdeMedianoche } = require('../../utils/fechaBogota');
 const { ValidacionError } = require('../../errors/AppError');
 const reportesExcel = require('../../domain/asistencia/reportesExcel');
 const XLSX = require('xlsx');
@@ -182,6 +184,15 @@ function libroHorasExtra({ periodo, campania, reporte, auditoria, conDinero }) {
         wsDomingos['!autofilter'] = { ref: wsDomingos['!ref'] };
         XLSX.utils.book_append_sheet(libro, wsDomingos, 'Domingos y festivos');
     }
+    // Recargo nocturno del turno (§173): un día por fila, para cruzarlo con "HORAS RECARGO NOCTURNO ROTATIVO" de nómina.
+    const turnos = reporte.filas.flatMap((f) => (f.cumplimiento?.turnos ?? []).map((t) => ({ ...f, ...t })));
+    if (turnos.length > 0) {
+        const wsNoche = XLSX.utils.json_to_sheet(reportesExcel.filasRecargoNocturno(turnos), { header: reportesExcel.ENCABEZADOS_RECARGO_NOCTURNO });
+        wsNoche['!cols'] = reportesExcel.ENCABEZADOS_RECARGO_NOCTURNO.map((h) => ({ wch: h === 'Nombre' ? 36 : Math.max(10, h.length + 2) }));
+        wsNoche['!autofilter'] = { ref: wsNoche['!ref'] };
+        XLSX.utils.book_append_sheet(libro, wsNoche, 'Recargo nocturno');
+    }
+    const rnTurno = reglas.horasDeMinutos(turnos.reduce((acc, t) => acc + (Number(t.minutos_rn) || 0), 0));
     const t = reporte.totales;
     const resumen = XLSX.utils.aoa_to_sheet([
         ['Periodo', periodo],
@@ -192,7 +203,11 @@ function libroHorasExtra({ periodo, campania, reporte, auditoria, conDinero }) {
         ...reportesExcel.resumenAuditoria(auditoria),
         [],
         ['Campaña', 'Empleados', 'Horas', ...(conDinero ? ['Costo $'] : [])],
-        ...reporte.por_campania.map((g) => [g.campania, g.totales.empleados, g.totales.total_horas, ...(conDinero ? [g.totales.total_dinero ?? 0] : [])])
+        ...reporte.por_campania.map((g) => [g.campania, g.totales.empleados, g.totales.total_horas, ...(conDinero ? [g.totales.total_dinero ?? 0] : [])]),
+        // §173, al final para no mover las filas de arriba.
+        [],
+        ['Recargo nocturno de turno (h)', rnTurno],
+        ['Extra nocturna dom/fest (h)', t.extras_nocturnas_dominicales_festivas ?? 0]
     ]);
     resumen['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 12 }, { wch: 16 }];
     XLSX.utils.book_append_sheet(libro, resumen, 'Resumen');
@@ -263,7 +278,8 @@ async function itemsDelMes({ desde, hasta }, ahora = new Date()) {
         const pagables = cumplimiento.esPagable(d.estado);
         const pagados = pagables ? [
             { clase: 'dominicales_festivas', minutos: d.minutos_dominical },
-            { clase: 'extras_dominicales_festivas', minutos: d.minutos_extra_dominical }
+            { clase: 'extras_dominicales_festivas', minutos: d.minutos_extra_dominical },
+            { clase: 'extras_nocturnas_dominicales_festivas', minutos: d.minutos_extra_nocturna_dominical || 0 }
         ].filter((t) => t.minutos > 0) : [];
         items.push({
             ...d,
@@ -276,6 +292,23 @@ async function itemsDelMes({ desde, hasta }, ahora = new Date()) {
             estado_domingo: d.estado,
             tramos: pagados,
             pagados
+        });
+    }
+    // Recargo nocturno del turno ordinario (§173): una fila por persona y día con noche trabajada.
+    for (const t of await turnosNocturnosDelMes({ desde, hasta, horasExtra, domingos }, ahora)) {
+        const pagados = [{ clase: 'recargo_nocturno', minutos: t.minutos_rn }];
+        items.push({
+            ...t,
+            clave: `rn-${t.users_company_id}-${t.fecha}`,
+            tipo: 'turno',
+            hora_inicio: t.hora_entrada,
+            hora_fin: t.hora_salida,
+            estado: vistaReglas.ESTADO_TURNO,
+            estado_turno: t.estado,
+            tramos: pagados,
+            pagados,
+            minutos_programados: t.minutos_noche_programados,
+            minutos_pagados: t.minutos_rn
         });
     }
     return items;
@@ -324,6 +357,98 @@ async function opcionesCumplimiento() {
     const p = await parametroRepo.obtener();
     const minimo = Number(p.minutos_minimos_hora_extra);
     return { minimoMinutos: Number.isFinite(minimo) && minimo > 0 ? minimo : cumplimiento.MINIMO_HORA_POR_DEFECTO };
+}
+
+// Desde qué fecha se paga la noche del turno y de los domingos y festivos (§173): parámetro recargo_nocturno_desde
+// (migración 132). Sin el parámetro no se calcula y todo sale como antes; los meses anteriores a esa fecha tampoco cambian.
+async function inicioRecargoNocturno() {
+    const v = String((await parametroRepo.obtener()).recargo_nocturno_desde ?? '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+}
+
+async function contextoNoche() {
+    const inicio = await inicioRecargoNocturno();
+    return inicio ? { inicio, ventanas: await ventanaNocturnaRepo.todas() } : null;
+}
+
+// La ventana nocturna vigente en `fecha` (la de vigencia más reciente que ya empezó).
+function ventanaEn(ventanas, fecha) {
+    let elegida = null;
+    for (const v of ventanas) if (v.desde <= fecha) elegida = v;
+    return elegida;
+}
+
+// Minutos nocturnos (programados y trabajados) del turno de una fila de la malla con su jornada.
+function nocheDelTurno(d, ventana, excluir = []) {
+    const j = d.jornada;
+    return recargoNocturno.minutosNocturnosDelTurno({
+        entrada: d.hora_entrada,
+        salida: d.hora_salida,
+        minutosAlmuerzo: d.minutos_almuerzo,
+        presenciaDesde: j?.entrada ? minutosDesdeMedianoche(j.entrada, d.fecha) : null,
+        presenciaHasta: j?.ultimo_registro ? minutosDesdeMedianoche(j.ultimo_registro, d.fecha) : null,
+        ventanaNocturna: ventana,
+        excluir
+    });
+}
+
+/**
+ * Recargo nocturno del turno ordinario (§173): un registro por persona y día con noche trabajada dentro del turno de la
+ * malla, desde el parámetro recargo_nocturno_desde. Se paga lo trabajado (entrada → último registro) sin pasar de lo
+ * programado, y solo si el día se cumplió o fue parcial (como el domingo, §125). El domingo sin descanso en la semana no
+ * entra: su noche va como extra nocturna dominical (HEN-F) en `domingosDelMes`. `horasExtra`: las del mes, para no contar
+ * dos veces la noche de una hora extra aprobada dentro del turno (ya es recargo nocturno); `domingos`: los de
+ * `domingosDelMes`.
+ */
+async function turnosNocturnosDelMes({ jefeId = null, campaniaId = null, desde, hasta, horasExtra = [], domingos = [] }, ahora = new Date()) {
+    const noche = await contextoNoche();
+    if (!noche || hasta < noche.inicio) return [];
+    const desdeNoche = desde < noche.inicio ? noche.inicio : desde;
+    const vigentes = [ventanaEn(noche.ventanas, desdeNoche), ...noche.ventanas.filter((v) => v.desde > desdeNoche && v.desde <= hasta)].filter(Boolean);
+    if (vigentes.length === 0) return [];
+    // El filtro de SQL toma la noche más amplia del rango; el dominio cuenta con la de cada día.
+    const nocheInicio = vigentes.map((v) => v.inicio).sort()[0];
+    const nocheFin = vigentes.map((v) => v.fin).sort().reverse()[0];
+    const filas = await reporteRepo.turnosNocturnos({ jefeId, campaniaId, desde: desdeNoche, hasta, nocheInicio: `${nocheInicio}:00`, nocheFin: `${nocheFin}:00` });
+    if (filas.length === 0) return [];
+    const novedades = await novedadesDe(filas, desdeNoche, hasta);
+    const sinDescanso = new Set(domingos.filter((x) => x.tipo === 'domingo' && x.sin_descanso).map((x) => `${x.users_company_id}|${x.fecha}`));
+    const franjasHe = new Map();
+    for (const he of horasExtra) {
+        const f = he.estado === 'aprobada' ? recargoNocturno.franjaEnMinutos(hhmm(he.hora_inicio), hhmm(he.hora_fin)) : null;
+        if (!f) continue;
+        const k = `${he.users_company_id}|${he.fecha}`;
+        franjasHe.set(k, [...(franjasHe.get(k) || []), f]);
+    }
+    const lista = [];
+    for (const d of filas) {
+        const clave = `${d.users_company_id}|${d.fecha}`;
+        const ventana = ventanaEn(noche.ventanas, d.fecha);
+        if (sinDescanso.has(clave) || !ventana) continue;
+        const programados = semanaMalla.minutosDelDia({ esDescanso: false, horaEntrada: d.hora_entrada, horaSalida: d.hora_salida, minutosAlmuerzo: d.minutos_almuerzo });
+        const r = cumplimiento.conNovedad(cumplimiento.evaluarDomingo({ ...d, minutos_programados: programados }, ahora),
+            cumplimiento.novedadDelDia(novedades, d.users_company_id, d.fecha));
+        if (!cumplimiento.esPagable(r.estado)) continue;
+        // En domingo o festivo la hora extra dentro del turno es dominical: su noche sí lleva el recargo (D2, 225 %).
+        const n = nocheDelTurno(d, ventana, d.es_domingo || d.es_festivo ? [] : (franjasHe.get(clave) || []));
+        if (n.trabajados <= 0) continue;
+        lista.push({
+            ...datosEmpleado(d),
+            fecha: d.fecha,
+            tipo_dia: d.es_domingo ? 'domingo' : (d.es_festivo ? 'festivo' : 'ordinario'),
+            hora_entrada: hhmm(d.hora_entrada),
+            hora_salida: hhmm(d.hora_salida),
+            noche_desde: ventana.inicio,
+            noche_hasta: ventana.fin,
+            estado: r.estado,
+            entrada: r.entrada,
+            ultimo_registro: r.ultimo_registro,
+            ultimo_origen: r.ultimo_origen ?? null,
+            minutos_noche_programados: n.programados,
+            minutos_rn: n.trabajados
+        });
+    }
+    return lista;
 }
 
 // La parte que se paga, clasificada: desde que llegó hasta lo cumplido más el redondeo de los 35 minutos (§171).
@@ -378,7 +503,7 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
     const filas = new Map();
     const filaDe = (d) => {
         if (!filas.has(d.users_company_id)) {
-            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), tramos: [], detalle: [], motivos: [], domingos: [] });
+            filas.set(d.users_company_id, { ...datosEmpleado(d), aclaraciones: null, minutos: sinMinutos(), tramos: [], detalle: [], motivos: [], domingos: [], turnos: [] });
         }
         return filas.get(d.users_company_id);
     };
@@ -421,15 +546,29 @@ async function crudasDelMes({ jefeId = null, campaniaId = null, desde, hasta, so
         fila.minutos.extras_dominicales_festivas += d.minutos_extra_dominical;
         fila.tramos.push({ fecha: d.fecha, clase: 'dominicales_festivas', minutos: d.minutos_dominical });
         fila.tramos.push({ fecha: d.fecha, clase: 'extras_dominicales_festivas', minutos: d.minutos_extra_dominical });
+        const henf = d.minutos_extra_nocturna_dominical || 0;
+        fila.minutos.extras_nocturnas_dominicales_festivas += henf;
+        fila.tramos.push({ fecha: d.fecha, clase: 'extras_nocturnas_dominicales_festivas', minutos: henf });
         fila.domingos.push(detalleDomingo(d));
     }
 
+    // Recargo nocturno del turno ordinario (§173).
+    for (const t of await turnosNocturnosDelMes({ jefeId, campaniaId, desde, hasta, horasExtra, domingos }, ahora)) {
+        const fila = filaDe(t);
+        fila.minutos.recargo_nocturno += t.minutos_rn;
+        fila.tramos.push({ fecha: t.fecha, clase: 'recargo_nocturno', minutos: t.minutos_rn });
+        fila.turnos.push(detalleDomingo(t));
+    }
+
     return [...filas.values()]
-        .map(({ detalle, motivos, domingos: detalleDomingos, tramos, ...fila }) => ({
+        .map(({ detalle, motivos, domingos: detalleDomingos, turnos, tramos, ...fila }) => ({
             ...fila,
             porTarifa: reglas.minutosPorTarifa(tramos, tarifas),
             aclaraciones: motivos.length > 0 ? motivos.join(' | ') : null,
-            cumplimiento: { ...cumplimiento.resumenDe(detalle), horas_extra: detalle, domingos: detalleDomingos }
+            cumplimiento: {
+                ...cumplimiento.resumenDe(detalle), horas_extra: detalle, domingos: detalleDomingos,
+                turnos, rn_turno_minutos: turnos.reduce((acc, t) => acc + t.minutos_rn, 0)
+            }
         }))
         .sort((a, b) => (a.campania ?? '').localeCompare(b.campania ?? '') || (a.nombre ?? '').localeCompare(b.nombre ?? ''));
 }
@@ -464,12 +603,18 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
         domingos: soloDomingos.map((e) => ({ users_company_id: e.d.users_company_id, fecha: e.d.fecha, minutos_trabajados: pagables(e) })),
         horarios
     }).map((x, i) => [soloDomingos[i], x]));
+    const noche = await contextoNoche();
     return evaluados.map((e) => {
         const { d, r } = e;
         const x = porDomingo.get(e) ?? semanaMalla.festivoTrabajado({
             minutosProgramados: semanaMalla.minutosDelDia({ esDescanso: false, horaEntrada: d.hora_entrada, horaSalida: d.hora_salida, minutosAlmuerzo: d.minutos_almuerzo }),
             minutosTrabajados: pagables(e)
         });
+        // §173: el domingo sin descanso (115 %) parte su noche como extra nocturna dominical (HEN-F, 265 %).
+        const ventana = noche && d.fecha >= noche.inicio ? ventanaEn(noche.ventanas, d.fecha) : null;
+        const extra = ventana && x.minutos_extra_dominical > 0
+            ? recargoNocturno.partirExtraDominical(x.minutos_extra_dominical, nocheDelTurno(d, ventana).trabajados)
+            : { minutos_extra_dominical: x.minutos_extra_dominical, minutos_extra_nocturna_dominical: 0 };
         return {
             ...datosEmpleado(d),
             fecha: d.fecha,
@@ -485,7 +630,8 @@ async function domingosDelMes({ jefeId = null, campaniaId = null, desde, hasta, 
             minutos_trabajados: r.minutos_trabajados,
             minutos_pagados: x.minutos_pagados,
             minutos_dominical: x.minutos_dominical,
-            minutos_extra_dominical: x.minutos_extra_dominical,
+            minutos_extra_dominical: extra.minutos_extra_dominical,
+            minutos_extra_nocturna_dominical: extra.minutos_extra_nocturna_dominical,
             minutos_semana: x.minutos_semana,
             sin_descanso: x.sin_descanso ?? false
         };

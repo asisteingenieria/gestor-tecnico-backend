@@ -6941,3 +6941,60 @@ descanso difería, porque el sistema pagaba solo el recargo (90 %) y el Excel li
   100 % jul-2027) "sin perjuicio del salario ordinario". Pagar también la hora del domingo que ya cubre el sueldo es
   más favorable al trabajador, permitido pero no obligatorio. Confirmar con el asesor laboral o el contador.
 - La columna Recargo de "Horas por clase" muestra D-F 90 % "se paga al 190 %" cuando festivo y domingo coinciden.
+
+## 173. Recargo nocturno del turno y noche en domingos y festivos (2026-12-23, migración 132)
+
+Plan en `claude/plan recargo nocturno.md`. Decisiones del usuario (2026-12-23):
+- D1: el recargo nocturno (35 %) del turno ordinario se paga por lo trabajado (entrada → último registro, AsisLock o
+  molinete) dentro del turno, sin pasar de lo programado en la malla. Quien sale a las 21:00 de un turno hasta las 22:00
+  cobra hasta las 21:00. Solo cuenta si el día se cumplió o fue parcial (como el domingo, §125).
+- D2: recargos sumados. La noche de un domingo (caso 3) o festivo dentro del turno se paga 190 % + 35 % = 225 %: el
+  dominical sigue igual y el RN sale como día de turno nocturno aparte.
+- D3: clase nueva **HEN-F**, extra nocturna dominical o festiva = 100 + 75 + 90 = 265 % (`factoresDe`, julio 2027: 275 %).
+  Es la noche de una hora extra de domingo o festivo fuera del turno y la noche del domingo sin descanso (caso 1 de
+  §160, que antes iba todo al 215 %).
+- D5: desde el 1-dic-2026, parámetro `recargo_nocturno_desde`. Antes de esa fecha todo sale como antes. Diciembre se
+  recalcula al consultarlo porque el RN del turno no se guarda: se calcula al vuelo, como los domingos.
+
+Implementación:
+- Dominio `recargoNocturnoTurno.js`: `minutosNocturnosDelTurno` (turno ∩ presencia ∩ ventana nocturna vigente en la
+  fecha; el turno que cruza la medianoche cuenta completo; el almuerzo sale primero de la parte diurna; la noche de una
+  hora extra aprobada dentro del turno en día ordinario no se cuenta dos veces) y `partirExtraDominical`.
+- `clasificarHoraExtra({ nocheFestiva })`: en domingo o festivo, el minuto de noche fuera del turno es HEN-F.
+  `horaExtraService.calcularTramos` la activa desde el parámetro.
+- `reporteHorasExtraRepository.turnosNocturnos` (turnos que cruzan la medianoche, terminan después del inicio de la
+  noche o empiezan antes de su fin) y `reporteHorasExtraService.turnosNocturnosDelMes`. `domingosDelMes` parte el domingo
+  sin descanso en HED-F y HEN-F. Los ítems de la vista llevan `tipo: 'turno'` y estado `turno_nocturno`.
+- `CLASES` suma `extras_nocturnas_dominicales_festivas` al final.
+- Vista (§170):
+  - fila y columna HEN-F;
+  - filtro Tipo "Turno nocturno" y chip de estado "Recargo nocturno";
+  - en el panel, los días de turno nocturno agrupados por semana.
+- Excel (regla de §169, nada se mueve):
+  - "Horas extra": al final, "Extra nocturna dom/fest (h)", "Extra nocturna dom/fest ($)" (con dinero) y "RN de turno
+    (h)". "Total horas" y "Total $" ya incluyen la HEN-F.
+  - Hoja nueva "Recargo nocturno": un día por fila, con turno, franja nocturna, llegada, último registro y su origen,
+    nocturnas programadas y pagadas.
+  - "Domingos y festivos": "Extra nocturna dom/fest (h)" al final.
+  - "Resumen": dos filas al final.
+- Para la liquidación de `Formulas.xlsx`: "HORAS RECARGO NOCTURNO ROTATIVO" ← "Recargo nocturno (h)", que ya trae el
+  del turno. La HEN-F no tiene columna en el Excel de nómina: hay que agregarla con `=((W*(0,75+0,9))+W)*X` o sumarla a
+  mano.
+- `scripts/reclasificarNocheFestiva.js [--aplicar]`: las horas extra ya guardadas desde el parámetro con noche de
+  domingo o festivo pasan esa noche de HED-F a HEN-F. Solo mueve minutos, así que se conservan el total y los ajustes
+  del aprobador. Se puede correr varias veces.
+
+Cuadre en local (diciembre), Angélica Sandoval, VH $10.585,71:
+- RN 1-4 dic, 14-22 h: 12 h × 0,35 = $44.460.
+- Domingo 6-dic, sin descanso: 10,5 h HED-F ($238.972,50) + 1 h HEN-F (×2,65 = $28.052,14). Antes eran 11,5 h HED-F
+  ($261.731,79).
+
+Despliegue: **132 antes del código** (el código guarda tramos con la clase nueva), luego backend y frontend juntos y
+después `node scripts/reclasificarNocheFestiva.js` (revisar) y `--aplicar`. En local quedó aplicada la 132 y
+reclasificada la #170 (domingo 20-dic, 18-20 h: 1 h HED-F + 1 h HEN-F).
+
+Pendiente:
+- Cuadrar con nómina 2-3 filas reales de "recargo nocturno rotativo" (D4).
+- No se parte la noche de un turno que cruza a un día festivo (las horas después de la medianoche siguen como RN del
+  día del turno).
+- La hoja "Recargo nocturno" no trae el valor en pesos: está en "Horas extra".
