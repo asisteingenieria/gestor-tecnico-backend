@@ -224,3 +224,41 @@ test('orden de la RM: activos por registro en RRHH, retirados por modificación/
     ]);
     assert.deepEqual(lista.map((r) => r.nombre), ['B', 'C', 'D', 'A', 'E']);
 });
+
+// ── §74.7: actualización masiva con la plantilla RM ──────────────────────────────────────────
+const { marcarActualizacion } = require('../../utils/redMaestra');
+
+const filaRm = (extra) => ({ fila: 2, users_company_id: 10, errores: [], advertencias: [], cedula: '123', nombre: null, sede: null,
+    campania: null, estado_agente: null, novedades: null, cargo_rm: null, estado_rm: null, requerimiento: null,
+    fecha_envio: null, fecha_envio_texto: null, observacion: null, estado_requerimiento: null, ...extra });
+const actualRm = { en_rm: true, gestion_rm: null, cedula_rm: '123', nombre_rm: 'PEREZ ANA', sede_rm: 'ASISTE ING',
+    campania_rm: 'T&T INBOUND', estado_agente_rm: 'ACTIVO', novedades: null, cargo_rm: 'TMK IN OUTSOUR TYT', estado_rm: 'RQ EN CURSO' };
+
+test('actualización: dice qué cambia y no cuenta las celdas vacías ni mayúsculas distintas', () => {
+    const [f] = marcarActualizacion([filaRm({ nombre: 'Perez Ana', estado_rm: 'ACTIVO RM', sede: 'asiste ing' })], new Map([[10, actualRm]]));
+    assert.strictEqual(f.estado_actualizacion, 'actualiza');
+    assert.deepStrictEqual(f.cambios, ['Estado RM']);
+});
+
+test('actualización: lo que ya está guardado queda sin cambios y quien no tenía datos de la RM es nuevo', () => {
+    const [igual] = marcarActualizacion([filaRm({ estado_rm: 'RQ EN CURSO' })], new Map([[10, actualRm]]));
+    assert.strictEqual(igual.estado_actualizacion, 'sin_cambios');
+    const [nuevo] = marcarActualizacion([filaRm({ estado_rm: 'ACTIVO RM' })], new Map([[10, { en_rm: false }]]));
+    assert.strictEqual(nuevo.estado_actualizacion, 'nuevo');
+});
+
+test('actualización: requerimiento nuevo o con estado distinto', () => {
+    const reqs = new Map([[10, [{ numero: 'REQ1', fecha_envio: '2026-12-01', observacion: 'INGRESO', estado_requerimiento: 'EN CURSO' }]]]);
+    const [nuevo] = marcarActualizacion([filaRm({ requerimiento: 'REQ2', observacion: 'INGRESO' })], new Map([[10, actualRm]]), reqs);
+    assert.deepStrictEqual(nuevo.cambios, ['Requerimiento nuevo']);
+    const [estado] = marcarActualizacion([filaRm({ requerimiento: 'REQ1', fecha_envio: '2026-12-01', estado_requerimiento: 'FINALIZADA' })], new Map([[10, actualRm]]), reqs);
+    assert.deepStrictEqual(estado.cambios, ['Estado requerimiento']);
+});
+
+test('actualización: se omite a quien no se gestiona y a la persona repetida, salvo su última fila', () => {
+    const [fraude] = marcarActualizacion([filaRm({ estado_rm: 'ACTIVO RM' })], new Map([[10, { ...actualRm, gestion_rm: 'no_gestionable' }]]));
+    assert.match(fraude.errores[0], /No se gestiona/);
+    const [primera, ultima] = marcarActualizacion([filaRm({ estado_rm: 'ACTIVO RM' }), filaRm({ fila: 5, estado_rm: 'INACTIVO RM' })], new Map([[10, actualRm]]));
+    assert.match(primera.errores[0], /fila 5/);
+    assert.strictEqual(ultima.estado_actualizacion, 'actualiza');
+});

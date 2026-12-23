@@ -288,6 +288,72 @@ function resolverFilas(filas, empleados, opciones) {
 }
 
 /**
+ * Actualización masiva con la plantilla RM (§74.7). Compara cada fila ya resuelta (resolverFilas) con lo que hay en
+ * el sistema y dice qué cambia, sin escribir nada:
+ *  - estado_actualizacion 'nuevo' (la persona todavía no tenía datos de la RM), 'actualiza' (cambia algo) o
+ *    'sin_cambios' (lo del archivo ya está guardado: no se escribe nada, ni la fecha de actualización);
+ *  - cambios: etiquetas de lo que cambia ("Estado RM", "Requerimiento nuevo"…);
+ *  - una celda vacía no cuenta como cambio, porque no borra lo guardado (aplicarCargue usa COALESCE);
+ *  - quien no se gestiona en la RM (NUNCA / FRAUDE, §74.6) se omite con error;
+ *  - una cédula repetida en el archivo: cuenta la última fila y las anteriores se omiten con error.
+ * @param filas    salida de resolverFilas().filas
+ * @param actuales Map users_company_id → { en_rm, gestion_rm, cedula_rm, nombre_rm, sede_rm, campania_rm,
+ *                 estado_agente_rm, novedades, cargo_rm, estado_rm }
+ * @param reqs     Map users_company_id → [{ numero, fecha_envio, fecha_envio_texto, observacion, estado_requerimiento }]
+ */
+const CAMPOS_FICHA_RM = [
+    ['cedula', 'cedula_rm', 'Cédula RM'],
+    ['nombre', 'nombre_rm', 'Nombre RM'],
+    ['sede', 'sede_rm', 'Sede RM'],
+    ['campania', 'campania_rm', 'Campaña RM'],
+    ['estado_agente', 'estado_agente_rm', 'Estado agente RM'],
+    ['novedades', 'novedades', 'Novedades']
+];
+const igualTexto = (a, b) => (texto(a) ?? '').toUpperCase() === (texto(b) ?? '').toUpperCase();
+const igualOpcion = (a, b) => claveOpcion(a) === claveOpcion(b);
+
+function marcarActualizacion(filas, actuales = new Map(), reqs = new Map()) {
+    // La última fila de cada persona es la que vale.
+    const ultima = new Map();
+    for (const f of filas) if (f.users_company_id && !f.errores.length) ultima.set(f.users_company_id, f.fila);
+    return filas.map((f) => {
+        if (f.errores.length || !f.users_company_id) return { ...f, cambios: [], estado_actualizacion: null };
+        const errores = [...f.errores];
+        if (ultima.get(f.users_company_id) !== f.fila) {
+            errores.push(`La persona se repite más abajo (fila ${ultima.get(f.users_company_id)}): cuenta esa fila`);
+        }
+        const actual = actuales.get(f.users_company_id) || null;
+        if (actual?.gestion_rm === 'no_gestionable') {
+            errores.push('No se gestiona en la Red Maestra (observación de NUNCA o FRAUDE): se omite');
+        }
+        if (errores.length) return { ...f, errores, cambios: [], estado_actualizacion: null };
+
+        const cambios = [];
+        for (const [campo, columna, etiqueta] of CAMPOS_FICHA_RM) {
+            if (texto(f[campo]) && !igualTexto(f[campo], actual?.[columna])) cambios.push(etiqueta);
+        }
+        if (f.cargo_rm && !igualOpcion(f.cargo_rm, actual?.cargo_rm)) cambios.push('Cargo RM');
+        if (f.estado_rm && !igualOpcion(f.estado_rm, actual?.estado_rm)) cambios.push('Estado RM');
+        if (tieneRequerimiento(f)) {
+            const propios = reqs.get(f.users_company_id) || [];
+            const q = propios.find((r) => (f.requerimiento ? igualTexto(r.numero, f.requerimiento) : !r.numero));
+            if (!q) {
+                cambios.push('Requerimiento nuevo');
+            } else {
+                const fechaCambia = f.fecha_envio
+                    ? f.fecha_envio !== q.fecha_envio
+                    : (f.fecha_envio_texto && !igualTexto(f.fecha_envio_texto, q.fecha_envio_texto));
+                if (fechaCambia) cambios.push('Fecha de envío');
+                if (f.observacion && !igualTexto(f.observacion, q.observacion)) cambios.push('Observación');
+                if (f.estado_requerimiento && !igualOpcion(f.estado_requerimiento, q.estado_requerimiento)) cambios.push('Estado requerimiento');
+            }
+        }
+        const estado = !actual?.en_rm ? 'nuevo' : (cambios.length ? 'actualiza' : 'sin_cambios');
+        return { ...f, cambios, estado_actualizacion: estado };
+    });
+}
+
+/**
  * Tipo de personal por el cargo del contrato, para los totales de la Red Maestra: agentes, coordinadores,
  * backoffice y otros (staff: analistas, formadores, workforce, jefes y directores).
  * "JEFE DE BACKOFFICE" es staff, no backoffice; "COORDINADOR BACKOFFICE PE" es coordinador.
@@ -435,6 +501,7 @@ module.exports = {
     parsearArchivo,
     esExcelDeBajas,
     resolverFilas,
+    marcarActualizacion,
     documentoRM,
     filasExport,
     generarLibro

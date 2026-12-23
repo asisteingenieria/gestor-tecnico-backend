@@ -42,6 +42,10 @@ const fechaValida = (v) => {
 
 const error = (res, status, message) => res.status(status).json({ success: false, message });
 
+// Quien tiene una observación de NUNCA / FRAUDE no se gestiona en la RM (§74.6): se ve, pero no se le registra nada.
+const MENSAJE_NO_GESTIONABLE = 'Este agente no se gestiona en la Red Maestra (tiene una observación de NUNCA o FRAUDE). Se puede consultar, pero no registrar nada.';
+const noGestionable = (empleado) => empleado?.gestion_rm === redMaestraBajas.ACCIONES.NO_GESTIONABLE;
+
 /** Lee y valida los ids de lista del body: devuelve { valores } o { mensaje }. */
 async function leerOpciones(body, campos) {
     const valores = {};
@@ -102,7 +106,8 @@ const redMaestraController = {
     async guardarFicha(req, res) {
         try {
             const { id } = req.params;
-            if (!(await RedMaestra.existeEmpleado(id))) return error(res, 404, 'Empleado no encontrado');
+            const actual = await RedMaestra.getEmpleado(id);
+            if (!actual) return error(res, 404, 'Empleado no encontrado');
             const novedades = textoOpcional(req.body.novedades);
             if (novedades && novedades.length > MAX_NOVEDADES) {
                 return error(res, 400, `Novedades admite máximo ${MAX_NOVEDADES} caracteres`);
@@ -114,6 +119,13 @@ const redMaestraController = {
             }
             const { valores, mensaje } = await leerOpciones(req.body, CAMPOS_FICHA);
             if (mensaje) return error(res, 400, mensaje);
+            // A quien no se gestiona solo se le pueden corregir las novedades (por si la observación fue un error).
+            if (noGestionable(actual)) {
+                const cambiaOtro = Object.keys(TEXTOS_RM).some((c) => (textosRm[c] ?? null) !== (actual[c] ?? null))
+                    || (valores.cargo_rm ?? null) !== (actual.cargo_rm_id ?? null)
+                    || (valores.estado_rm ?? null) !== (actual.estado_rm_id ?? null);
+                if (cambiaOtro) return error(res, 409, `${MENSAJE_NO_GESTIONABLE} Solo se pueden corregir las novedades.`);
+            }
             await RedMaestra.guardarFicha(id, {
                 ...textosRm,
                 novedades,
@@ -130,7 +142,9 @@ const redMaestraController = {
     async crearRequerimiento(req, res) {
         try {
             const { id } = req.params;
-            if (!(await RedMaestra.existeEmpleado(id))) return error(res, 404, 'Empleado no encontrado');
+            const empleado = await RedMaestra.getEmpleado(id);
+            if (!empleado) return error(res, 404, 'Empleado no encontrado');
+            if (noGestionable(empleado)) return error(res, 409, MENSAJE_NO_GESTIONABLE);
             const { data, mensaje } = await leerRequerimiento(req.body);
             if (mensaje) return error(res, 400, mensaje);
             if (await RedMaestra.buscarRequerimiento(id, data.numero)) {
@@ -148,6 +162,7 @@ const redMaestraController = {
         try {
             const actual = await RedMaestra.getRequerimiento(req.params.reqId);
             if (!actual) return error(res, 404, 'Requerimiento no encontrado');
+            if (noGestionable(await RedMaestra.getEmpleado(actual.users_company_id))) return error(res, 409, MENSAJE_NO_GESTIONABLE);
             const { data, mensaje } = await leerRequerimiento(req.body);
             if (mensaje) return error(res, 400, mensaje);
             if (await RedMaestra.buscarRequerimiento(actual.users_company_id, data.numero, actual.id)) {
@@ -165,6 +180,7 @@ const redMaestraController = {
         try {
             const actual = await RedMaestra.getRequerimiento(req.params.reqId);
             if (!actual) return error(res, 404, 'Requerimiento no encontrado');
+            if (noGestionable(await RedMaestra.getEmpleado(actual.users_company_id))) return error(res, 409, MENSAJE_NO_GESTIONABLE);
             await RedMaestra.eliminarRequerimiento(actual.id);
             res.json({ success: true, data: await RedMaestra.getEmpleado(actual.users_company_id) });
         } catch (e) {
@@ -220,6 +236,7 @@ const redMaestraController = {
         try {
             const retiro = await RedMaestra.getRetiroClaro(req.params.id);
             if (!retiro) return error(res, 404, 'El empleado no tiene un retiro de Claro registrado por RRHH');
+            if (noGestionable(await RedMaestra.getEmpleado(retiro.id))) return error(res, 409, MENSAJE_NO_GESTIONABLE);
             const fecha = fechaValida(req.body.fecha_retiro_rm);
             if (Number.isNaN(fecha)) return error(res, 400, 'La fecha de retiro en la Red Maestra no es válida');
             const mensaje = errorFechaRetiroRm(fecha, { hoy: fechaLaboral(new Date()), fechaIngreso: retiro.fecha_ingreso });
@@ -337,8 +354,12 @@ const redMaestraController = {
         const filas = leido.filas.map((f) => {
             const r = redMaestra.buscarEmpleado(indice, f.cedula);
             // Sin ficha en RRHH: solo histórico, sin acción en la RM (§74.5).
+            // Con ficha: Pymes = escalado a especialista y NUNCA / FRAUDE = no se gestiona (§74.6).
             return { ...f, users_company_id: r.empleado ? r.empleado.id : null,
-                accion_rm: r.empleado ? redMaestraBajas.accionRM({ tipo: 'retiro', ...f }) : 'historico' };
+                accion_rm: r.empleado
+                    ? (redMaestraBajas.gestionRM({ campanias: [f.campania], textos: [f.novedades, f.observacion] })
+                        || redMaestraBajas.accionRM({ tipo: 'retiro', ...f }))
+                    : 'historico' };
         });
         // FECHA DE ENVIO del Excel = fecha de retiro en la RM (§74.1) de los retirados sin esa fecha.
         const fechasRetiroRm = redMaestraBajas.fechasRetiroRmDelExcel(filas, await RedMaestra.retiros({ conAccion: false }), fechaLaboral(new Date()));
@@ -362,6 +383,8 @@ const redMaestraController = {
                     en_tramite: cuenta('en_tramite'),
                     falta: cuenta('falta'),
                     historico: cuenta('historico'),
+                    especialista: cuenta('especialista'),
+                    no_gestionable: cuenta('no_gestionable'),
                     fechas_retiro_rm: r.fechasRetiroRm.length,
                     columnas_no_encontradas: Object.keys(redMaestraBajas.COLUMNAS_BAJAS).filter((c) => r.leido.columnas[c] === undefined),
                     actual: await RedMaestra.ultimoCargueBajas()
@@ -401,13 +424,23 @@ const redMaestraController = {
             return { status: 400, mensaje: `Al archivo le falta la columna ${leido.faltantes.join(', ')}` };
         }
         if (!leido.filas.length) return { status: 400, mensaje: 'El archivo no tiene filas con datos' };
-        const [empleados, opciones] = await Promise.all([RedMaestra.getEmpleadosParaCargue(), RedMaestra.getOpciones()]);
+        const [empleados, opciones, registros, requerimientos] = await Promise.all([
+            RedMaestra.getEmpleadosParaCargue(), RedMaestra.getOpciones(), RedMaestra.listar(), RedMaestra.getTodosRequerimientos()
+        ]);
         const resuelto = redMaestra.resolverFilas(leido.filas, empleados, opciones);
-        const validas = resuelto.filas.filter((f) => !f.errores.length);
+        // Actualización masiva (§74.7): qué cambia frente a lo guardado. Las filas sin cambios no se escriben y quien
+        // no viene en el archivo queda igual.
+        const reqs = new Map();
+        for (const q of requerimientos) {
+            if (!reqs.has(q.users_company_id)) reqs.set(q.users_company_id, []);
+            reqs.get(q.users_company_id).push(q);
+        }
+        const filas = redMaestra.marcarActualizacion(resuelto.filas, new Map(registros.map((r) => [r.id, r])), reqs);
+        const validas = filas.filter((f) => !f.errores.length && f.estado_actualizacion !== 'sin_cambios');
         // Solo se crean las opciones nuevas que usan filas que sí se van a cargar.
         const usadas = new Set(validas.flatMap((f) => Object.entries(f.ids).filter(([, v]) => v && v.nuevo).map(([c, v]) => `${c}|${v.nuevo}`)));
         const opcionesNuevas = resuelto.opciones_nuevas.filter((o) => usadas.has(`${o.campo}|${o.valor}`));
-        return { leido, filas: resuelto.filas, validas, opcionesNuevas };
+        return { leido, filas, validas, opcionesNuevas };
     },
 
     async previewCargue(req, res) {
@@ -420,7 +453,10 @@ const redMaestraController = {
                     hoja: r.leido.hoja,
                     total_filas: r.filas.length,
                     a_cargar: r.validas.length,
-                    con_errores: r.filas.length - r.validas.length,
+                    con_errores: r.filas.filter((f) => f.errores.length).length,
+                    nuevos: r.filas.filter((f) => !f.errores.length && f.estado_actualizacion === 'nuevo').length,
+                    con_cambios: r.filas.filter((f) => !f.errores.length && f.estado_actualizacion === 'actualiza').length,
+                    sin_cambios: r.filas.filter((f) => !f.errores.length && f.estado_actualizacion === 'sin_cambios').length,
                     con_requerimiento: r.validas.filter((f) => f.requerimiento).length,
                     opciones_nuevas: r.opcionesNuevas.map((o) => ({ ...o, etiqueta: redMaestra.CAMPOS_OPCION[o.campo].etiqueta })),
                     filas: r.filas.map((f) => ({
@@ -429,6 +465,8 @@ const redMaestraController = {
                         nombre: f.nombre_gestor || f.nombre,
                         estado_rm: f.estado_rm,
                         requerimiento: f.requerimiento,
+                        estado_actualizacion: f.estado_actualizacion,
+                        cambios: f.cambios,
                         errores: f.errores,
                         advertencias: f.advertencias
                     }))
@@ -444,9 +482,11 @@ const redMaestraController = {
         try {
             const r = await redMaestraController._resolverArchivo(req);
             if (r.mensaje) return error(res, r.status, r.mensaje);
-            if (!r.validas.length) return error(res, 400, 'Ninguna fila se puede cargar: revisa los errores');
+            if (!r.validas.length) return error(res, 400, 'No hay nada que actualizar: todo lo del archivo ya está guardado o tiene errores');
             const resultado = await RedMaestra.aplicarCargue(r.validas, r.opcionesNuevas, req.user.id);
-            res.json({ success: true, data: { ...resultado, omitidas: r.filas.length - r.validas.length } });
+            res.json({ success: true, data: { ...resultado,
+                omitidas: r.filas.filter((f) => f.errores.length).length,
+                sin_cambios: r.filas.filter((f) => !f.errores.length && f.estado_actualizacion === 'sin_cambios').length } });
         } catch (e) {
             console.error('Error al confirmar el cargue RM:', e);
             error(res, 500, 'Error interno del servidor');

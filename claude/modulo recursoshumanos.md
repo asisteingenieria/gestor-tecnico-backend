@@ -4319,6 +4319,63 @@ también lo cuenta aparte. La acción (falta / en trámite / hecha) solo se calc
 En local: 1.535 históricas; de las 162 con ficha, 79 hechas, 75 en trámite y 4 con falta de acción, más 4 retiros del
 Gestor que no están en el Excel. Sin migración.
 
+### 74.6 Pymes escalado a especialista y NUNCA / FRAUDE no se gestiona (2026-12-23)
+
+Pedido del usuario: la encargada de la Red Maestra no gestiona a los agentes de Pymes, y tampoco a quien tiene una
+observación como "NUNCA RED MAESTRA FRAUDE" (caso Sara Arroyo). Esas personas se pueden ver en el historial, pero no se
+gestionan.
+
+- **Regla** (`utils/redMaestraBajas.gestionRM`, con tests), que manda sobre la acción calculada (hecha / en trámite /
+  falta):
+  - `no_gestionable` ("No se gestiona"): **NUNCA** o **FRAUDE** en las novedades de su ficha RM, en la observación de
+    cualquiera de sus requerimientos o en NOVEDADES / OBSERVACIÓN de sus filas del Excel de bajas. Gana sobre Pymes.
+  - `especialista` ("Escalado a especialista"): campaña de RRHH, campaña RM o campaña del Excel de bajas con PYMES.
+  - Por texto y por campaña, sin migración: un agente nuevo de Pymes o una observación nueva quedan así solos.
+- **Dónde se ve:** debajo del Estado RM en la tabla, en Nuevos ingresos, en Retiros (filtros nuevos si hay alguno), en
+  Bajas (dos indicadores nuevos) y en la vista previa del cargue de bajas. No cuentan como "Falta acción" ni en las
+  alertas de la pantalla. El ingreso de Pymes que ya está ACTIVO RM sigue saliendo de Nuevos ingresos. Las bajas sin
+  ficha siguen como Histórico.
+- **No se gestiona = solo consulta:** el backend responde 409 al agregar, editar o eliminar requerimientos, al registrar
+  la fecha de retiro en la RM y al cambiar sede, campaña, estado agente, cargo o estado RM. Solo se pueden corregir las
+  **novedades**, por si la observación fue un error. Si la marca viene de un requerimiento o del Excel de bajas, no se
+  quita desde la pantalla. El panel lo dice y deshabilita esos campos.
+- **Portal de los jefes** (Equipo → Retiros, §122.1 de asistencia): quien no se gestiona no aparece, no cuenta como
+  pendiente y no genera el aviso a la campana (`retiroEquipoRepository`, con REGEXP sobre las mismas tres fuentes).
+  Esa consulta ahora lee `red_maestra_baja`, así que también necesita la migración 119.
+- Pymes sigue siendo editable: solo cambia su acción, por si se registra lo que haga el especialista.
+- En local: 16 de Pymes y 1 que no se gestiona (Shara Arroyo, "NO SE PUEDE INGRESAR NUNCA EN SSFF"). Nuevos ingresos:
+  27 con falta, 4 en trámite, 5 escalados y 1 que no se gestiona (antes 32 con falta y 5 en trámite). 717 tests. Sin
+  migración.
+
+### 74.7 Actualización masiva de la Red Maestra con la plantilla RM (2026-12-23)
+
+Pedido del usuario: actualizar la Red Maestra por Excel con la misma plantilla del cargue inicial (§73). Los registros
+del archivo se actualizan según lo que traiga; los que están en el sistema y no vienen en el Excel quedan igual. Cada
+persona queda en su pestaña con las reglas que ya existen.
+
+- Vuelve el botón de arriba, ahora **"Actualizar desde Excel"** (se había quitado en §74.4). Usa las rutas de siempre,
+  `POST /api/red-maestra/cargue/preview` y `/cargue/confirmar`, y el mismo `aplicarCargue`. El Excel de bajas sigue
+  rechazado ahí (§74.3) y va en la pestaña Bajas.
+- **Qué cambia** (`utils/redMaestra.marcarActualizacion`, con tests): compara cada fila con lo guardado (ficha RM y
+  requerimientos) y la marca como:
+  - **Nuevo en la RM**: no tenía datos de la RM;
+  - **Con cambios**: dice cuáles (Estado RM, Cargo RM, Sede, Campaña RM, Novedades, Requerimiento nuevo, Estado
+    requerimiento…);
+  - **Sin cambios**: no se escribe nada, ni la fecha de actualización.
+  Mayúsculas y homologación de listas ("CAMBIO CAMPAÑA" = "CAMBIO DE CAMPAÑA") no cuentan como cambio.
+- **Una celda vacía no borra** lo guardado (COALESCE del cargue): para quitar un dato se usa el panel del agente.
+- **Se omiten con error:** cédula que no está en RRHH, quien no se gestiona (NUNCA / FRAUDE, §74.6) y una persona
+  repetida en el archivo, salvo su última fila.
+- **Reparto en las pestañas**, sin código nuevo: con ESTADO RM = ACTIVO RM sale de Nuevos ingresos y queda en Red
+  Maestra; con un requerimiento de ingreso EN CURSO queda "En trámite"; INACTIVO RM o el requerimiento de retiro
+  FINALIZADO pasa el retiro a "Hecha" y a Bajas; Pymes y NUNCA / FRAUDE según §74.6. Al terminar se recargan todas las
+  pestañas.
+- Modal (`CargueRedMaestraModal.jsx`): indicadores Con cambios / Nuevos en la RM / Sin cambios / Con error, columna
+  "Qué cambia", por defecto solo lo que cambia o tiene avisos, y "Actualizar N personas".
+- Probado en local con un Excel de 6 filas: 1 con cambios, 2 nuevos, 1 sin cambios y 2 con error (Shara Arroyo y una
+  cédula inexistente). Agentes en la RM pasaron de 249 a 251 y Nuevos ingresos con falta de acción de 27 a 25. Los
+  registros de prueba se restauraron después. 721 tests. Sin migración.
+
 ## 75. Fecha de retiro en SSFF, opcional (migración 120, 2026-12-14)
 
 Pedido del usuario: cuando contratación (`recursosHumanos`) o financiera registran un retiro, pueden poner la **fecha
