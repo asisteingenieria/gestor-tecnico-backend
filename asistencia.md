@@ -7044,5 +7044,5 @@ Angélica Sandoval (2411112 CBAH WHATSAPP) y José Armando Ramírez (2411131 CBA
 Mayra Barbosa, ven la totalidad del personal de los tres centros que comparten —2411112 CBAH WHATSAPP, 2411131 CBAH
 TIENDA y 2411111 CBAH WEB CALL BACK— y piden novedades por cualquiera de ellos. Solo datos (con cédulas, no se versionan;
 requieren la 133): `Descargas/133c_coordinadores_cbah_whatsapp_tienda.sql` (WHATSAPP y TIENDA, 4 filas, corrida en
-producción el 2026-12-23) y `Descargas/133d_coordinadores_cbah_web_call_back.sql` (WEB CALL BACK, deja 6 filas en total).
+producción el 2026-12-23) y `Descargas/133d_coordinadores_cbah_web_call_back.sql` (WEB CALL BACK, deja 6 filas en total; corrida en producción el 2026-12-23).
 Sin código: el alcance se lee en cada petición. Probado en local.
