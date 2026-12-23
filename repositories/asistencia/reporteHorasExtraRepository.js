@@ -112,9 +112,25 @@ async function horasExtraDelMes({ jefeId = null, campaniaId = null, desde, hasta
  */
 // Desde §130 también los festivos de lunes a sábado con turno (`es_domingo` = 0): se pagan aparte, al 90 %.
 async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta }, conn = db) {
-    const condiciones = ['ha.fecha BETWEEN ? AND ?', 'ha.es_descanso = 0',
-        '(DAYOFWEEK(ha.fecha) = 1 OR ha.fecha IN (SELECT fc.fecha FROM festivo_colombia fc))'];
-    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta];
+    return turnosConJornada({ jefeId, campaniaId, desde, hasta,
+        extra: ['(DAYOFWEEK(ha.fecha) = 1 OR ha.fecha IN (SELECT fc.fecha FROM festivo_colombia fc))'], extraParametros: [] }, conn);
+}
+
+/**
+ * Turnos del mes que tocan la noche (§173): los que cruzan la medianoche, terminan después del inicio de la noche o
+ * empiezan antes de su fin (`nocheInicio`/`nocheFin` 'HH:MM:SS', la ventana vigente). Misma forma que
+ * `domingosConTurno`, más `es_festivo`. El dominio cuenta cuántos minutos de noche se trabajaron.
+ */
+async function turnosNocturnos({ jefeId = null, campaniaId = null, desde, hasta, nocheInicio, nocheFin }, conn = db) {
+    return turnosConJornada({ jefeId, campaniaId, desde, hasta,
+        extra: ['(ha.hora_salida <= ha.hora_entrada OR ha.hora_salida > ? OR ha.hora_entrada < ?)'],
+        extraParametros: [nocheInicio, nocheFin] }, conn);
+}
+
+// Turnos (no descanso) de la malla con la jornada de su día y los datos del empleado; `extra` son condiciones más.
+async function turnosConJornada({ jefeId, campaniaId, desde, hasta, extra, extraParametros }, conn = db) {
+    const condiciones = ['ha.fecha BETWEEN ? AND ?', 'ha.es_descanso = 0', ...extra];
+    const parametros = [...ESTADOS_CONTRATO_ACTIVOS, desde, hasta, ...extraParametros];
     if (jefeId != null) {
         condiciones.push(`${gestorDe('c')} = ?`);
         parametros.push(jefeId);
@@ -134,6 +150,7 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
                 ${SALARIO_VIGENTE} AS salario,
                 DATE_FORMAT(ha.fecha, '%Y-%m-%d') AS fecha,
                 DAYOFWEEK(ha.fecha) = 1 AS es_domingo,
+                EXISTS (SELECT 1 FROM festivo_colombia fc2 WHERE fc2.fecha = ha.fecha) AS es_festivo,
                 TIME_FORMAT(ha.hora_entrada, '%H:%i:%s') AS hora_entrada,
                 TIME_FORMAT(ha.hora_salida, '%H:%i:%s') AS hora_salida,
                 ha.minutos_almuerzo,
@@ -166,6 +183,7 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
         salario: f.salario != null ? Number(f.salario) : null,
         fecha: f.fecha,
         es_domingo: Boolean(f.es_domingo),
+        es_festivo: Boolean(f.es_festivo),
         hora_entrada: f.hora_entrada,
         hora_salida: f.hora_salida,
         minutos_almuerzo: Number(f.minutos_almuerzo) || 0,
@@ -179,4 +197,4 @@ async function domingosConTurno({ jefeId = null, campaniaId = null, desde, hasta
     }));
 }
 
-module.exports = { horasExtraDelMes, domingosConTurno };
+module.exports = { horasExtraDelMes, domingosConTurno, turnosNocturnos };

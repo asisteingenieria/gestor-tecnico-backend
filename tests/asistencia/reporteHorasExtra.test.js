@@ -114,7 +114,8 @@ const TARIFAS = [
 
 test('§169 factores de Formulas: RN 35 %, HED 125 %, HEN 175 %, D-F 190 %, HEDF 215 %', () => {
     assert.deepEqual(r.factoresDe(), {
-        recargo_nocturno: 0.35, extras_diurnas: 1.25, extras_nocturnas: 1.75, dominicales_festivas: 1.9, extras_dominicales_festivas: 2.15
+        recargo_nocturno: 0.35, extras_diurnas: 1.25, extras_nocturnas: 1.75, dominicales_festivas: 1.9, extras_dominicales_festivas: 2.15,
+        extras_nocturnas_dominicales_festivas: 2.65
     });
     // El domingo con descanso paga solo el recargo; con el 100 % de 2027, D-F 200 % y HEDF 225 %.
     assert.equal(r.factoresDe(TARIFAS[3], { domingo: true }).dominicales_festivas, 0.9);

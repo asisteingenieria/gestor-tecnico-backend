@@ -36,7 +36,9 @@ function aMinutos(hhmm) {
  * @param {{inicio:string, fin:string}} p.ventanaNocturna  p. ej. { inicio:'19:00', fin:'06:00' }
  * @returns {{clase:string, minutos:number}[]}  tramos no vacíos, en el orden de CLASES
  */
-function clasificarHoraExtra({ inicio, fin, turno, dia0EsFestivo, dia1EsFestivo, ventanaNocturna }) {
+// `nocheFestiva` (§173, desde el parámetro recargo_nocturno_desde): en domingo o festivo, el minuto de noche fuera del
+// turno es extra nocturna dominical/festiva (HEN-F, 265 %) y no extra dominical diurna (HED-F, 215 %).
+function clasificarHoraExtra({ inicio, fin, turno, dia0EsFestivo, dia1EsFestivo, ventanaNocturna, nocheFestiva = false }) {
     const inicioMin = aMinutos(inicio);
     let finMin = aMinutos(fin);
     if (inicioMin == null || finMin == null) {
@@ -67,7 +69,8 @@ function clasificarHoraExtra({ inicio, fin, turno, dia0EsFestivo, dia1EsFestivo,
 
         let clase;
         if (esFestivo) {
-            clase = dentroTurno ? 'dominicales_festivas' : 'extras_dominicales_festivas';
+            if (dentroTurno) clase = 'dominicales_festivas';
+            else clase = nocheFestiva && esNoche ? 'extras_nocturnas_dominicales_festivas' : 'extras_dominicales_festivas';
         } else if (dentroTurno) {
             clase = esNoche ? 'recargo_nocturno' : null; // día dentro del turno = jornada ordinaria
         } else {

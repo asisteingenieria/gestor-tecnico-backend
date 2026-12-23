@@ -1,4 +1,4 @@
-# Plan: recargo nocturno del turno y de domingos y festivos (2026-12-22, sin implementar)
+# Plan: recargo nocturno del turno y de domingos y festivos (2026-12-22; implementado el 2026-12-23, ver asistencia.md §173)
 
 Continúa §169-§172 de `asistencia.md`. Hoy el sistema calcula bien lo que cubre (horas extra solicitadas, domingos y
 festivos de la malla) y cuadra con `Formulas.xlsx`, pero **no saca de la malla ni de las marcaciones**:

@@ -273,6 +273,8 @@ async function empleado(user, empleadoId, query) {
             minutos_pagados: i.minutos_pagados ?? null, sin_descanso: i.sin_descanso ?? null,
             minutos_presente: i.minutos_presente ?? null, minutos_pagados: i.minutos_pagados ?? null,
             entrada: i.entrada ?? null, ultimo_registro: i.ultimo_registro ?? null, ultimo_origen: i.ultimo_origen ?? null, novedad: i.novedad ?? null,
+            // §173: el día de turno con noche: la franja nocturna y lo que se paga de recargo.
+            noche_desde: i.noche_desde ?? null, noche_hasta: i.noche_hasta ?? null, minutos_rn: i.minutos_rn ?? null,
             motivo: i.motivo ?? null, comentario_director: t?.comentario_director ?? i.comentario_director ?? null
         };
         if (t) {
@@ -317,7 +319,10 @@ async function excel(user, query) {
             aclaraciones: motivos.length ? motivos.join(' | ') : null,
             cumplimiento: {
                 ...cumplimiento.resumenDe(detalle),
-                domingos: suyos.filter((i) => i.tipo === 'malla').map((i) => ({ ...i, estado: i.estado_domingo, tipo: i.tipo_dia }))
+                domingos: suyos.filter((i) => i.tipo === 'malla').map((i) => ({ ...i, estado: i.estado_domingo, tipo: i.tipo_dia })),
+                // §173: el recargo nocturno del turno, para la hoja "Recargo nocturno" y la columna "RN de turno (h)".
+                turnos: suyos.filter((i) => i.tipo === 'turno').map((i) => ({ ...i, estado: i.estado_turno })),
+                rn_turno_minutos: suyos.filter((i) => i.tipo === 'turno').reduce((acc, i) => acc + (Number(i.minutos_rn) || 0), 0)
             }
         };
     }).sort((a, b) => (a.campania ?? '').localeCompare(b.campania ?? '') || (a.nombre ?? '').localeCompare(b.nombre ?? ''));

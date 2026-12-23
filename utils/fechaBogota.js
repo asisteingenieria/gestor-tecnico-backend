@@ -71,7 +71,13 @@ function instanteATextoBogota(instante) {
     return desplazado.toISOString().replace('T', ' ').replace('Z', '');
 }
 
+// Minutos desde la medianoche (hora de Bogotá) de `fecha` hasta un instante UTC; puede pasar de 1440 o ser negativo.
+function minutosDesdeMedianoche(instante, fecha) {
+    if (!instante) return null;
+    return Math.floor((new Date(instante).getTime() - combinarFechaHora(fecha, '00:00:00').getTime()) / 60000);
+}
+
 module.exports = {
     fechaLaboral, combinarFechaHora, sumarDias, rangoDelMes, semanaCompleta, normalizarFecha, sumarMeses, periodosHasta,
-    textoBogotaAInstante, instanteATextoBogota
+    textoBogotaAInstante, instanteATextoBogota, minutosDesdeMedianoche
 };

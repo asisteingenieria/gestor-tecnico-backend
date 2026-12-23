@@ -16,4 +16,15 @@ async function vigenteEn(fecha, conn = db) {
     return filas[0] ?? null;
 }
 
-module.exports = { vigenteEn };
+/** Todas las vigencias, de la más antigua a la más reciente: { desde 'YYYY-MM-DD', inicio, fin } (§173). */
+async function todas(conn = db) {
+    const [filas] = await conn.query(
+        `SELECT DATE_FORMAT(vigente_desde, '%Y-%m-%d') AS desde, DATE_FORMAT(hora_inicio, '%H:%i') AS inicio,
+                DATE_FORMAT(hora_fin, '%H:%i') AS fin
+         FROM ventana_nocturna
+         ORDER BY vigente_desde`
+    );
+    return filas;
+}
+
+module.exports = { vigenteEn, todas };

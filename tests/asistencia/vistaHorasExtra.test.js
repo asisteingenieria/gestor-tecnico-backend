@@ -161,5 +161,5 @@ test('§170 opciones de los filtros con los roles de cada jefe', () => {
 test('§170.1 infoTarifa trae el recargo sobre la hora ordinaria por clase', () => {
     const r = v.infoTarifa([{ vigente_desde: '2026-07-15', horas_mes: 210, pct_recargo_nocturno: 35, pct_extra_diurna: 25, pct_extra_nocturna: 75,
         pct_dominical: 90, festivo_paga_hora: 1, domingo_paga_hora: 0 }], '2026-12-01');
-    assert.deepEqual(r.recargo, { recargo_nocturno: 35, extras_diurnas: 25, extras_nocturnas: 75, dominicales_festivas: 90, dominicales_domingo: 90, extras_dominicales_festivas: 115 });
+    assert.deepEqual(r.recargo, { recargo_nocturno: 35, extras_diurnas: 25, extras_nocturnas: 75, dominicales_festivas: 90, dominicales_domingo: 90, extras_dominicales_festivas: 115, extras_nocturnas_dominicales_festivas: 165 });
 });

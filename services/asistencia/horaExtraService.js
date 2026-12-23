@@ -34,19 +34,23 @@ function esDomingo(fecha) {
 // nocturna vigente. Puro cálculo del dominio con los datos ya leídos de la BD.
 async function calcularTramos(usersCompanyId, fecha, horaInicio, horaFin, conn = db) {
     const siguiente = sumarDias(fecha, 1);
-    const [turno, festivos, ventanaNocturna] = await Promise.all([
+    const [turno, festivos, ventanaNocturna, parametros] = await Promise.all([
         horarioAsignadoRepo.findByEmpleadoYFecha(usersCompanyId, fecha, conn),
         festivoRepo.sonFestivos([fecha, siguiente], conn),
-        ventanaNocturnaRepo.vigenteEn(fecha, conn)
+        ventanaNocturnaRepo.vigenteEn(fecha, conn),
+        parametroRepo.obtener()
     ]);
     if (!ventanaNocturna) throw new ValidacionError('No hay una ventana nocturna configurada para esa fecha');
+    // §173: desde el parámetro recargo_nocturno_desde, la noche de domingo o festivo fuera del turno es HEN-F.
+    const inicioNoche = String(parametros.recargo_nocturno_desde ?? '').trim();
     return clasificarHoraExtra({
         inicio: horaInicio,
         fin: horaFin,
         turno: turno ? { entrada: turno.hora_entrada, salida: turno.hora_salida, esDescanso: !!turno.es_descanso } : null,
         dia0EsFestivo: festivos.has(fecha) || esDomingo(fecha),
         dia1EsFestivo: festivos.has(siguiente) || esDomingo(siguiente),
-        ventanaNocturna
+        ventanaNocturna,
+        nocheFestiva: /^\d{4}-\d{2}-\d{2}$/.test(inicioNoche) && normalizarFecha(fecha) >= inicioNoche
     });
 }
 
@@ -466,7 +470,48 @@ async function cancelar({ jefeUsersCompanyId, idhoraExtra }) {
     return { success: true };
 }
 
+/**
+ * §173: las horas extra ya guardadas desde `desde` con extra dominical (HED-F) que cae de noche pasan esa parte a extra
+ * nocturna dominical (HEN-F). Solo mueve minutos de HED-F a HEN-F: el total y los ajustes del aprobador se conservan.
+ * Sin `aplicar` solo dice qué cambiaría.
+ */
+async function reclasificarNocheFestiva({ desde, aplicar = false }) {
+    const HEDF = 'extras_dominicales_festivas';
+    const HENF = 'extras_nocturnas_dominicales_festivas';
+    const cambios = [];
+    for (const he of await horaExtraRepo.conExtraDominicalDesde(desde)) {
+        const nuevos = await calcularTramos(he.users_company_id, he.fecha, he.hora_inicio, he.hora_fin);
+        const noche = nuevos.find((t) => t.clase === HENF)?.minutos || 0;
+        if (noche <= 0) continue;
+        const actuales = (await horaExtraRepo.findTramos(he.idhora_extra)).map((t) => ({ clase: t.clase, minutos: Number(t.minutos) || 0 }));
+        const hedf = actuales.find((t) => t.clase === HEDF)?.minutos || 0;
+        // Solo lo que falta: la noche que ya está como HEN-F no se vuelve a mover (se puede correr varias veces).
+        const mover = Math.min(noche - (actuales.find((t) => t.clase === HENF)?.minutos || 0), hedf);
+        if (mover <= 0) continue;
+        const porClase = new Map(actuales.map((t) => [t.clase, t.minutos]));
+        porClase.set(HEDF, hedf - mover);
+        porClase.set(HENF, (porClase.get(HENF) || 0) + mover);
+        const tramos = CLASES.filter((c) => porClase.get(c) > 0).map((c) => ({ clase: c, minutos: porClase.get(c) }));
+        cambios.push({ ...he, antes: actuales, despues: tramos, minutos_movidos: mover });
+        if (aplicar) {
+            const conn = await db.getConnection();
+            try {
+                await conn.beginTransaction();
+                await horaExtraRepo.reemplazarTramos(he.idhora_extra, tramos, conn);
+                await conn.commit();
+            } catch (e) {
+                await conn.rollback();
+                throw e;
+            } finally {
+                conn.release();
+            }
+        }
+    }
+    return cambios;
+}
+
 module.exports = {
+    reclasificarNocheFestiva,
     cancelar,
     creaHorasExtraAprobadas,
     equipoHorasExtraDe,
