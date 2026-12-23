@@ -38,7 +38,7 @@ async function assertEmpleadoEnArbol(directorUsersCompanyId, empleadoId) {
     const extra = await consultaExtraDe(directorUsersCompanyId);
     if (extra) {
         const empleado = await empleadoRepo.findActivo(empleadoId);
-        const visible = extra.todas || (extra.centroCostoId != null && Number(empleado?.centro_costo_id) === extra.centroCostoId);
+        const visible = extra.todas || Boolean(extra.centroCostoIds?.includes(Number(empleado?.centro_costo_id)));
         if (empleado && visible) return;
     }
     throw new NoAutorizadoError('El empleado no está a su cargo');
@@ -56,8 +56,32 @@ async function consultaExtraDe(usersCompanyId) {
     const cargo = await equipoRepo.cargoDe(usersCompanyId);
     if (veTodasLasCampanias(cargo)) return { todas: true, campanias: null };
     if (!esCoordinador(cargo) || !(await equipoRepo.tienePersonalACargo(usersCompanyId))) return null;
-    const [centro] = await empleadoRepo.findCentroDeCoordinador(usersCompanyId);
-    return centro ? { todas: false, campanias: [centro], centroCostoId: Number(centro.centro_costo_id) } : null;
+    const [[centro], extras] = await Promise.all([
+        empleadoRepo.findCentroDeCoordinador(usersCompanyId),
+        empleadoRepo.findCentrosExtraDeCoordinador(usersCompanyId)
+    ]);
+    return alcanceCoordinador(centro, extras);
+}
+
+// El alcance del coordinador: su centro de costo (§101) más los centros extra de la excepción por persona (§174,
+// migración 133). `centroCostoIds` = todos sin repetir; el filtro de la pantalla lleva sus nombres unidos.
+function alcanceCoordinador(centro, extras = []) {
+    const ids = [...new Set([centro?.centro_costo_id, ...extras.map((e) => e.centro_costo_id)]
+        .filter((id) => id != null).map(Number))];
+    if (ids.length === 0) return null;
+    const propio = centro ? Number(centro.centro_costo_id) : null;
+    const otros = extras.filter((e) => Number(e.centro_costo_id) !== propio).map((e) => e.nombre);
+    const filtro = centro ? [{ ...centro, nombre: [centro.nombre, ...otros].join(' + ') }] : [];
+    return { todas: false, campanias: filtro, centroCostoId: ids[0], centroCostoIds: ids, conCentrosExtra: extras.length > 0 };
+}
+
+// Personal activo de todos sus centros, solo para el coordinador con centros extra (§174): las novedades de RRHH y el
+// pasivo vacacional del equipo, que se arman con su árbol, suman a esa gente. Para los demás, nadie.
+async function idsDeSusCentrosExtra(usersCompanyId) {
+    const extra = await consultaExtraDe(usersCompanyId);
+    if (!extra?.conCentrosExtra) return [];
+    const roster = await empleadoRepo.findActivosPorCentroCosto(extra.centroCostoIds);
+    return roster.map((e) => Number(e.users_company_id)).filter((id) => id !== Number(usersCompanyId));
 }
 
 // ¿Puede consultar ese alcance (todas las campañas o una) fuera de su equipo? Devuelve los empleados activos de ese
@@ -66,7 +90,7 @@ async function rosterDeConsulta(usersCompanyId, consulta) {
     const extra = await consultaExtraDe(usersCompanyId);
     if (extra?.todas) return empleadoRepo.findActivosPorCampania(consulta.campaniaId);
     if (extra && consulta.tipo === 'campania' && extra.campanias.some((c) => Number(c.idcampania) === consulta.campaniaId)) {
-        return empleadoRepo.findActivosPorCentroCosto(extra.centroCostoId);
+        return empleadoRepo.findActivosPorCentroCosto(extra.centroCostoIds);
     }
     throw new NoAutorizadoError(extra ? 'Solo puedes consultar el personal de tu centro de costo' : 'Solo puedes consultar la asistencia de tu equipo');
 }
@@ -185,7 +209,7 @@ async function restoDeSuCentro(usersCompanyId, yaIncluidos) {
     const extra = await consultaExtraDe(usersCompanyId);
     if (!extra || extra.todas) return [];
     const ids = new Set(yaIncluidos.map((e) => Number(e.users_company_id)));
-    const roster = await empleadoRepo.findActivosPorCentroCosto(extra.centroCostoId);
+    const roster = await empleadoRepo.findActivosPorCentroCosto(extra.centroCostoIds);
     return roster.filter((e) => !ids.has(Number(e.users_company_id)) && Number(e.users_company_id) !== Number(usersCompanyId));
 }
 
@@ -514,6 +538,8 @@ async function excelMensualEquipo({ directorUsersCompanyId, periodo, campaniaId 
 
 module.exports = {
     personasVistaEquipo,
+    idsDeSusCentrosExtra,
+    alcanceCoordinador,
     excelMensualEquipo,
     estadoEnVivo,
     assertEmpleadoACargo,

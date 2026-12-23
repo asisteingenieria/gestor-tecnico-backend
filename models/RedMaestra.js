@@ -348,6 +348,9 @@ class RedMaestra {
                 ...sinApoyo(r),
                 gestion_rm: gestion,
                 accion_rm: accion,
+                // §74.8: el retiro pasa de Retiros a Bajas solo con su requerimiento de retiro FINALIZADA (en la RM o
+                // en el Excel de bajas), sin importar el mes.
+                finalizado: calculada === 'hecha',
                 // Lo que no se gestiona en la RM no queda pendiente de la fecha de retiro (§74.6).
                 pendiente: r.pendiente && !gestion,
                 fuente_accion: usarExcel ? 'excel' : (q || r.estado_rm ? 'rm' : null),
@@ -418,6 +421,14 @@ class RedMaestra {
         });
     }
 
+    /**
+     * El retiro se queda en la pestaña Retiros (§74.8): agente de Claro cuyo requerimiento de retiro todavía no está
+     * FINALIZADA, de cualquier mes. Quien no se gestiona (NUNCA / FRAUDE) no espera: va a Bajas como histórico.
+     */
+    static sigueEnRetiros(r) {
+        return r.tipo_personal === 'agente' && !r.finalizado && r.gestion_rm !== 'no_gestionable';
+    }
+
     /** Retiro de Claro de su contrato más reciente, o null (para que el admin registre la fecha RM). */
     static async getRetiroClaro(usersCompanyId) {
         const [rows] = await db.query(
@@ -459,8 +470,10 @@ class RedMaestra {
 
     /**
      * Pestaña Bajas: las filas del último Excel de bajas tal cual, con su acción en la RM según el Excel, y los
-     * retiros de Claro de meses anteriores que no vienen en el Excel (origen 'gestor', con la acción según la RM del
-     * Gestor). Los del mes en curso van en la pestaña Retiros.
+     * retiros de Claro con su requerimiento de retiro FINALIZADA que no vienen en el Excel (origen 'gestor').
+     * Desde §74.8 el retiro que todavía no está finalizado se queda en la pestaña Retiros, de cualquier mes, y sus
+     * filas del Excel no salen aquí hasta que se finalice. Quien no se gestiona (NUNCA / FRAUDE, §74.6) va directo
+     * a Bajas, porque nadie lo va a finalizar.
      */
     static async bajas() {
         const [cargue, [filasExcel], retiros] = await Promise.all([
@@ -475,7 +488,9 @@ class RedMaestra {
             this.retiros({})
         ]);
         const retiroDe = new Map(retiros.map((r) => [r.id, r]));
-        const excel = filasExcel.map((b) => {
+        // Retirados que siguen en la pestaña Retiros (§74.8): sus filas del Excel esperan a que se finalice.
+        const enRetiros = new Set(retiros.filter(RedMaestra.sigueEnRetiros).map((r) => r.id));
+        const excel = filasExcel.filter((b) => !enRetiros.has(b.users_company_id)).map((b) => {
             const rt = b.users_company_id ? retiroDe.get(b.users_company_id) : null;
             return {
                 ...b,
@@ -494,8 +509,8 @@ class RedMaestra {
         const cedulasExcel = new Set(excel.map((b) => b.cedula));
         const sinPrefijo = (c) => String(c || '').replace(/^600(?=\d{7}$)/, '');
         const delGestor = retiros
-            // Meses anteriores y, desde §74.2, los del mes en curso que ya quedaron hechos en la RM.
-            .filter((r) => (!r.mes_en_curso || r.accion_rm === 'hecha') && r.tipo_personal === 'agente' && !enExcel.has(r.id)
+            // Desde §74.8, solo los finalizados (o los que no se gestionan), de cualquier mes.
+            .filter((r) => r.tipo_personal === 'agente' && !RedMaestra.sigueEnRetiros(r) && !enExcel.has(r.id)
                 && !cedulasExcel.has(String(r.cedula)) && !cedulasExcel.has(sinPrefijo(r.cedula)))
             .map((r) => ({
                 id: `g${r.id}`,

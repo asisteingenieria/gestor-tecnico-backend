@@ -3568,6 +3568,30 @@ Cambios: `utils/pasivoVacacional.js`, `models/PasivoVacacional.js` (fecha final 
 dos endpoints del pasivo de RRHH (`userCompanyController`) y el pasivo del equipo (`pasivoEquipoService`). En el
 frontend solo cambia el texto del KPI "Vacaciones programadas" ("días por tomar al…"). Sin migración. 664 tests.
 
+### 58.9 El corte no puede caer dentro de unas vacaciones (2026-12-23)
+
+**Caso.** El cargue de "Vacaciones validacion.xlsx" como ajuste de financiera (§58.7, corte 2026-12-21) dejó a Jesús
+Manuel Donado Torres con −12 disfrutados, 47,96 de pasivo y 12 programadas: sus vacaciones (15 días, 21-dic → 8-ene)
+empezaban el mismo día del corte. El sistema entiende que un saldo al corte ya incluye entera toda novedad de Vacaciones
+que empezó hasta ese día (`alCorte` en `calcularEmpleado`), y el Excel de Gestión Humana no las traía. A Yurani Orjuela
+Forero le pasaba igual (vacaciones desde el 16-dic): solo le contaba 1 disfrutado en vez de 22.
+
+**Corrección en producción (2026-12-23).** `Descargas/corrige_pasivo_validacion_21dic.sql` (con nombres, no se
+versiona): a quien tenía vacaciones en curso en el corte, el corte pasa al día anterior a las vacaciones con los mismos
+días (Jesús 20-dic con 0; Yurani 15-dic con 16), con traza en `vacaciones_saldo_ajuste`. Verificado en la pantalla:
+Jesús 3 disfrutados, 32,96 pasivo, 12 programadas, 20,96 total; Yurani 22, 25,21, 15, 10,21.
+
+**Validación.** `vacacionesEnCurso(fechaCorte, vacaciones, ingreso)` en `utils/pasivoVacacional.js`: unas vacaciones
+con disfrutados, fecha final posterior a la inicial, que empiezan hasta el corte y terminan después de él. Sin fecha
+final (o solo compensadas) se toman enteras el primer día y no cuentan; si el corte es el día final, ya están todas
+tomadas y tampoco. La usan:
+- `PUT /api/users-company/pasivo-vacacional/:empleadoId/saldo`: responde 400 con `errorCorteEnVacaciones`, que
+  sugiere el día anterior a las vacaciones o una fecha desde su fin con ellas incluidas.
+- `scripts/cargarPasivoVacacional.js`: la fila queda `corte_en_vacaciones` y no se carga (ni como saldo del Excel ni
+  como ajuste); se ajusta a mano en la pantalla.
+
+Sin migración.
+
 ## 60. Fechas reales en los Excel descargables (2026-11-20, pedido del usuario, imagen AjusteExcel)
 
 Las fechas salían como texto 'dd/mm/aaaa' y el filtro de Excel las mostraba como una lista plana. Ahora son fechas de
@@ -4367,14 +4391,35 @@ persona queda en su pestaña con las reglas que ya existen.
 - **Se omiten con error:** cédula que no está en RRHH, quien no se gestiona (NUNCA / FRAUDE, §74.6) y una persona
   repetida en el archivo, salvo su última fila.
 - **Reparto en las pestañas**, sin código nuevo: con ESTADO RM = ACTIVO RM sale de Nuevos ingresos y queda en Red
-  Maestra; con un requerimiento de ingreso EN CURSO queda "En trámite"; INACTIVO RM o el requerimiento de retiro
-  FINALIZADO pasa el retiro a "Hecha" y a Bajas; Pymes y NUNCA / FRAUDE según §74.6. Al terminar se recargan todas las
+  Maestra; con un requerimiento de ingreso EN CURSO queda "En trámite"; el requerimiento de retiro FINALIZADO pasa el
+  retiro a "Hecha" y a Bajas (desde §74.8 el INACTIVO RM solo no basta); Pymes y NUNCA / FRAUDE según §74.6. Al terminar se recargan todas las
   pestañas.
 - Modal (`CargueRedMaestraModal.jsx`): indicadores Con cambios / Nuevos en la RM / Sin cambios / Con error, columna
   "Qué cambia", por defecto solo lo que cambia o tiene avisos, y "Actualizar N personas".
 - Probado en local con un Excel de 6 filas: 1 con cambios, 2 nuevos, 1 sin cambios y 2 con error (Shara Arroyo y una
   cédula inexistente). Agentes en la RM pasaron de 249 a 251 y Nuevos ingresos con falta de acción de 27 a 25. Los
   registros de prueba se restauraron después. 721 tests. Sin migración.
+
+### 74.8 Un retiro pasa a Bajas solo cuando su requerimiento de retiro queda FINALIZADA (2026-12-23)
+
+Pedido del usuario: un retiro se queda en la pestaña Retiros hasta que su estado en la Red Maestra sea finalizado; ahí
+pasa a Bajas. Reemplaza la regla de §74/§74.2 (Retiros = solo el mes en curso).
+
+- **Finalizado** = requerimiento de retiro con estado FINALIZADA, en la RM del Gestor o en el ESTADO RQ del Excel de
+  bajas. `accionRM` de un retiro ya no da "Hecha" por INACTIVO RM solo: sin el requerimiento finalizado queda
+  "En trámite". El ingreso no cambia (ACTIVO RM sigue siendo hecho).
+- **Retiros** (`GET /api/red-maestra/retiros?pendientes=1`, `RedMaestra.sigueEnRetiros`): agentes de Claro retirados
+  sin finalizar, **de cualquier mes**. La alerta y el contador de la pestaña cuentan los que tienen "Falta acción".
+  `?mes=actual` se deja por compatibilidad.
+- **Bajas:** el Excel de bajas y los retiros del Gestor finalizados. Las filas del Excel de una persona que sigue en
+  Retiros no salen en Bajas hasta que se finalice; se ven en Retiros con el dato del Excel. Las filas del Excel de
+  quien hoy no está retirado de Claro (reingresó o cambió de cliente) quedan como historial con su acción.
+- **No se gestiona** (NUNCA / FRAUDE, §74.6) no espera: va a Bajas, porque nadie lo va a finalizar. Pymes sí espera el
+  FINALIZADA, con el distintivo "Escalado a especialista".
+- La fecha de retiro en la RM de los jefes (§122 de asistencia, solo mes en curso) no cambia.
+- En local: Retiros pasa de 0 (ningún retiro del mes) a 59, con 5 en falta de acción y 54 en trámite. Bajas queda con
+  74 hechas, 24 en trámite y 2 con falta, todas filas del Excel de personas no retiradas hoy, y 1.535 históricas. 721
+  tests. Sin migración.
 
 ## 75. Fecha de retiro en SSFF, opcional (migración 120, 2026-12-14)
 

@@ -282,6 +282,37 @@ function validarAjuste(body = {}, hoy) {
     return { datos: { fecha_corte: fechaCorte, dias_disfrutados: disfrutados.n, dias_compensados: compensados.n, nota } };
 }
 
+const dma = (f) => f.split('-').reverse().join('/');
+const diaAnterior = (f) => new Date(Date.parse(`${f}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+
+/**
+ * Vacaciones en curso en la fecha de corte (§58.9): empezaron hasta el corte y terminan después de él.
+ * Un saldo al corte se entiende con toda novedad de Vacaciones que empezó hasta ese día ya incluida entera; si el corte
+ * cae en medio de unas vacaciones, el saldo (que no las trae) quedaría con disfrutados negativos — caso Jesús Donado,
+ * corte 2026-12-21 con vacaciones del 21-dic al 8-ene: −12 disfrutados.
+ * Sin fecha final, o con compensados solamente, la novedad se toma entera el primer día y no cuenta.
+ * @returns {{ desde, hasta }|null}
+ */
+function vacacionesEnCurso(fechaCorte, vacaciones, fechaIngreso = null) {
+    const ingreso = iso(fechaIngreso);
+    for (const v of vacaciones || []) {
+        const desde = iso(v.fecha_inicial);
+        const hasta = iso(v.fecha_final);
+        if (!desde || !hasta || hasta <= desde) continue;
+        if (ingreso && desde < ingreso) continue;
+        if (!(partes(v).disfrutados > 0)) continue;
+        if (desde <= fechaCorte && hasta > fechaCorte) return { desde, hasta };
+    }
+    return null;
+}
+
+/** Mensaje de error del ajuste cuando el corte cae dentro de unas vacaciones (§58.9). */
+function errorCorteEnVacaciones(enCurso) {
+    return `La fecha de corte cae dentro de las vacaciones del ${dma(enCurso.desde)} al ${dma(enCurso.hasta)}. `
+        + `Use el ${dma(diaAnterior(enCurso.desde))} (día anterior a las vacaciones) con los días que traía sin ellas, `
+        + `o una fecha desde el ${dma(enCurso.hasta)} con esas vacaciones incluidas en los días disfrutados.`;
+}
+
 // ---- Lectura del Excel de corte (scripts/cargarPasivoVacacional.js) ----
 
 const ENCABEZADOS_EXCEL = {
@@ -397,5 +428,6 @@ function generarLibro(resultado, fecha, generadoEn, XLSX = require('xlsx'), { co
 module.exports = {
     paraEquipo,
     fechaValida, iso, desdeSerialExcel, days360, calcularEmpleado, calcular, sinValores, veValores, esFinanciera, validarAjuste,
+    vacacionesEnCurso, errorCorteEnVacaciones,
     leerExcelCorte, generarLibro, redondear
 };

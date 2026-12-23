@@ -10,13 +10,14 @@ const ESTADOS_CONTRATO_ACTIVOS = ['activo', 'periodo_prueba', 'inhabilitado'];
 // Novedades cuyo contrato tenía como jefe (inmediato, de área o gestor) a alguien del árbol. Se cruza
 // por el contrato de la novedad, así que salen también las de quienes ya se retiraron. Sin diagnóstico
 // ni documentos: el SELECT nombra solo lo que el jefe puede ver.
-async function listarDelArbol({ idsArbol, raizUsersCompanyId, desde, hasta, empleadoId, tipoNovedadId }, conn = db) {
-    if (idsArbol.length === 0) return [];
+// `idsExtra` (§174): personas que se suman aunque no cuelguen del árbol (centros extra del coordinador).
+async function listarDelArbol({ idsArbol, idsExtra = [], raizUsersCompanyId, desde, hasta, empleadoId, tipoNovedadId }, conn = db) {
+    if (idsArbol.length === 0 && idsExtra.length === 0) return [];
     const condiciones = [
-        DEL_ARBOL_SQL('c'),
+        idsExtra.length ? `(${DEL_ARBOL_SQL('c')} OR c.users_company_id IN (?))` : DEL_ARBOL_SQL('c'),
         'c.users_company_id <> ?'
     ];
-    const params = [idsArbol, idsArbol, idsArbol, raizUsersCompanyId];
+    const params = [idsArbol, idsArbol, idsArbol, ...(idsExtra.length ? [idsExtra] : []), raizUsersCompanyId];
     // Se cruzan con el rango: una incapacidad que empezó antes y sigue dentro del periodo también sale.
     if (desde) {
         condiciones.push('COALESCE(nr.fecha_final, nr.fecha_inicial) >= ?');

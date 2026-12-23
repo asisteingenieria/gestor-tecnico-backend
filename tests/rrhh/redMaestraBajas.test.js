@@ -37,7 +37,9 @@ test('sin columna CEDULA el archivo no sirve', () => {
 test('acción de un retiro: hecha, en trámite o falta', () => {
     const r = (estado_rm, observacion, estado_rq, requerimiento = 'REQ1') =>
         accionRM({ tipo: 'retiro', estado_rm, observacion, estado_rq, requerimiento });
-    assert.strictEqual(r('INACTIVO RM', null, null, null), 'hecha');
+    // §74.8: INACTIVO RM sin el requerimiento de retiro FINALIZADA no es hecha: sigue en trámite (pestaña Retiros).
+    assert.strictEqual(r('INACTIVO RM', null, null, null), 'en_tramite');
+    assert.strictEqual(r('INACTIVO RM', 'RETIRO', 'FINALIZADA'), 'hecha');
     // En el Excel de bajas el estado RM no siempre se actualizó: manda el requerimiento de retiro finalizado.
     assert.strictEqual(r('ACTIVO RM', 'RETIRO', 'FINALIZADA'), 'hecha');
     assert.strictEqual(r('RQ EN CURSO', 'RETIRO', 'EN CURSO'), 'en_tramite');

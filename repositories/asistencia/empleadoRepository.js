@@ -84,14 +84,33 @@ async function findCentroDeCoordinador(usersCompanyId, conn = db) {
     return filas.map((f) => ({ ...f, empleados: Number(f.empleados) }));
 }
 
+/**
+ * Centros de costo extra de un coordinador (§174, migración 133): excepción por persona para consultar y pedir
+ * novedades por el personal de esos centros además del suyo. Sin filas, ninguno.
+ */
+async function findCentrosExtraDeCoordinador(usersCompanyId, conn = db) {
+    const [filas] = await conn.query(
+        `SELECT x.centro_costo_id, cc.nombre
+         FROM coordinador_centro_costo_extra x
+         JOIN centro_costo cc ON cc.idcentro_costo = x.centro_costo_id
+         WHERE x.users_company_id = ?
+         ORDER BY cc.nombre`,
+        [usersCompanyId]
+    );
+    return filas.map((f) => ({ centro_costo_id: Number(f.centro_costo_id), nombre: f.nombre }));
+}
+
 /** Empleados activos de una campaña (o de todas, con campaniaId null), con su jefe de área. */
 function findActivosPorCampania(campaniaId, conn = db) {
     return findActivosDonde({ campaniaId }, conn);
 }
 
-/** Empleados activos de un centro de costo, de cualquier campaña (lo que consulta el coordinador, §101). */
-function findActivosPorCentroCosto(centroCostoId, conn = db) {
-    return findActivosDonde({ centroCostoId }, conn);
+/**
+ * Empleados activos de uno o varios centros de costo, de cualquier campaña (lo que consulta el coordinador, §101; varios
+ * con los centros extra de §174).
+ */
+function findActivosPorCentroCosto(centroCostoIds, conn = db) {
+    return findActivosDonde({ centroCostoId: centroCostoIds }, conn);
 }
 
 async function findActivosDonde({ campaniaId = null, centroCostoId = null, usersCompanyIds = null }, conn = db) {
@@ -101,7 +120,11 @@ async function findActivosDonde({ campaniaId = null, centroCostoId = null, users
         condiciones.push('c.campania_idcampania = ?');
         parametros.push(campaniaId);
     }
-    if (centroCostoId) {
+    if (Array.isArray(centroCostoId)) {
+        if (centroCostoId.length === 0) return [];
+        condiciones.push('c.centro_costo_idcentro_costo IN (?)');
+        parametros.push(centroCostoId);
+    } else if (centroCostoId) {
         condiciones.push('c.centro_costo_idcentro_costo = ?');
         parametros.push(centroCostoId);
     }
@@ -192,4 +215,4 @@ async function fechasIngreso(usersCompanyIds) {
     return mapa;
 }
 
-module.exports = { fechasIngreso, findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findPorIdentificacionSecundaria, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };
+module.exports = { fechasIngreso, findActivosDonde, findNumerosRetirados, findPorNumeroIdentificacion, findPptPorNumero, findPorIdentificacionSecundaria, findNumerosExistentes, findCampaniasConEmpleados, findCentroDeCoordinador, findCentrosExtraDeCoordinador, findActivosPorCampania, findActivosPorCentroCosto, findActivo };

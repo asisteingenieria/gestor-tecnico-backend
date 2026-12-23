@@ -9,7 +9,12 @@ const { fechaLaboral } = require('../../utils/fechaBogota');
 // de quién esté en el equipo.
 async function pasivo({ usersCompanyId, fecha }) {
     const dia = fecha || fechaLaboral(new Date());
-    const ids = await equipoRepo.idsDelArbol(usersCompanyId);
+    // El coordinador con centros extra (§174) ve además a todo el personal de esos centros.
+    const [arbol, extra] = await Promise.all([
+        equipoRepo.idsDelArbol(usersCompanyId),
+        require('./equipoService').idsDeSusCentrosExtra(usersCompanyId)
+    ]);
+    const ids = [...new Set([...arbol, ...extra])];
     const [empleados, novedades, corteExcel, festivos] = await Promise.all([
         pasivoEquipoRepo.empleadosDe(ids, dia),
         pasivoEquipoRepo.novedadesVacacionesDe(ids),

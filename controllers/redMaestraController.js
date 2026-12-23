@@ -214,7 +214,13 @@ const redMaestraController = {
 
     async retiros(req, res) {
         try {
-            // mes=actual: solo los retiros del mes en curso (pestaña Retiros, §74); los anteriores van en Bajas.
+            // pendientes=1 (pestaña Retiros, §74.8): los retiros de agentes que todavía no tienen el requerimiento de
+            // retiro FINALIZADA, de cualquier mes; al finalizarse pasan a Bajas.
+            if (req.query.pendientes === '1') {
+                const filas = await RedMaestra.retiros({});
+                return res.json({ success: true, data: filas.filter(RedMaestra.sigueEnRetiros) });
+            }
+            // mes=actual: solo los retiros del mes en curso (§74), se deja por compatibilidad.
             const mesActual = req.query.mes === 'actual';
             const desde = mesActual
                 ? redMaestraBajas.inicioDeMes(fechaLaboral(new Date()))
