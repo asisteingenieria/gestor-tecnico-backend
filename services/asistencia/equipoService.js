@@ -55,11 +55,14 @@ async function consultaExtraDe(usersCompanyId) {
     if (!usersCompanyId) return null;
     const cargo = await equipoRepo.cargoDe(usersCompanyId);
     if (veTodasLasCampanias(cargo)) return { todas: true, campanias: null };
-    if (!esCoordinador(cargo) || !(await equipoRepo.tienePersonalACargo(usersCompanyId))) return null;
-    const [[centro], extras] = await Promise.all([
+    if (!esCoordinador(cargo)) return null;
+    const [tienePersonal, [centro], extras] = await Promise.all([
+        equipoRepo.tienePersonalACargo(usersCompanyId),
         empleadoRepo.findCentroDeCoordinador(usersCompanyId),
         empleadoRepo.findCentrosExtraDeCoordinador(usersCompanyId)
     ]);
+    // Sin gente a cargo solo ve su centro si tiene la excepción de §174 (caso Karen Camacho, §174.2).
+    if (!tienePersonal && extras.length === 0) return null;
     return alcanceCoordinador(centro, extras);
 }
 
@@ -148,7 +151,8 @@ async function esJefeDeEquipo(usersCompanyId) {
 async function puedeVerEquipo(usersCompanyId) {
     if (!usersCompanyId) return false;
     if (await equipoRepo.tienePersonalACargo(usersCompanyId)) return true;
-    return veTodasLasCampaniasDe(usersCompanyId);
+    // Quien ve todas las campañas (§68) o el coordinador con la excepción de centros de §174 aunque no tenga gente a cargo.
+    return Boolean(await consultaExtraDe(usersCompanyId));
 }
 
 async function permisosEquipo(usersCompanyId) {
@@ -167,7 +171,7 @@ async function permisosEquipo(usersCompanyId) {
     // ver_campania (§98, §101): el coordinador consulta además el personal de su centro de costo.
     // ver_personal (§115): pestaña Personal, solo jefes de área y directores (no coordinadores).
     return {
-        puede_ver: tienePersonal || verTodas, puede_gestionar: puedeGestionar, ver_todas_campanias: verTodas,
+        puede_ver: tienePersonal || Boolean(extra), puede_gestionar: puedeGestionar, ver_todas_campanias: verTodas,
         ver_campania: Boolean(extra && !extra.todas), ver_personal: veraPersonalEquipo({ gestiona: puedeGestionar, cargo }),
         ver_retiros: Boolean(retiros?.aplica), ver_coordinadores: Boolean(coordinadores)
     };
