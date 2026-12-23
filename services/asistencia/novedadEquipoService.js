@@ -9,8 +9,10 @@ async function historial({ usersCompanyId, desde, hasta, empleadoId, tipoNovedad
     // La raíz va en la lista: salen las novedades de quien la tiene a ella como jefe inmediato o de área,
     // aunque ya se haya retirado (el árbol solo trae contratos activos).
     const idsArbol = [usersCompanyId, ...(await equipoRepo.idsDelArbol(usersCompanyId))];
+    // El coordinador con centros extra (§174) ve además las novedades del personal activo de esos centros.
+    const idsExtra = await require('./equipoService').idsDeSusCentrosExtra(usersCompanyId);
     const filas = await novedadEquipoRepo.listarDelArbol({
-        idsArbol, raizUsersCompanyId: usersCompanyId, desde, hasta, empleadoId, tipoNovedadId
+        idsArbol, idsExtra, raizUsersCompanyId: usersCompanyId, desde, hasta, empleadoId, tipoNovedadId
     });
     const hoy = fechaLaboral(new Date());
     return filas.map((f) => presentarNovedad(f, hoy));

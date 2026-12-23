@@ -245,3 +245,23 @@ test('§58.8: los compensados en dinero cuentan enteros el primer día; si vuelv
     const v = P.calcularEmpleado({ fecha_ingreso: '2025-01-01' }, null, corta, '2026-12-23');
     assert.deepEqual([v.dias_disfrutados, v.dias_programados], [3, 0]);
 });
+
+test('el corte no puede caer dentro de unas vacaciones registradas (§58.9)', () => {
+    const jesus = [{ fecha_inicial: '2026-12-21', fecha_final: '2027-01-08', total_dias: 15, modalidad_vacaciones: 'disfrutadas', dias_disfrutados: 15, dias_compensados: 0 }];
+    assert.deepEqual(P.vacacionesEnCurso('2026-12-21', jesus), { desde: '2026-12-21', hasta: '2027-01-08' });
+    assert.deepEqual(P.vacacionesEnCurso('2026-12-30', jesus), { desde: '2026-12-21', hasta: '2027-01-08' });
+    assert.equal(P.vacacionesEnCurso('2026-12-20', jesus), null);
+    assert.equal(P.vacacionesEnCurso('2027-01-08', jesus), null);
+    // Sin fecha final o solo compensadas: se toman enteras el primer día.
+    assert.equal(P.vacacionesEnCurso('2026-12-21', [{ ...jesus[0], fecha_final: null }]), null);
+    assert.equal(P.vacacionesEnCurso('2026-12-21', [{ ...jesus[0], modalidad_vacaciones: 'compensadas', dias_disfrutados: 0, dias_compensados: 15 }]), null);
+    // De un contrato anterior: no cuentan.
+    assert.equal(P.vacacionesEnCurso('2026-12-21', jesus, '2027-01-01'), null);
+    const msg = P.errorCorteEnVacaciones({ desde: '2026-12-21', hasta: '2027-01-08' });
+    assert.match(msg, /21\/12\/2026 al 08\/01\/2027/);
+    assert.match(msg, /20\/12\/2026/);
+    // Con el corte el día anterior, los disfrutados nunca quedan negativos.
+    const r = P.calcularEmpleado({ fecha_ingreso: '2024-08-01' }, { fecha_corte: '2026-12-20', dias_disfrutados_corte: 0, dias_compensados: 0 }, jesus, '2026-12-23');
+    assert.equal(r.dias_disfrutados, 3);
+    assert.equal(r.total_dias, 20.96);
+});

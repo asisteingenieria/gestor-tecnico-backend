@@ -6998,3 +6998,42 @@ Pendiente:
 - No se parte la noche de un turno que cruza a un día festivo (las horas después de la medianoche siguen como RN del
   día del turno).
 - La hoja "Recargo nocturno" no trae el valor en pesos: está en "Horas extra".
+
+### 173.1 Pendientes de la vista que pidió el usuario (2026-12-23, sin hacer)
+
+- **Total junto a los tramos.** En la línea de una hora extra con más de un tramo (p. ej. dom 13-dic 16:30–19:30:
+  "HED-F 2 h 30 min · HEN-F 30 min"), mostrar también el total ("= 3 h"). Va en la tabla (`TablaHx`) y en el panel
+  (`PanelEmpleadoHx`). El usuario leyó solo el primer tramo y pensó que se pagaban 2 h 30 min.
+- **Texto "Aprobó y dejó los tramos".** Se ofreció cambiarlo por "Aprobó" o "Aprobó y clasificó las horas"; el usuario
+  no ha decidido. El sistema no guarda si el aprobador cambió los tramos o los dejó como los calculó.
+- **Corrección de la #133 en producción** (Laura Alejandra Acero, dom 13-dic): se aprobó como 16:30–14:00 (21,5 h, la
+  franja invertida) y se corrigió por SQL el 2026-12-23 a 16:30–19:30 (180 min, HED-F 150 + HEN-F 30). La traza sigue
+  diciendo que Nelson Acero aprobó y dejó esos tramos: no registra la corrección.
+
+## 174. Excepción: coordinadores con más de un centro de costo (2026-12-23)
+
+**Pedido:** Valentina Barreto (2411114 CBAM WHATSAPP) y Jerson Limas (2411113 CBAM WEB CALL BACK) son coordinadores de
+MOVIL con Mayra Barbosa de jefe y comparten la operación de los dos centros, pero cada ficha tiene uno solo. Con §101
+Jerson no veía a Oscar Torres (agente de Valentina, CBAM WHATSAPP). Excepción única para los dos: ven la totalidad
+del personal de los dos centros y piden novedades de asistencia por cualquiera de ellos.
+
+- **Migración 133:** tabla `coordinador_centro_costo_extra (users_company_id, centro_costo_id)`. Las filas llevan cédulas:
+  `Descargas/133b_coordinadores_cbam_whatsapp_web_call_back.sql` (los dos coordinadores × los dos centros, por código).
+  Sin filas, todo sigue como en §101. **Va ANTES del código** (la consulta del alcance nombra la tabla), idempotente.
+- **Alcance** (`equipoService.consultaExtraDe` → `alcanceCoordinador`): `centroCostoIds` = su centro + los extra. Lo usan
+  `restoDeSuCentro` y `rosterDeConsulta` (`empleadoRepo.findActivosPorCentroCosto` acepta varios), así que cambian a la
+  vez Equipo hoy, el Histórico, Horarios de consulta y Descargar malla (§146, §152), Horas extra (§147), Turnos y
+  libres → Mi centro de costo (§147) y la consulta de una persona (`assertEmpleadoEnArbol`). El filtro dice
+  "CBAM WHATSAPP + CBAM WEB CALL BACK".
+- **Novedades de asistencia:** `CENTRO_DEL_SOLICITANTE` (`equipoRepository`) une su centro con los extra; siguen las reglas
+  de §86/§87 (no él mismo, no a quien gestiona, backoffice solo si es de backoffice). Aprueba el jefe de cada persona.
+- **Novedades de RRHH y pasivo vacacional del equipo** (§56, §58.6), que salen de su árbol: solo para quien tiene centros
+  extra, suman al personal activo de todos sus centros (`equipoService.idsDeSusCentrosExtra`). A los demás
+  coordinadores no les cambia nada.
+- **Sigue siendo consulta** fuera de su equipo: horarios, mallas, horas extra y correcciones exigen `assertEmpleadoACargo`.
+- Probado en local con Valentina y los dos centros: Equipo 35 → 45 personas (WEB CALL BACK 6 → 16), solicitables 34 → 42,
+  novedades de RRHH 11 → 27, pasivo 24 → 45; una persona de WEB CALL BACK de otro coordinador pasa `assertEmpleadoEnArbol`.
+  724 tests.
+
+**Despliegue:** 133 y 133b en producción, después el backend (pull + `pm2 restart gestor-backend`). Sin cambios de
+frontend. Para sumar otro caso: una fila por coordinador y centro en `coordinador_centro_costo_extra`.

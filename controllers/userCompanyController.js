@@ -554,6 +554,13 @@ const userCompanyController = {
             if (!(await PasivoVacacional.empleadoExiste(empleadoId))) {
                 return res.status(404).json({ success: false, message: 'Empleado no encontrado' });
             }
+            // El corte no puede caer dentro de unas vacaciones registradas: daría disfrutados negativos (§58.9).
+            const enCurso = pasivoVacacional.vacacionesEnCurso(
+                datos.fecha_corte, await PasivoVacacional.getNovedadesVacaciones([empleadoId])
+            );
+            if (enCurso) {
+                return res.status(400).json({ success: false, message: pasivoVacacional.errorCorteEnVacaciones(enCurso) });
+            }
             await PasivoVacacional.ajustarSaldo(empleadoId, datos, req.user.id);
             res.json({ success: true, message: 'Saldo del pasivo vacacional ajustado' });
         } catch (error) {

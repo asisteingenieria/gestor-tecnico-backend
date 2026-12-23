@@ -71,6 +71,13 @@ async function main() {
         return (porCedula.get(`600${r.cedula}`) || []).filter((f) => f.tipo === 'PPT');
     };
 
+    // Vacaciones registradas por ficha: el corte no puede caer dentro de unas (§58.9).
+    const vacacionesPorFicha = new Map();
+    for (const v of await PasivoVacacional.getNovedadesVacaciones()) {
+        if (!vacacionesPorFicha.has(v.users_company_id)) vacacionesPorFicha.set(v.users_company_id, []);
+        vacacionesPorFicha.get(v.users_company_id).push(v);
+    }
+
     const resultado = [];
     const cedulasVistas = new Set();
     for (const r of registros) {
@@ -99,6 +106,8 @@ async function main() {
         if (!casi(calc.dias_acumulados, r.acumulados)) diferencias.push(`acumulados ${calc.dias_acumulados} vs ${r.acumulados}`);
         if (!casi(calc.pasivo_dias, r.pasivo)) diferencias.push(`pasivo ${calc.pasivo_dias} vs ${r.pasivo}`);
         if (diferencias.length) { fila.estado = 'no_coincide'; fila.detalle = diferencias.join('; '); continue; }
+        const enCurso = P.vacacionesEnCurso(r.fecha, vacacionesPorFicha.get(ficha.id), ingresoFicha);
+        if (enCurso) { fila.estado = 'corte_en_vacaciones'; fila.detalle = P.errorCorteEnVacaciones(enCurso); continue; }
 
         if (ficha.saldo_origen === 'financiera' && !forzar && !comoAjuste) {
             fila.estado = 'ajustado_financiera';

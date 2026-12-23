@@ -139,10 +139,11 @@ function gestionRM({ campanias = [], textos = [] } = {}) {
 
 /**
  * Acción en la RM de un movimiento, a partir del estado RM y de su requerimiento:
- *  - tipo 'retiro':  hecha si el estado RM es INACTIVO RM o el requerimiento de retiro está FINALIZADO (de retiro =
- *                    todo el que no sea de ingreso, cambio de campaña, ascenso o traslado);
- *                    en trámite si el estado RM es RQ EN CURSO / ESCALADO o hay un requerimiento de retiro abierto
- *                    (EN CURSO, INICIADA, EN PROCESO, escalado, o con número y sin estado);
+ *  - tipo 'retiro':  hecha SOLO si el requerimiento de retiro está FINALIZADO (de retiro = todo el que no sea de
+ *                    ingreso, cambio de campaña, ascenso o traslado). Desde §74.8 el INACTIVO RM sin el requerimiento
+ *                    finalizado queda en trámite: el retiro pasa a Bajas cuando su requerimiento queda FINALIZADA;
+ *                    en trámite si el estado RM es INACTIVO RM, RQ EN CURSO / ESCALADO o hay un requerimiento de
+ *                    retiro abierto (EN CURSO, INICIADA, EN PROCESO, escalado, o con número y sin estado);
  *                    falta en otro caso (sin requerimiento, PENDIENTE, NO SE TRAMITO…).
  *  - tipo 'ingreso': igual, pero hecha con ACTIVO RM (no "ACTIVO EN/CON OTRO ALIADO") y el requerimiento que
  *                    cuenta es el que no es de retiro.
@@ -158,9 +159,9 @@ function accionRM({ tipo, estado_rm: estadoRm, requerimiento, observacion, estad
     const reqDelTipo = hayReq && (retiro
         ? (esReqRetiro(observacion) || !esReqOtroMovimiento(observacion))
         : !esReqRetiro(observacion));
-    if (retiro ? est.startsWith('INACTIVO') : /^ACTIVO RM\b/.test(est)) return ACCIONES.HECHA;
+    if (!retiro && /^ACTIVO RM\b/.test(est)) return ACCIONES.HECHA;
     if (reqDelTipo && plano(estadoRq).startsWith('FINALIZ')) return ACCIONES.HECHA;
-    if (est.startsWith('RQ EN CURSO') || est.includes('ESCALADO')) return ACCIONES.EN_TRAMITE;
+    if ((retiro && est.startsWith('INACTIVO')) || est.startsWith('RQ EN CURSO') || est.includes('ESCALADO')) return ACCIONES.EN_TRAMITE;
     if (reqDelTipo && (reqEnCurso(estadoRq) || (requerimiento && !plano(estadoRq)))) return ACCIONES.EN_TRAMITE;
     return ACCIONES.FALTA;
 }
