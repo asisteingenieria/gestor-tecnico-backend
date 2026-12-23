@@ -7037,3 +7037,10 @@ del personal de los dos centros y piden novedades de asistencia por cualquiera d
 
 **Despliegue:** 133 y 133b en producción, después el backend (pull + `pm2 restart gestor-backend`). Sin cambios de
 frontend. Para sumar otro caso: una fila por coordinador y centro en `coordinador_centro_costo_extra`.
+
+### 174.1 Misma excepción para HOGAR: CBAH WHATSAPP y CBAH TIENDA (2026-12-23)
+
+Angélica Sandoval (2411112 CBAH WHATSAPP) y José Armando Ramírez (2411131 CBAH TIENDA), coordinadores de HOGAR con
+Mayra Barbosa, ven la totalidad del personal de los dos centros y piden novedades por cualquiera de ellos. Solo datos:
+`Descargas/133c_coordinadores_cbah_whatsapp_tienda.sql` (con cédulas, no se versiona; requiere la 133; 4 filas). Sin
+código: el alcance se lee en cada petición. Probado en local (4 filas).
