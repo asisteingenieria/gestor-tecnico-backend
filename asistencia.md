@@ -7056,3 +7056,12 @@ alcance aunque no tenga gente a cargo (`consultaExtraDe`), así que pasa `canVer
 `puede_ver` en `equipo/permisos`; el frontend ya muestra Equipo con ese flag. Pedir novedades ya era por centro de costo
 (`tieneSolicitables`). Datos: `Descargas/133e_coordinadores_cbah_inbound.sql` (2 filas, con cédulas; corrida en producción el 2026-12-23). A los coordinadores
 sin filas no les cambia nada. En local: Karen 0 → 13 personas de CBAH INBOUND, Julián 14. 724 tests.
+
+## 175. Workforce descarga las mallas de todas las campañas (2026-12-23)
+
+En Horarios, Workforce tiene **Mallas de todas las campañas**: un modal con Desde/Hasta (desde hace 62 días, hasta 62 días
+por archivo) que baja la plantilla de la malla (§75: Cédula, Nombre, Cargo, Centro de costo, Fecha, Entrada, Salida,
+Almuerzo, Novedad, Modelo Trabajo, con los turnos que ya tienen) de todo el personal vigente de todas las campañas. Se
+filtra por centro de costo en Excel y se vuelve a cargar con "Cargar malla". Solo frontend (`HorariosWorkforce.jsx`): el
+backend ya lo permitía, `GET /api/asistencia/workforce/horarios/malla/plantilla` sin `campania_id` ni `centro_costo_id`
+(`equipoWorkforce(null, null)`). En local: 389 personas, una semana en 0,4 s y dos meses en 3 s (1,9 MB). Sin migración.
