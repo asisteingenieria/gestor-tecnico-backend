@@ -14,7 +14,7 @@ const {
     MAX_DIAS_CAMBIO_TURNO, MAX_EMPLEADOS_NOVEDAD, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre,
     resumenSolicitud, resumenVarias, mensajes, formatearNombre
 } = require('../../domain/asistencia/cambioTurno');
-const { assertAprobador, aprobadorDeNovedad, esCargoDirector } = require('../../domain/asistencia/aprobacionJerarquica');
+const { assertAprobador, aprobadorDeNovedad, puedeResolverNovedad, esCargoDirector } = require('../../domain/asistencia/aprobacionJerarquica');
 const horaExtraService = require('./horaExtraService');
 const { fechaLaboral, sumarDias, normalizarFecha } = require('../../utils/fechaBogota');
 const {
@@ -429,10 +429,13 @@ async function aplicarAprobacion(solicitud, { aprobadorUsersCompanyId, comentari
 
     const resumen = resumenSolicitud(solicitud.tipo, solicitud.dias);
     const base = { solicitudCambioTurnoId: id };
+    const { nombre, avisarA } = await quienResolvio(solicitud, aprobadorUsersCompanyId, conn);
+    const paraOtros = mensajes.resueltaParaFinanciera(resumen, nombre, true);
     const notificaciones = [
         ...(avisarSolicitante
-            ? [{ ...base, usersCompanyId: solicitud.solicitante_users_company_id, tipo: 'cambio_turno_aprobado', mensaje: mensajes.aprobada(resumen, solicitud.aprobador) }]
+            ? [{ ...base, usersCompanyId: solicitud.solicitante_users_company_id, tipo: 'cambio_turno_aprobado', mensaje: mensajes.aprobada(resumen, nombre) }]
             : []),
+        ...(avisarA ? [{ ...base, usersCompanyId: avisarA, tipo: 'cambio_turno_aprobado', mensaje: paraOtros }] : []),
         ...empleados.map((e) => {
             const suyos = solicitud.dias.filter((d) => d.users_company_id === e);
             return {
@@ -440,7 +443,7 @@ async function aplicarAprobacion(solicitud, { aprobadorUsersCompanyId, comentari
                 mensaje: solicitud.tipo === 'libre' ? mensajes.libreAprobado(suyos) : mensajes.turnoCambiado(suyos)
             };
         }),
-        ...paraFinanciera(idsFinanciera, { ...base, tipo: 'cambio_turno_aprobado', mensaje: mensajes.resueltaParaFinanciera(resumen, solicitud.aprobador, true) })
+        ...paraFinanciera(idsFinanciera, { ...base, tipo: 'cambio_turno_aprobado', mensaje: paraOtros })
     ];
     await notificar(notificaciones, conn);
     return notificaciones;
@@ -479,12 +482,18 @@ async function delCentro({ usersCompanyId }) {
 }
 
 // La traza de su árbol (§176): todas las novedades, en cualquier estado, que pidió alguien de su árbol o él, o que tocan
-// a alguien de su árbol. Solo consulta: las pendientes las sigue resolviendo su aprobador.
+// a alguien de su árbol. `puede_resolver` = pendiente que él puede aprobar o rechazar (§177).
 const MAX_TRAZA_ARBOL = 2000;
 async function delArbol({ usersCompanyId }) {
     requireUsersCompanyId(usersCompanyId);
-    const personas = [Number(usersCompanyId), ...(await equipoRepo.idsDelArbol(usersCompanyId)).map(Number)];
-    return conDias(await solicitudRepo.findListado({ personas, limite: MAX_TRAZA_ARBOL }));
+    const [ids, director] = await Promise.all([equipoRepo.idsDelArbol(usersCompanyId), esDirector(usersCompanyId)]);
+    const idsArbol = director ? new Set(ids) : null;
+    const solicitudes = await conDias(await solicitudRepo.findListado({ personas: [Number(usersCompanyId), ...ids], limite: MAX_TRAZA_ARBOL }));
+    return solicitudes.map((s) => ({
+        ...s,
+        puede_resolver: s.estado === 'pendiente'
+            && puedeResolverNovedad({ resuelveId: usersCompanyId, aprobadorId: s.aprobador_users_company_id, idsArbol })
+    }));
 }
 
 async function bandeja({ directorUsersCompanyId, estado }) {
@@ -519,17 +528,32 @@ async function excelTodas({ estado, desde, hasta }) {
     };
 }
 
-// Bloquea la solicitud y comprueba que sea del jefe y siga pendiente. La de otro jefe responde 404.
-async function solicitudParaResolver(id, directorUsersCompanyId, conn) {
+// El árbol sobre el que un director resuelve novedades de sus jefes (§177); null para los demás.
+async function arbolQueResuelve(usersCompanyId) {
+    return (await esDirector(usersCompanyId)) ? new Set(await equipoRepo.idsDelArbol(usersCompanyId)) : null;
+}
+
+// Si la resolvió el director en lugar del aprobador, los avisos llevan el nombre del director y el aprobador se entera (§177).
+async function quienResolvio(solicitud, resuelveId, conn) {
+    if (solicitud.aprobador_users_company_id === resuelveId) return { nombre: solicitud.aprobador, avisarA: null };
+    const { resuelto_por: nombre } = await solicitudRepo.findById(solicitud.idsolicitud_cambio_turno, conn);
+    return { nombre, avisarA: solicitud.aprobador_users_company_id };
+}
+
+// Bloquea la solicitud y comprueba que la pueda resolver —su aprobador o el director de ese aprobador— y siga pendiente.
+// La de otro jefe responde 404.
+async function solicitudParaResolver(id, directorUsersCompanyId, idsArbol, conn) {
     const bloqueada = await solicitudRepo.findByIdParaActualizar(id, conn);
-    if (!bloqueada || bloqueada.aprobador_users_company_id !== directorUsersCompanyId) throw new NoEncontradoError('Solicitud no encontrada');
+    if (!bloqueada || !puedeResolverNovedad({ resuelveId: directorUsersCompanyId, aprobadorId: bloqueada.aprobador_users_company_id, idsArbol })) throw new NoEncontradoError('Solicitud no encontrada');
     if (bloqueada.estado !== 'pendiente') throw new ConflictoJornadaError(`La solicitud ya está ${bloqueada.estado}`);
     const [solicitud] = await conDias([await solicitudRepo.findById(id, conn)], conn);
     return solicitud;
 }
 
-async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) {
+// `idsArbol` lo pasa aprobarVarias para no recalcular el árbol en cada solicitud.
+async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor, idsArbol }) {
     requireUsersCompanyId(directorUsersCompanyId);
+    const arbol = idsArbol === undefined ? await arbolQueResuelve(directorUsersCompanyId) : idsArbol;
     const hoy = fechaLaboral(new Date());
     const idsFinanciera = await notificacionRepo.usuariosFinanciera();
     const conn = await db.getConnection();
@@ -537,7 +561,7 @@ async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) 
     let solicitud;
     try {
         await conn.beginTransaction();
-        solicitud = await solicitudParaResolver(id, directorUsersCompanyId, conn);
+        solicitud = await solicitudParaResolver(id, directorUsersCompanyId, arbol, conn);
         const empleados = [...new Set(solicitud.dias.map((d) => d.users_company_id))];
         // Puede haber cambiado de jefe desde que se pidió: solo se aplica si quien lo pidió todavía puede pedir por
         // ellos (los gestiona o es su jefe inmediato, §86).
@@ -572,11 +596,12 @@ async function aprobarVarias({ directorUsersCompanyId, ids, comentario, resuelto
     const unicos = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     if (unicos.length === 0) throw new ValidacionError('No hay solicitudes para aprobar');
     if (unicos.length > MAX_APROBAR_TODAS) throw new ValidacionError(`Se pueden aprobar hasta ${MAX_APROBAR_TODAS} solicitudes a la vez`);
+    const idsArbol = await arbolQueResuelve(directorUsersCompanyId);
     let aprobadas = 0;
     const omitidas = [];
     for (const id of unicos) {
         try {
-            await aprobar({ directorUsersCompanyId, id, comentario, resueltoPor });
+            await aprobar({ directorUsersCompanyId, id, comentario, resueltoPor, idsArbol });
             aprobadas += 1;
         } catch (e) {
             if (e instanceof NoEncontradoError || e instanceof ConflictoJornadaError || e instanceof NoAutorizadoError) omitidas.push({ id, motivo: e.message });
@@ -590,20 +615,24 @@ async function rechazar({ directorUsersCompanyId, id, motivoRechazo, resueltoPor
     requireUsersCompanyId(directorUsersCompanyId);
     const motivoLimpio = String(motivoRechazo || '').trim();
     if (!motivoLimpio) throw new ValidacionError('El motivo de rechazo es obligatorio');
+    const idsArbol = await arbolQueResuelve(directorUsersCompanyId);
     const idsFinanciera = await notificacionRepo.usuariosFinanciera();
     const conn = await db.getConnection();
     let notificaciones;
     try {
         await conn.beginTransaction();
-        const solicitud = await solicitudParaResolver(id, directorUsersCompanyId, conn);
+        const solicitud = await solicitudParaResolver(id, directorUsersCompanyId, idsArbol, conn);
         await solicitudRepo.resolver(id, {
             estado: 'rechazada', motivoRechazo: motivoLimpio, resueltoPorUsersCompanyId: directorUsersCompanyId, resueltoPor
         }, conn);
         const resumen = resumenSolicitud(solicitud.tipo, solicitud.dias);
         const base = { solicitudCambioTurnoId: id, tipo: 'cambio_turno_rechazado' };
+        const { nombre, avisarA } = await quienResolvio(solicitud, directorUsersCompanyId, conn);
+        const paraOtros = mensajes.resueltaParaFinanciera(resumen, nombre, false);
         notificaciones = [
-            { ...base, usersCompanyId: solicitud.solicitante_users_company_id, mensaje: mensajes.rechazada(resumen, solicitud.aprobador, motivoLimpio) },
-            ...paraFinanciera(idsFinanciera, { ...base, mensaje: mensajes.resueltaParaFinanciera(resumen, solicitud.aprobador, false) })
+            { ...base, usersCompanyId: solicitud.solicitante_users_company_id, mensaje: mensajes.rechazada(resumen, nombre, motivoLimpio) },
+            ...(avisarA ? [{ ...base, usersCompanyId: avisarA, mensaje: paraOtros }] : []),
+            ...paraFinanciera(idsFinanciera, { ...base, mensaje: paraOtros })
         ];
         await notificar(notificaciones, conn);
         await conn.commit();

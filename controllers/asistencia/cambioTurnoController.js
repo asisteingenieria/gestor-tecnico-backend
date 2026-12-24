@@ -108,7 +108,7 @@ async function delCentro(req, res) {
     res.json(await cambioTurnoService.delCentro({ usersCompanyId: req.user.users_company_id }));
 }
 
-// Traza de todas las novedades del árbol del director, solo consulta (§176).
+// Traza de todas las novedades del árbol del director (§176, §177).
 async function delArbol(req, res) {
     res.json(await cambioTurnoService.delArbol({ usersCompanyId: req.user.users_company_id }));
 }

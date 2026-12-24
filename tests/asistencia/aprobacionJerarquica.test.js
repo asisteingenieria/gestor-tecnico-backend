@@ -83,3 +83,12 @@ test('excepción por persona: las horas extra de un jefe autorizado por cédula 
     assert.deepEqual(aprobadorHoraExtra({ solicitanteId: 79, cargoSolicitante: 'JEFE DE OPERACIONES', gestorDelSolicitanteId: 20 }),
         { aprobadorId: 20, autoaprobada: false });
 });
+
+test('una novedad la resuelve su aprobador o el director que tiene a ese aprobador en su árbol (§177)', () => {
+    const { puedeResolverNovedad } = require('../../domain/asistencia/aprobacionJerarquica');
+    const idsArbol = new Set([60, 58, 92]);
+    assert.equal(puedeResolverNovedad({ resuelveId: 60, aprobadorId: 60, idsArbol: null }), true);
+    assert.equal(puedeResolverNovedad({ resuelveId: 20, aprobadorId: 60, idsArbol }), true);
+    assert.equal(puedeResolverNovedad({ resuelveId: 20, aprobadorId: 25, idsArbol }), false);
+    assert.equal(puedeResolverNovedad({ resuelveId: 25, aprobadorId: 60, idsArbol: null }), false);
+});
