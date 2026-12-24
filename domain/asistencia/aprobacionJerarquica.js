@@ -61,6 +61,12 @@ function aprobadorDeNovedad({ solicitanteId, gestorDelEmpleadoId, gestorDelSolic
     return gestorDelSolicitanteId ?? null;
 }
 
+// ¿Puede esta ficha aprobar o rechazar una novedad? Su aprobador, y el director cuando ese aprobador es de su árbol
+// (§177). `idsArbol` = las fichas del árbol del director; vacío o ausente para quien no es director.
+function puedeResolverNovedad({ resuelveId, aprobadorId, idsArbol }) {
+    return aprobadorId === resuelveId || Boolean(idsArbol?.has(aprobadorId));
+}
+
 // "Ana Pérez" o "3 personas".
 function paraQuien(nombres) {
     return nombres.length === 1 ? formatearNombre(nombres[0]) : `${nombres.length} personas`;
@@ -80,4 +86,4 @@ const mensajesHoraExtra = {
     paraEmpleado: (fecha, inicio, fin) => recortar(`Tienes horas extra aprobadas ${franja(fecha, inicio, fin)}`)
 };
 
-module.exports = { assertAprobador, aprobadorDeNovedad, esCargoDirector, autoapruebaHorasExtra, cedulasDe, aprobadorHoraExtra, mensajesHoraExtra, formatearNombre };
+module.exports = { assertAprobador, aprobadorDeNovedad, puedeResolverNovedad, esCargoDirector, autoapruebaHorasExtra, cedulasDe, aprobadorHoraExtra, mensajesHoraExtra, formatearNombre };

@@ -7085,3 +7085,17 @@ registrar novedades de la gente que gestionan sus jefes.
   horario cambió; una persona de otro director se rechaza. Datos de prueba borrados. 724 tests y build del frontend OK.
 
 **Despliegue:** backend primero y luego frontend. Sin migración.
+
+## 177. El director aprueba y rechaza las novedades de los coordinadores de su árbol (2026-12-24)
+
+Pedido: que Santiago Nuncira también pueda aprobar lo que piden los coordinadores, que le llega a Mayra Barbosa.
+
+- En **Todo mi equipo** (§176) las pendientes traen Aprobar y Rechazar, y "Aprobar todas" para las que se ven con el filtro.
+  `GET /cambios-turno/arbol` marca cada una con `puede_resolver`.
+- **Regla** (`puedeResolverNovedad`, dominio): resuelve el aprobador de la solicitud o el director (por cargo) que tiene a ese
+  aprobador en su árbol. Se comprueba en el servidor al aprobar, aprobar varias y rechazar; para los demás sigue siendo 404.
+- La solicitud le sigue llegando a su jefe de operaciones: resuelve **el primero que responda**, y al otro le dice que ya está
+  resuelta. La traza muestra a quién le llegó y quién la resolvió, y los avisos llevan el nombre de quien la resolvió.
+- Si la resuelve el director, el jefe de operaciones recibe un aviso en la campana.
+- "Por aprobar" y el contador del menú del director siguen siendo solo lo que le llega a él.
+- Probado en local con un coordinador, Mayra, Nuncira y otro director. 725 tests y build OK. Sin migración; backend primero.
