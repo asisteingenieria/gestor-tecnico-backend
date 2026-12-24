@@ -108,4 +108,9 @@ async function delCentro(req, res) {
     res.json(await cambioTurnoService.delCentro({ usersCompanyId: req.user.users_company_id }));
 }
 
-module.exports = { delCentro, permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, todas, todasExcel };
+// Traza de todas las novedades del árbol del director, solo consulta (§176).
+async function delArbol(req, res) {
+    res.json(await cambioTurnoService.delArbol({ usersCompanyId: req.user.users_company_id }));
+}
+
+module.exports = { delArbol, delCentro, permisos, empleados, plantillas, horarios, solicitar, misSolicitudes, bandeja, aprobar, aprobarVarias, rechazar, todas, todasExcel };

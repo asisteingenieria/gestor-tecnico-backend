@@ -127,6 +127,8 @@ router.get('/cambios-turno/horarios', canSolicitarCambioTurno, validar(horariosC
 router.get('/cambios-turno/mias', canSolicitarCambioTurno, asyncHandler(cambioTurnoController.misSolicitudes));
 // Las de su centro de costo, solo consulta (§147): las pidió él o un coordinador de su centro, o tocan a su gente.
 router.get('/cambios-turno/centro', canVerEquipo, asyncHandler(cambioTurnoController.delCentro));
+// Traza de todo el árbol del director, solo consulta (§176).
+router.get('/cambios-turno/arbol', canVerEquipo, asyncHandler(cambioTurnoController.delArbol));
 router.post('/cambios-turno', canSolicitarCambioTurno, validar(solicitarCambioTurnoSchema), asyncHandler(cambioTurnoController.solicitar));
 router.get('/cambios-turno/bandeja', canDirigirEquipo, validar(estadoCambioTurnoQuerySchema), asyncHandler(cambioTurnoController.bandeja));
 // Aprobar todas las pendientes que el jefe tiene en pantalla (§144). Va antes de /:id.

@@ -14,7 +14,7 @@ const {
     MAX_DIAS_CAMBIO_TURNO, MAX_EMPLEADOS_NOVEDAD, assertFechasSolicitables, horarioNuevo, diasCambioHorario, diasIntercambio, diasLibre,
     resumenSolicitud, resumenVarias, mensajes, formatearNombre
 } = require('../../domain/asistencia/cambioTurno');
-const { assertAprobador, aprobadorDeNovedad } = require('../../domain/asistencia/aprobacionJerarquica');
+const { assertAprobador, aprobadorDeNovedad, esCargoDirector } = require('../../domain/asistencia/aprobacionJerarquica');
 const horaExtraService = require('./horaExtraService');
 const { fechaLaboral, sumarDias, normalizarFecha } = require('../../utils/fechaBogota');
 const {
@@ -40,21 +40,42 @@ function requireUsersCompanyId(usersCompanyId) {
 // y no pide; el agente no tiene gente. No hay roles: sale de RRHH (§23).
 async function puedeSolicitar(usersCompanyId) {
     if (!usersCompanyId) return false;
-    return equipoRepo.tieneSolicitables(usersCompanyId);
+    if (await equipoRepo.tieneSolicitables(usersCompanyId)) return true;
+    return (await esDirector(usersCompanyId)) && (await equipoRepo.idsDelArbol(usersCompanyId)).length > 0;
+}
+
+// El director (por cargo, como en horas extra, §94) registra novedades para todo su árbol y nacen aprobadas (§176).
+const esDirector = async (usersCompanyId, conn = db) => esCargoDirector(await equipoRepo.cargoDe(usersCompanyId, conn));
+
+// De una lista de fichas, por cuáles puede pedir, con quién gestiona a cada una y si la novedad nace aprobada: la de
+// quien gestiona a la persona (§102) y la del director para cualquiera de su árbol (§176).
+async function solicitablesEntre(usersCompanyId, empleadoIds, conn = db) {
+    if (empleadoIds.length === 0) return [];
+    if (await esDirector(usersCompanyId, conn)) {
+        const pedidos = new Set(empleadoIds.map(Number));
+        return (await equipoRepo.listaEmpleadosDelArbol(usersCompanyId, conn))
+            .filter((e) => pedidos.has(e.users_company_id))
+            .map((e) => ({ users_company_id: e.users_company_id, gestor_id: e.gestor_id, nombre: e.nombre_propio, autoaprobada: true }));
+    }
+    return (await equipoRepo.solicitablesEntre(usersCompanyId, empleadoIds, conn))
+        .map((f) => ({ ...f, autoaprobada: f.gestor_id === usersCompanyId }));
 }
 
 // `puede_aprobar`: tiene jefes a su cargo (el director); lo usa también la pantalla de horas extra (§51).
 // `puede_aprobar_novedades` (§86): gestiona a alguien, así que le pueden llegar las novedades de sus coordinadores.
 async function permisos({ usersCompanyId }) {
-    if (!usersCompanyId) return { puede_solicitar: false, puede_aprobar: false, puede_aprobar_novedades: false, horas_extra_autoaprobadas: false };
-    const [puedeSolicitarNovedad, gestiona, tieneJefes, horasExtraAutoaprobadas] = await Promise.all([
-        equipoRepo.tieneSolicitables(usersCompanyId),
+    if (!usersCompanyId) return { puede_solicitar: false, puede_aprobar: false, puede_aprobar_novedades: false, ver_arbol: false, horas_extra_autoaprobadas: false };
+    const [puedeSolicitarNovedad, gestiona, tieneJefes, director, horasExtraAutoaprobadas] = await Promise.all([
+        puedeSolicitar(usersCompanyId),
         equipoRepo.tieneEmpleadosACargo(usersCompanyId),
         equipoRepo.tieneJefesACargo(usersCompanyId),
+        esDirector(usersCompanyId),
         horaExtraService.creaHorasExtraAprobadas(usersCompanyId)
     ]);
     return {
         puede_solicitar: puedeSolicitarNovedad, puede_aprobar: tieneJefes, puede_aprobar_novedades: gestiona || tieneJefes,
+        // Ve la traza de todas las novedades de su árbol, también las que piden y aprueban sus jefes (§176).
+        ver_arbol: tieneJefes || (director && puedeSolicitarNovedad),
         // Las horas extra que crea un director (§94) o un jefe autorizado (§113.2) nacen aprobadas: la pantalla no dice "La aprueba…".
         horas_extra_autoaprobadas: horasExtraAutoaprobadas
     };
@@ -75,6 +96,14 @@ function conAprobador(solicitanteId, gestorPropio) {
 // operaciones que gestiona al empleado.
 async function empleadosSolicitables({ usersCompanyId }) {
     requireUsersCompanyId(usersCompanyId);
+    if (await esDirector(usersCompanyId)) {
+        // Todo su árbol (§176). `jefe` = quién gestiona a la persona, solo informativo: nadie más la aprueba.
+        return (await equipoRepo.listaEmpleadosDelArbol(usersCompanyId)).map((e) => ({
+            users_company_id: e.users_company_id, nombre: e.nombre_propio, cedula: e.numero_identificacion, cargo: e.cargo,
+            campania: e.campania, centro_costo_id: e.centro_costo_id, centro_costo: e.centro_costo,
+            gestor_id: null, gestor: null, autoaprobada: true, jefe: e.directo ? null : e.jefe
+        }));
+    }
     const [empleados, gestorPropio] = await Promise.all([
         equipoRepo.solicitablesDe(usersCompanyId),
         equipoRepo.gestorConNombreDe(usersCompanyId)
@@ -112,7 +141,7 @@ async function plantillasPara({ solicitanteUsersCompanyId, empleadoId }) {
     requireUsersCompanyId(solicitanteUsersCompanyId);
     const duenos = new Set([solicitanteUsersCompanyId]);
     if (empleadoId) {
-        const [fila] = await equipoRepo.solicitablesEntre(solicitanteUsersCompanyId, [Number(empleadoId)]);
+        const [fila] = await solicitablesEntre(solicitanteUsersCompanyId, [Number(empleadoId)]);
         if (fila?.gestor_id) duenos.add(fila.gestor_id);
     }
     const listas = await Promise.all([...duenos].map((d) => horarioPlantillaRepo.findPorDueno(d)));
@@ -122,7 +151,7 @@ async function plantillasPara({ solicitanteUsersCompanyId, empleadoId }) {
 // El turno actual de gente por la que puede pedir (vista previa antes de pedir).
 async function horariosDe({ solicitanteUsersCompanyId, empleados, desde, hasta }) {
     requireUsersCompanyId(solicitanteUsersCompanyId);
-    const propios = (await equipoRepo.solicitablesEntre(solicitanteUsersCompanyId, empleados)).map((f) => f.users_company_id);
+    const propios = (await solicitablesEntre(solicitanteUsersCompanyId, empleados)).map((f) => f.users_company_id);
     const filas = await horarioAsignadoRepo.findRangoPorEmpleados(propios, desde, hasta);
     return filas.map((h) => ({ ...h, fecha: normalizarFecha(h.fecha) }));
 }
@@ -224,7 +253,8 @@ async function solicitar({
 
     const ids = [...new Set(casos.flatMap((c) => c.ids))];
     if (ids.length > MAX_EMPLEADOS_NOVEDAD) throw new ValidacionError(`Se pueden elegir hasta ${MAX_EMPLEADOS_NOVEDAD} personas por novedad`);
-    const filas = await equipoRepo.solicitablesEntre(solicitanteUsersCompanyId, ids);
+    const filas = await solicitablesEntre(solicitanteUsersCompanyId, ids);
+    const director = await esDirector(solicitanteUsersCompanyId);
     const propios = new Map(filas.map((f) => [f.users_company_id, f]));
     if (ids.some((id) => !propios.has(id))) {
         throw new NoAutorizadoError(ids.length > 2 ? 'Alguno de los empleados elegidos no está a su cargo' : 'El empleado no está a su cargo');
@@ -250,13 +280,13 @@ async function solicitar({
     }
 
     // Aprueba el jefe de operaciones de cada persona (§86). Si quien pide es ese jefe —el jefe de área que la
-    // gestiona—, la novedad nace aprobada por él mismo (§102). Un intercambio va entero a un solo aprobador.
+    // gestiona— o el director del árbol (§176), la novedad nace aprobada por él mismo (§102). Un intercambio va entero a un solo aprobador.
     let aprobadorDe = null;
     const aprobacionDe = async (grupo) => {
-        if (grupo.every((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId)) {
+        if (grupo.every((id) => propios.get(id).autoaprobada)) {
             return { autoaprobada: true, aprobador: solicitanteUsersCompanyId };
         }
-        if (grupo.some((id) => propios.get(id).gestor_id === solicitanteUsersCompanyId)) {
+        if (grupo.some((id) => propios.get(id).autoaprobada)) {
             throw new ReglaAsistenciaError('Para intercambiar turnos, las dos personas deben ser de tu equipo o las dos de otro jefe de operaciones');
         }
         if (!aprobadorDe) aprobadorDe = conAprobador(solicitanteUsersCompanyId, { gestor_id: await equipoRepo.jefeAreaDe(solicitanteUsersCompanyId) });
@@ -328,7 +358,7 @@ async function solicitar({
                 // El jefe de área (§102): se aplica ya, como si la hubiera aprobado, sin aviso para él mismo.
                 notificaciones.push(...await aplicarAprobacion(solicitud, {
                     aprobadorUsersCompanyId: solicitanteUsersCompanyId,
-                    comentario: 'Aprobada al registrarla: la subió el jefe de área',
+                    comentario: `Aprobada al registrarla: la subió el ${director ? 'director' : 'jefe de área'}`,
                     resueltoPor: solicitadoPor,
                     idsFinanciera,
                     avisarSolicitante: false
@@ -448,6 +478,15 @@ async function delCentro({ usersCompanyId }) {
     return conDias(await solicitudRepo.findListado({ personas: ids }));
 }
 
+// La traza de su árbol (§176): todas las novedades, en cualquier estado, que pidió alguien de su árbol o él, o que tocan
+// a alguien de su árbol. Solo consulta: las pendientes las sigue resolviendo su aprobador.
+const MAX_TRAZA_ARBOL = 2000;
+async function delArbol({ usersCompanyId }) {
+    requireUsersCompanyId(usersCompanyId);
+    const personas = [Number(usersCompanyId), ...(await equipoRepo.idsDelArbol(usersCompanyId)).map(Number)];
+    return conDias(await solicitudRepo.findListado({ personas, limite: MAX_TRAZA_ARBOL }));
+}
+
 async function bandeja({ directorUsersCompanyId, estado }) {
     requireUsersCompanyId(directorUsersCompanyId);
     return conDias(await solicitudRepo.findListado({ aprobadorUsersCompanyId: directorUsersCompanyId, estado }));
@@ -502,7 +541,7 @@ async function aprobar({ directorUsersCompanyId, id, comentario, resueltoPor }) 
         const empleados = [...new Set(solicitud.dias.map((d) => d.users_company_id))];
         // Puede haber cambiado de jefe desde que se pidió: solo se aplica si quien lo pidió todavía puede pedir por
         // ellos (los gestiona o es su jefe inmediato, §86).
-        const aCargo = new Set((await equipoRepo.solicitablesEntre(solicitud.solicitante_users_company_id, empleados, conn)).map((f) => f.users_company_id));
+        const aCargo = new Set((await solicitablesEntre(solicitud.solicitante_users_company_id, empleados, conn)).map((f) => f.users_company_id));
         if (empleados.some((e) => !aCargo.has(e))) throw new NoAutorizadoError('El empleado ya no está en el equipo de quien pidió el cambio');
         // Se aprueba aunque sus días ya pasaron (§103): esos días se recalculan contra el turno nuevo.
         notificaciones = await aplicarAprobacion(solicitud, {
@@ -580,4 +619,4 @@ async function rechazar({ directorUsersCompanyId, id, motivoRechazo, resueltoPor
 
 module.exports = {
     puedeSolicitar, permisos, empleadosSolicitables, plantillasPara, horariosDe,
-    solicitar, misSolicitudes, delCentro, bandeja, todas, aprobar, aprobarVarias, rechazar, excelTodas };
+    solicitar, misSolicitudes, delCentro, delArbol, bandeja, todas, aprobar, aprobarVarias, rechazar, excelTodas };
