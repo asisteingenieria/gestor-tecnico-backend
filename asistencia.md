@@ -7065,3 +7065,23 @@ Almuerzo, Novedad, Modelo Trabajo, con los turnos que ya tienen) de todo el pers
 filtra por centro de costo en Excel y se vuelve a cargar con "Cargar malla". Solo frontend (`HorariosWorkforce.jsx`): el
 backend ya lo permitía, `GET /api/asistencia/workforce/horarios/malla/plantilla` sin `campania_id` ni `centro_costo_id`
 (`equipoWorkforce(null, null)`). En local: 389 personas, una semana en 0,4 s y dos meses en 3 s (1,9 MB). Sin migración.
+
+## 176. El director ve la traza de novedades de todo su árbol y las suyas nacen aprobadas (2026-12-24)
+
+**Caso:** Mayra Barbosa sube cambios de turno de su equipo y Santiago Nuncira, su director, no veía nada: "Por aprobar" solo
+trae lo que le toca resolver a él, y lo de Mayra queda aprobado por ella (§102) o le llega a ella (§86). Tampoco podía
+registrar novedades de la gente que gestionan sus jefes.
+
+- **Traza:** pestaña **Todo mi equipo** en Novedades de asistencia (`GET /cambios-turno/arbol`, `cambioTurnoService.delArbol`):
+  pendientes, aprobadas y rechazadas que pidió alguien de su árbol o que tocan a alguien de su árbol, con quién pidió, quién
+  resolvió y cuándo, y filtro por quien la pidió. Hasta 2.000, las pendientes primero. Solo consulta: las pendientes las
+  sigue resolviendo su aprobador. La ve quien tiene jefes a su cargo o cargo de director (`ver_arbol` en `/permisos`).
+  Si el director no tiene nada por aprobar, la pantalla abre en esa pestaña.
+- **Registrar:** un director (cargo con DIRECTOR, `esCargoDirector`, como en §94 y §148) registra novedades para **todo su
+  árbol** y nacen aprobadas: el horario cambia de una vez y la traza dice "la subió el director". El jefe directo de la persona
+  no recibe un aviso aparte. Una solicitud pendiente de la misma persona y día sigue bloqueando (409).
+- Los demás jefes y los coordinadores siguen igual.
+- Probado en local con Nuncira: puede registrar para 182 personas; un libre para alguien que gestiona Mayra quedó aprobado y el
+  horario cambió; una persona de otro director se rechaza. Datos de prueba borrados. 724 tests y build del frontend OK.
+
+**Despliegue:** backend primero y luego frontend. Sin migración.

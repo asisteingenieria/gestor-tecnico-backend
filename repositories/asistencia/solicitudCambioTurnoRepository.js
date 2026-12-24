@@ -38,7 +38,7 @@ async function findByIdParaActualizar(id, conn = db) {
 // Listado con los nombres de quien la pidió, quien la aprueba y quien la resolvió. Filtros opcionales:
 // aprobador (bandeja del jefe), solicitante (las mías), estado y rango de creación (financiera).
 // `personas` (§147): las que pidió alguna de esas fichas o que tocan a alguna de ellas (coordinador por su centro de costo).
-async function findListado({ aprobadorUsersCompanyId, solicitanteUsersCompanyId, estado, desde, hasta, personas } = {}, conn = db) {
+async function findListado({ aprobadorUsersCompanyId, solicitanteUsersCompanyId, estado, desde, hasta, personas, limite = 500 } = {}, conn = db) {
     const condiciones = [];
     const parametros = [];
     if (personas) {
@@ -61,8 +61,8 @@ async function findListado({ aprobadorUsersCompanyId, solicitanteUsersCompanyId,
          LEFT JOIN users_company res ON res.id = s.resuelto_por_users_company_id
          ${where}
          ORDER BY s.estado = 'pendiente' DESC, s.creado_en DESC
-         LIMIT 500`,
-        parametros
+         LIMIT ?`,
+        [...parametros, limite]
     );
     return filas;
 }
