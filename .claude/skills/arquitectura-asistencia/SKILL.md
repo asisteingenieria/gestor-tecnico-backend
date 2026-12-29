@@ -83,6 +83,8 @@ nadie — ni `db`, ni `config`, ni otro servicio.
     Desde §57 el árbol de **consulta** sigue las tres líneas de mando (jefe inmediato, jefe de área y
     gestor): el coordinador ve a los suyos con `canVerEquipo`. Una ruta nueva de solo lectura del equipo usa
     `canVerEquipo` + `assertEmpleadoEnArbol`; una que escribe, `canDirigirEquipo` + `assertEmpleadoACargo`.
+    Desde §178 un director escribe también sobre la gente de sus jefes: para listar o validar a quién gestiona alguien
+    usa `alcanceGestionService` (`listaGestionados`, `gestionadosEntre`), no `listaEmpleadosACargo` ni `subordinadosDe`.
 
 14. **Quién gestiona un equipo no lo dice un rol.** Las rutas de equipo, horarios y horas
     extra usan `canDirigirEquipo` (`middleware/auth.js`): pasa quien sea `jefe_area_id` de un

@@ -21,12 +21,15 @@ const { novedadDelDia, porEmpleado, novedadesPorFecha } = require('../../domain/
 const { usaAsislock } = require('../../domain/asistencia/fuenteMarcaje');
 const { novedadDelHorario } = require('../../domain/asistencia/cambioTurno');
 
+const alcanceGestion = require('./alcanceGestionService');
+
 function requireUsersCompanyId(usersCompanyId) {
     if (!usersCompanyId) throw new NoEncontradoError('Tu usuario no está vinculado a una ficha de RRHH');
 }
 
 async function assertEmpleadoACargo(directorUsersCompanyId, empleadoId, conn) {
-    const aCargo = await equipoRepo.esSubordinado(directorUsersCompanyId, empleadoId, conn);
+    // El director también responde por la gente de sus jefes (§178).
+    const aCargo = await alcanceGestion.gestiona(directorUsersCompanyId, empleadoId, conn);
     if (!aCargo) throw new NoAutorizadoError('El empleado no está a su cargo');
 }
 
@@ -129,8 +132,11 @@ const coordinadorDe = (e) => ({ coordinador_id: e.jefe_inmediato_id ?? null, coo
 // cuando es quien consulta (§57).
 async function empleadosDelArbol(directorUsersCompanyId) {
     const empleados = await equipoRepo.listaEmpleadosDelArbol(directorUsersCompanyId);
+    // `gestiona`: a quién le puede asignar horario. En un director, también la gente de sus jefes (§178).
+    const gestionados = new Set(await alcanceGestion.gestionadosEntre(directorUsersCompanyId, empleados.map((e) => e.users_company_id)));
     return empleados.map((e) => ({
         ...e,
+        gestiona: gestionados.has(e.users_company_id),
         nombre: e.nombre_propio,
         cedula: e.numero_identificacion,
         jefe_area: e.directo ? null : e.jefe,
@@ -249,6 +255,7 @@ async function estadoEnVivo(empleados) {
             coordinador_id: empleado.coordinador_id ?? null,
             coordinador: empleado.coordinador ?? null,
             directo: empleado.directo ?? null,
+            gestiona: empleado.gestiona ?? null,
             turno: horario ? {
                 plantilla: horario.plantilla,
                 hora_entrada: horario.hora_entrada,

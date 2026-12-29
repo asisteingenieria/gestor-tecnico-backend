@@ -49,8 +49,10 @@ function presentarProgramado(p) {
  * jefe o con un coordinador retirado) y quienes tienen otro jefe inmediato que no es coordinador (un formador, §96).
  * Los coordinadores no se mueven: son los destinos. Cada persona trae su cambio programado, si tiene.
  */
-function agruparPorCoordinador({ jefeId, coordinadores, personas, programados = [] }) {
+function agruparPorCoordinador({ jefeId, jefeIds = [jefeId], coordinadores, personas, programados = [] }) {
     const idsCoordinadores = new Set(coordinadores.map((c) => Number(c.id)));
+    // Para el director, quien tiene de jefe inmediato a uno de sus jefes también está sin coordinador (§178).
+    const jefes = new Set(jefeIds.map(Number));
     const programadoDe = new Map(programados.map((p) => [Number(p.users_company_id), presentarProgramado(p)]));
     const grupos = new Map(coordinadores.map((c) => [Number(c.id), { ...c, personas: [] }]));
     const sinCoordinador = [];
@@ -63,7 +65,7 @@ function agruparPorCoordinador({ jefeId, coordinadores, personas, programados = 
         const jefeInmediato = p.jefe_inmediato_id == null ? null : Number(p.jefe_inmediato_id);
         if (jefeInmediato != null && grupos.has(jefeInmediato)) {
             grupos.get(jefeInmediato).personas.push(persona);
-        } else if (jefeInmediato == null || jefeInmediato === Number(jefeId) || !Number(p.jefe_inmediato_vigente)) {
+        } else if (jefeInmediato == null || jefes.has(jefeInmediato) || !Number(p.jefe_inmediato_vigente)) {
             sinCoordinador.push(persona);
         } else {
             if (!otros.has(jefeInmediato)) {
@@ -136,10 +138,10 @@ function evaluarCambio({ empleadoIds, destinoId, fecha, hoy, fechaMaxima, coordi
  * Al llegar la fecha de un cambio programado se revisa de nuevo con lo que hay hoy en RRHH (`actual`, o null si la
  * persona ya no tiene contrato vigente). Si algo cambió por otro lado, no se pisa: se descarta con la nota.
  */
-function revisarAlAplicar(cambio, actual) {
+function revisarAlAplicar(cambio, actual, jefeIds = [cambio.jefe_users_company_id]) {
     if (!actual) return { aplicar: false, nota: 'Ya no tiene contrato vigente' };
     if (!Number(actual.destino_vigente)) return { aplicar: false, nota: 'El coordinador nuevo ya no está vigente' };
-    if (Number(actual.gestor_id) !== Number(cambio.jefe_users_company_id)) {
+    if (!jefeIds.map(Number).includes(Number(actual.gestor_id))) {
         return { aplicar: false, nota: 'Ya no está en el equipo de quien programó el cambio' };
     }
     const jefeHoy = actual.jefe_inmediato_id == null ? null : Number(actual.jefe_inmediato_id);

@@ -1,9 +1,9 @@
 const retiroRepo = require('../../repositories/asistencia/retiroEquipoRepository');
-const equipoRepo = require('../../repositories/asistencia/equipoRepository');
+const alcanceGestion = require('./alcanceGestionService');
 const notificacionRepo = require('../../repositories/asistencia/notificacionAsistenciaRepository');
 const notificacionService = require('./notificacionAsistenciaService');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
-const { presentarRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, cedulasDe, registraFechaRetiroRm, inicioMesRetiros, esRetiroDelMes } = require('../../domain/asistencia/retirosEquipo');
+const { presentarRetiro, mensajeAvisoRetiro, errorFechaRetiroRm, cedulasDe, inicioMesRetiros, esRetiroDelMes } = require('../../domain/asistencia/retirosEquipo');
 const { fechaLaboral } = require('../../utils/fechaBogota');
 const { NoEncontradoError, NoAutorizadoError, ReglaAsistenciaError } = require('../../errors/AppError');
 
@@ -13,8 +13,8 @@ const { NoEncontradoError, NoAutorizadoError, ReglaAsistenciaError } = require('
 
 async function autorizado(usersCompanyId) {
     if (!usersCompanyId) return false;
-    const [cedula, params] = await Promise.all([equipoRepo.cedulaDe(usersCompanyId), parametroRepo.obtener()]);
-    return registraFechaRetiroRm({ cedula, cedulasAutorizadas: params.retiro_rm_cedulas });
+    // Quien está en la lista y su director (§178).
+    return alcanceGestion.autorizadoPorCedula(usersCompanyId, (await parametroRepo.obtener()).retiro_rm_cedulas);
 }
 
 async function listar({ usersCompanyId, soloPendientes }) {
