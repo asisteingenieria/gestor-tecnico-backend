@@ -7099,3 +7099,26 @@ Pedido: que Santiago Nuncira también pueda aprobar lo que piden los coordinador
 - Si la resuelve el director, el jefe de operaciones recibe un aviso en la campana.
 - "Por aprobar" y el contador del menú del director siguen siendo solo lo que le llega a él.
 - Probado en local con un coordinador, Mayra, Nuncira y otro director. 725 tests y build OK. Sin migración; backend primero.
+
+## 178. Los directores pueden lo mismo que sus jefes (2026-12-29)
+
+Pedido: que Santiago Nuncira pueda y vea lo mismo que Mayra Barbosa, y David Acero lo mismo que Kevin Buitrago: todos los
+centros de costo, su personal, cargar mallas, etc. El director ya veía su árbol (§51), pero solo escribía sobre su gente
+directa (Santiago 12 personas, David 4).
+
+- **Regla:** un director (cargo con DIRECTOR, `esCargoDirector`) gestiona a su gente y a la que gestionan sus jefes, en
+  cadena, siguiendo solo `gestorDe` (`equipoRepository.idsEnCadenaDeGestion`, `services/asistencia/alcanceGestionService.js`).
+  No incluye a quien ve por jefe inmediato o centro de costo pero gestiona otro director. Jefes y coordinadores, igual.
+- **Horarios:** ve, asigna, edita y borra los de toda la cadena, con todos sus centros de costo; plantilla y cargue de la malla
+  (mismas reglas de 42 h), alerta de sin horario y marcas de la grilla. `/equipo` trae `gestiona` por persona.
+- **Plantillas:** usa y edita las suyas y las de sus jefes; la pantalla dice de quién es cada una (`dueno`).
+- **Corrección manual de marcación:** toda la cadena.
+- **Coordinadores (§135) y Retiros RM (§122.1):** siguen por cédula, y además los tiene el director que tiene en su cadena a
+  alguien de la lista (`autorizadoPorCedula`). Un cambio programado por el director se aplica si la persona sigue con él o con
+  uno de sus jefes; puede cancelar los que programaron ellos. El aviso de un retiro nuevo le sigue llegando solo a la lista.
+- Horas extra (§94, §148) y novedades de asistencia (§176-§177) ya cubrían todo el árbol.
+- **Alcance en local:** Santiago 175 personas y 17 centros; David Acero 153 y 13; ninguna en común. También aplica a los demás
+  directores: Geraldin 378 (casi toda la empresa, con Coordinadores y Retiros), Tecnología 15, Formación 10 (sus formadores).
+- Si el director y su jefe cargan el mismo día de la misma persona, queda lo último; "Subió" (§157) dice quién fue.
+
+**Despliegue:** backend primero y luego frontend. Sin migración. 727 tests.

@@ -1,12 +1,12 @@
 const { randomUUID } = require('crypto');
 const db = require('../../config/db');
 const repo = require('../../repositories/asistencia/cambioCoordinadorRepository');
-const equipoRepo = require('../../repositories/asistencia/equipoRepository');
+const alcanceGestion = require('./alcanceGestionService');
 const parametroRepo = require('../../repositories/asistencia/parametroRepository');
 const notificacionRepo = require('../../repositories/asistencia/notificacionAsistenciaRepository');
 const notificacionService = require('./notificacionAsistenciaService');
 const {
-    puedeCambiarCoordinador, esCargoCoordinador, agruparPorCoordinador, evaluarCambio, revisarAlAplicar,
+    esCargoCoordinador, agruparPorCoordinador, evaluarCambio, revisarAlAplicar,
     avisosDeLote, mensajeCambio, mensajeDescartados, presentarHistorial
 } = require('../../domain/asistencia/cambioCoordinador');
 const { fechaLaboral, sumarDias } = require('../../utils/fechaBogota');
@@ -20,8 +20,8 @@ const DIAS_MAXIMOS_POR_DEFECTO = 60;
 
 async function autorizado(usersCompanyId) {
     if (!usersCompanyId) return false;
-    const [cedula, params] = await Promise.all([equipoRepo.cedulaDe(usersCompanyId), parametroRepo.obtener()]);
-    return puedeCambiarCoordinador({ cedula, cedulasAutorizadas: params.cambio_coordinador_cedulas });
+    // Quien está en la lista y su director (§178).
+    return alcanceGestion.autorizadoPorCedula(usersCompanyId, (await parametroRepo.obtener()).cambio_coordinador_cedulas);
 }
 
 async function exigirAutorizado(usersCompanyId) {
@@ -37,10 +37,13 @@ async function limitesDeFecha() {
 
 // Personas del jefe, sus coordinadores (por cargo) y los cambios programados de esa gente.
 async function datosDe(jefeId, conn = db) {
-    const personas = await repo.personasDe(jefeId, conn);
+    // El director ve juntos a los coordinadores y la gente de sus jefes; los jefes mismos no se mueven (§178).
+    const jefeIds = await alcanceGestion.jefesDe(jefeId, conn);
+    const personas = (await repo.personasDe(jefeIds, conn))
+        .filter((p) => !jefeIds.includes(Number(p.id)) || esCargoCoordinador(p.cargo));
     const coordinadores = personas.filter((p) => esCargoCoordinador(p.cargo));
     const programados = await repo.programadosDe(personas.map((p) => p.id), conn);
-    return { personas, coordinadores, programados };
+    return { jefeIds, personas, coordinadores, programados };
 }
 
 async function vista({ usersCompanyId }) {
@@ -116,7 +119,7 @@ async function cambiar({ usersCompanyId, empleadoIds, destinoId, fecha, autor })
 
 async function cancelar({ usersCompanyId, ids }) {
     await exigirAutorizado(usersCompanyId);
-    const cancelados = await repo.cancelar([...new Set((ids || []).map(Number).filter(Boolean))], usersCompanyId);
+    const cancelados = await repo.cancelar([...new Set((ids || []).map(Number).filter(Boolean))], await alcanceGestion.jefesDe(usersCompanyId));
     if (cancelados === 0) throw new NoEncontradoError('No hay cambios programados tuyos para cancelar');
     return { success: true, message: cancelados === 1 ? 'Se canceló 1 cambio' : `Se cancelaron ${cancelados} cambios`, cancelados };
 }
@@ -134,9 +137,15 @@ async function aplicarProgramados({ hoy = fechaLaboral(new Date()) } = {}) {
             const actuales = new Map((await repo.estadoActualDe(vencidos.map((v) => v.users_company_id), conn))
                 .map((a) => [Number(a.empleado_id), a]));
             const destinosVigentes = new Set(await repo.vigentesEntre([...new Set(vencidos.map((v) => v.jefe_nuevo_id))], conn));
+            // Quien lo programó puede ser el director: vale si la persona sigue con él o con uno de sus jefes (§178).
+            const jefesPorAutor = new Map();
+            for (const id of new Set(vencidos.map((v) => Number(v.jefe_users_company_id)))) {
+                jefesPorAutor.set(id, await alcanceGestion.jefesDe(id, conn));
+            }
             for (const cambio of vencidos) {
                 const actual = actuales.get(Number(cambio.users_company_id));
-                const revision = revisarAlAplicar(cambio, actual && { ...actual, destino_vigente: destinosVigentes.has(Number(cambio.jefe_nuevo_id)) });
+                const revision = revisarAlAplicar(cambio, actual && { ...actual, destino_vigente: destinosVigentes.has(Number(cambio.jefe_nuevo_id)) },
+                    jefesPorAutor.get(Number(cambio.jefe_users_company_id)));
                 if (revision.aplicar) aplicados.push({ id: cambio.id, contratoId: actual.contrato_id, jefeNuevoId: cambio.jefe_nuevo_id });
                 else descartados.push({ id: cambio.id, nota: revision.nota, empleado: cambio.empleado, jefeId: cambio.jefe_users_company_id });
             }

@@ -288,6 +288,38 @@ async function listaEmpleadosDelArbol(raizUsersCompanyId, conn = db) {
     return filas.map((f) => ({ ...f, directo: f.gestor_id === raizUsersCompanyId }));
 }
 
+// --- Cadena de gestión (§178) ---
+// Para ESCRIBIR, el director responde por la gente que gestiona y por la que gestionan sus jefes, siguiendo solo GESTOR
+// (sin jefe inmediato ni centro de costo, que son de consulta). UNION sin ALL: termina aunque haya ciclos. La raíz solo
+// sale si alguien de la cadena la gestiona (Geraldin es su propia gestora), igual que en listaEmpleadosACargo.
+const CADENA_CTE = `gestion AS (
+        SELECT c.users_company_id AS empleado_id, ${GESTOR} AS jefe_id
+          FROM contrato c JOIN estado_contrato ec ON ec.idestado_contrato = c.estado_contrato_idestado_contrato
+         WHERE ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}
+    ),
+    cadena (id) AS (
+        SELECT empleado_id FROM gestion WHERE jefe_id = ?
+        UNION
+        SELECT g.empleado_id FROM gestion g JOIN cadena t ON g.jefe_id = t.id
+    )`;
+
+async function idsEnCadenaDeGestion(raizUsersCompanyId, conn = db) {
+    const [filas] = await conn.query(
+        `WITH RECURSIVE ${CADENA_CTE} SELECT id FROM cadena`,
+        [...ESTADOS_CONTRATO_ACTIVOS, raizUsersCompanyId]
+    );
+    return filas.map((f) => Number(f.id));
+}
+
+// Los de la cadena que a su vez gestionan a alguien.
+async function jefesEnCadenaDeGestion(raizUsersCompanyId, conn = db) {
+    const [filas] = await conn.query(
+        `WITH RECURSIVE ${CADENA_CTE} SELECT DISTINCT t.id FROM cadena t JOIN gestion g ON g.jefe_id = t.id`,
+        [...ESTADOS_CONTRATO_ACTIVOS, raizUsersCompanyId]
+    );
+    return filas.map((f) => Number(f.id));
+}
+
 async function esDelArbol(raizUsersCompanyId, empleadoId, conn = db) {
     return (await idsDelArbol(raizUsersCompanyId, conn)).includes(Number(empleadoId));
 }
@@ -488,6 +520,7 @@ module.exports = {
     gestorConNombreDe,
     tienePersonalACargo,
     idsDelArbol,
+    idsEnCadenaDeGestion, jefesEnCadenaDeGestion,
     listaEmpleadosDelArbol,
     esDelArbol,
     ancestrosDe,

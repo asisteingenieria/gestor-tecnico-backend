@@ -7,7 +7,8 @@ const GESTOR = gestorDe('c');
 
 // Gente que gestiona el jefe (contrato vigente), con su jefe inmediato actual, el cargo de ese jefe y si sigue vigente.
 // Los coordinadores salen aquí también: el servicio los separa por cargo (dominio `esCargoCoordinador`).
-async function personasDe(jefeId, conn = db) {
+// `jefeIds`: el jefe, o el director con los jefes de su cadena (§178); el primero es quien consulta.
+async function personasDe(jefeIds, conn = db) {
     const [filas] = await conn.query(
         `SELECT uc.id, uc.nombre_propio AS nombre, uc.numero_identificacion AS cedula, car.nombre AS cargo,
                 c.idcontrato AS contrato_id, c.campania_idcampania AS campania_id, cam.nombre AS campania,
@@ -24,9 +25,9 @@ async function personasDe(jefeId, conn = db) {
            LEFT JOIN contrato cj ON cj.users_company_id = c.jefe_inmediato_id AND ${CONTRATO_VIGENTE('cj')}
                 AND cj.estado_contrato_idestado_contrato IN (SELECT ecj.idestado_contrato FROM estado_contrato ecj WHERE ecj.nombre IN (?, ?, ?))
            LEFT JOIN cargo carj ON carj.idcargo = cj.cargo_idcargo
-          WHERE ${GESTOR} = ? AND uc.id <> ? AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}
+          WHERE ${GESTOR} IN (?) AND uc.id <> ? AND ec.nombre IN (?, ?, ?) AND ${CONTRATO_VIGENTE('c')}
           ORDER BY uc.nombre_propio`,
-        [...ESTADOS_CONTRATO_ACTIVOS, jefeId, jefeId, ...ESTADOS_CONTRATO_ACTIVOS]
+        [...ESTADOS_CONTRATO_ACTIVOS, jefeIds, jefeIds[0], ...ESTADOS_CONTRATO_ACTIVOS]
     );
     return filas;
 }
@@ -94,13 +95,13 @@ async function insertarVarios(filas, conn) {
     }
 }
 
-// Solo los programados que hizo este jefe; devuelve cuántos canceló.
-async function cancelar(ids, jefeId, conn = db) {
+// Solo los programados que hizo este jefe (o, para el director, también los de sus jefes, §178); devuelve cuántos canceló.
+async function cancelar(ids, jefeIds, conn = db) {
     if (ids.length === 0) return 0;
     const [resultado] = await conn.query(
         `UPDATE cambio_coordinador SET estado = 'cancelado', cancelado_en = NOW(3)
-          WHERE idcambio_coordinador IN (?) AND jefe_users_company_id = ? AND estado = 'programado'`,
-        [ids, jefeId]
+          WHERE idcambio_coordinador IN (?) AND jefe_users_company_id IN (?) AND estado = 'programado'`,
+        [ids, jefeIds]
     );
     return resultado.affectedRows;
 }

@@ -4,6 +4,7 @@ const horarioAsignadoRepo = require('../../repositories/asistencia/horarioAsigna
 const equipoRepo = require('../../repositories/asistencia/equipoRepository');
 const empleadoRepo = require('../../repositories/asistencia/empleadoRepository');
 const equipoService = require('./equipoService');
+const alcanceGestion = require('./alcanceGestionService');
 const notificacionService = require('./notificacionService');
 const mallaHorarios = require('../../domain/asistencia/mallaHorarios');
 const plantillaMalla = require('../../domain/asistencia/plantillaMalla');
@@ -36,10 +37,12 @@ function requireUsersCompanyId(usersCompanyId) {
 }
 
 // Cada jefe ve y usa solo sus plantillas (dueño = su ficha, migración 066, asistencia.md §25).
+// El director usa y edita además las de sus jefes (§178).
 // La de otro jefe responde 404, igual que una que no existe, para no revelar las ajenas.
 async function plantillaPropia(id, directorUsersCompanyId) {
     const plantilla = await horarioPlantillaRepo.findById(id);
-    if (!plantilla || !plantilla.activo || plantilla.dueno_users_company_id !== directorUsersCompanyId) {
+    const duenos = await alcanceGestion.jefesDe(directorUsersCompanyId);
+    if (!plantilla || !plantilla.activo || !duenos.includes(Number(plantilla.dueno_users_company_id))) {
         throw new NoEncontradoError('Plantilla no encontrada');
     }
     return plantilla;
@@ -56,9 +59,17 @@ async function centroCostoValido(centroCostoId) {
     return id;
 }
 
+// Las suyas primero: al cargar la malla, un turno igual se enlaza a la propia antes que a la de un jefe.
+// `dueno` = el jefe dueño de la plantilla; null en las propias.
+async function plantillasDe(directorUsersCompanyId) {
+    const todas = await horarioPlantillaRepo.findPorDuenos(await alcanceGestion.jefesDe(directorUsersCompanyId));
+    const esPropia = (p) => Number(p.dueno_users_company_id) === Number(directorUsersCompanyId);
+    return [...todas.filter(esPropia).map((p) => ({ ...p, dueno: null })), ...todas.filter((p) => !esPropia(p))];
+}
+
 async function listarPlantillas({ directorUsersCompanyId }) {
     requireUsersCompanyId(directorUsersCompanyId);
-    return horarioPlantillaRepo.findPorDueno(directorUsersCompanyId);
+    return plantillasDe(directorUsersCompanyId);
 }
 
 async function crearPlantilla({ directorUsersCompanyId, ...datos }) {
@@ -101,7 +112,7 @@ async function asignarMasivo({ directorUsersCompanyId, empleados, desde, hasta, 
     requireUsersCompanyId(directorUsersCompanyId);
     // Todo el equipo en una consulta (con "Seleccionar todos" pueden ser 100+ personas).
     const idsPedidos = [...new Set(empleados.map(Number))];
-    const aCargo = new Set(await equipoRepo.subordinadosDe(directorUsersCompanyId, idsPedidos));
+    const aCargo = new Set(await alcanceGestion.gestionadosEntre(directorUsersCompanyId, idsPedidos));
     if (idsPedidos.some((id) => !aCargo.has(id))) throw new NoAutorizadoError('El empleado no está a su cargo');
 
     let datosHorario = valores;
@@ -167,7 +178,7 @@ async function consultarHorarios({ directorUsersCompanyId, empleadoId, desde, ha
         await equipoService.assertEmpleadoACargo(directorUsersCompanyId, empleadoId);
         return horarioAsignadoRepo.findConTrazaPorEmpleados([empleadoId], desde, hasta);
     }
-    const empleados = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+    const empleados = await alcanceGestion.listaGestionados(directorUsersCompanyId);
     return horarioAsignadoRepo.findConTrazaPorEmpleados(empleados.map((e) => e.users_company_id), desde, hasta);
 }
 
@@ -180,7 +191,7 @@ async function marcasDeHorarios({ directorUsersCompanyId, desde, hasta, alcance,
     const consulta = alcanceDeConsulta({ alcance, campaniaId });
     const personas = consulta.tipo !== 'equipo'
         ? await equipoService.rosterDeConsulta(directorUsersCompanyId, consulta)
-        : await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+        : await alcanceGestion.listaGestionados(directorUsersCompanyId);
     return marcasDe(personas.map((e) => e.users_company_id), desde, hasta);
 }
 
@@ -300,8 +311,8 @@ async function planDeMalla(directorUsersCompanyId, buffer, rango = null) {
     requireUsersCompanyId(directorUsersCompanyId);
     return planDeMallaCon({
         buffer, rango,
-        equipoDe: () => equipoRepo.listaEmpleadosACargo(directorUsersCompanyId),
-        plantillasDe: () => horarioPlantillaRepo.findPorDueno(directorUsersCompanyId)
+        equipoDe: () => alcanceGestion.listaGestionados(directorUsersCompanyId),
+        plantillasDe: () => plantillasDe(directorUsersCompanyId)
     });
 }
 
@@ -525,7 +536,7 @@ async function plantillaMallaExcel({ directorUsersCompanyId, desde, hasta, centr
     requireUsersCompanyId(directorUsersCompanyId);
     const centro = centroCostoId == null || centroCostoId === '' ? null : Number(centroCostoId);
     const equipoDe = async () => {
-        const equipo = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+        const equipo = await alcanceGestion.listaGestionados(directorUsersCompanyId);
         return centro == null ? equipo : equipo.filter((e) => Number(e.centro_costo_id) === centro);
     };
     return plantillaMallaDe({
@@ -579,7 +590,7 @@ async function coberturaDespuesDeMalla({ directorUsersCompanyId, plan, hoy }) {
         if (fechasMalla.length === 0) return null;
         const fechas = [];
         for (let f = fechasMalla[0]; f <= fechasMalla[fechasMalla.length - 1]; f = sumarDias(f, 1)) fechas.push(f);
-        const equipo = await equipoRepo.listaEmpleadosACargo(directorUsersCompanyId);
+        const equipo = await alcanceGestion.listaGestionados(directorUsersCompanyId);
         const ids = equipo.map((e) => e.users_company_id);
         const [horarios, novedadesRrhh] = ids.length === 0 ? [[], []] : await Promise.all([
             horarioAsignadoRepo.findRangoPorEmpleados(ids, fechas[0], fechas[fechas.length - 1]),

@@ -155,3 +155,22 @@ test('mensaje al jefe: hoy o programado con la fecha dd/mm/aaaa', () => {
     assert.equal(mensajeCambio({ cantidad: 3, destino: 'Jesus', fecha: '2026-12-22', inmediato: false }),
         'Quedaron programados 3 cambios a Jesus para el 22/12/2026');
 });
+
+test('§178: para el director, quien tiene de jefe inmediato a uno de sus jefes sale sin coordinador', () => {
+    const { agruparPorCoordinador } = require('../../domain/asistencia/cambioCoordinador');
+    const personas = [{ id: 5, nombre: 'Ana', jefe_inmediato_id: 60, jefe_inmediato_vigente: 1 }];
+    const director = agruparPorCoordinador({ jefeId: 20, jefeIds: [20, 60], coordinadores: [], personas });
+    assert.equal(director.sin_coordinador.length, 1);
+    assert.equal(director.otros.length, 0);
+    const otroJefe = agruparPorCoordinador({ jefeId: 20, coordinadores: [], personas });
+    assert.equal(otroJefe.otros.length, 1);
+});
+
+test('§178: el cambio que programó el director se aplica si la persona sigue con uno de sus jefes', () => {
+    const { revisarAlAplicar } = require('../../domain/asistencia/cambioCoordinador');
+    const cambio = { jefe_users_company_id: 20, jefe_anterior_id: 1, jefe_nuevo_id: 2 };
+    const actual = { destino_vigente: 1, gestor_id: 60, jefe_inmediato_id: 1 };
+    assert.equal(revisarAlAplicar(cambio, actual, [20, 60]).aplicar, true);
+    assert.equal(revisarAlAplicar(cambio, actual, [20]).aplicar, false);
+    assert.equal(revisarAlAplicar(cambio, actual).aplicar, false);
+});

@@ -1,15 +1,17 @@
 const db = require('../../config/db');
 
-// Plantillas activas de un jefe (dueño = su ficha de RRHH, migración 066), con el nombre del
+// Plantillas activas de uno o varios jefes (dueño = su ficha de RRHH, migración 066; varios = el director con sus
+// jefes, §178), con el nombre del dueño y del
 // centro de costo al que aplican (083; NULL = general).
-async function findPorDueno(duenoUsersCompanyId, conn = db) {
+async function findPorDuenos(duenosUsersCompanyIds, conn = db) {
     const [filas] = await conn.query(
-        `SELECT p.*, cc.nombre AS centro_costo
+        `SELECT p.*, cc.nombre AS centro_costo, d.nombre_propio AS dueno
          FROM horario_plantilla p
          LEFT JOIN centro_costo cc ON cc.idcentro_costo = p.centro_costo_id
-         WHERE p.activo = 1 AND p.dueno_users_company_id = ?
+         LEFT JOIN users_company d ON d.id = p.dueno_users_company_id
+         WHERE p.activo = 1 AND p.dueno_users_company_id IN (?)
          ORDER BY cc.nombre IS NULL, cc.nombre, p.nombre`,
-        [duenoUsersCompanyId]
+        [duenosUsersCompanyIds]
     );
     return filas;
 }
@@ -64,4 +66,4 @@ async function desactivar(id, conn = db) {
     return resultado.affectedRows > 0;
 }
 
-module.exports = { findPorDueno, findById, existeCentroCosto, crear, actualizar, desactivar };
+module.exports = { findPorDuenos, findById, existeCentroCosto, crear, actualizar, desactivar };
